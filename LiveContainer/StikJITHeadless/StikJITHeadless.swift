@@ -81,47 +81,110 @@ public final class StikJITWrapper: NSObject {
         CFNotificationCenterPostNotification(CFNotificationCenterGetDarwinNotifyCenter(), name, nil, nil, true)
     }
 
+    private static func wrapInteractiveScriptSource(_ rawSource: String) -> StikJIT.Script {
+        var body = rawSource
+        if body.hasPrefix("\u{FEFF}") {
+            body.removeFirst()
+        }
+        let hasTXMJS = (StikJIT.isTXMPresent ?? false) ? "true" : "false"
+        let shim = """
+        if (typeof hasTXM !== 'function') {
+            globalThis.hasTXM = function() { return \(hasTXMJS); };
+        }
+        if (typeof resume_app !== 'function') {
+            globalThis.resume_app = function() { return "OK"; };
+        }
+        if (typeof take_screenshot !== 'function') {
+            globalThis.take_screenshot = function() { return ""; };
+        }
+        (function() {
+            const __lcOrigSend = send_command;
+            let __lcAttachedNotified = false;
+            globalThis.send_command = function(cmd) {
+                const res = __lcOrigSend(cmd);
+                if (!__lcAttachedNotified && typeof cmd === 'string') {
+                    const __trimmedCmd = cmd.trim();
+                    if (__trimmedCmd.toLowerCase().indexOf('vattach;') === 0) {
+                        if (res && res.indexOf('E') !== 0) {
+                            __lcAttachedNotified = true;
+                            log('__LC_ATTACHED_OK__');
+                        }
+                    } else if (__trimmedCmd === 'c') {
+                        __lcAttachedNotified = true;
+                        log('__LC_ATTACHED_OK__');
+                    }
+                }
+                return res;
+            };
+        })();
+
+        """
+        let combined = shim + body
+        return .customBase64(Data(combined.utf8).base64EncodedString())
+    }
+
     private static func resolveScript(_ scriptJs: String?, forceScript: Bool) -> (script: StikJIT.Script, isInteractive: Bool) {
         let raw = scriptJs?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
         if raw.isEmpty {
             if forceScript {
+                if let src = resolveBundledScriptSource(named: "universal.js") {
+                    return (wrapInteractiveScriptSource(src), true)
+                }
                 return (.universal, true)
             }
             return (.customBase64(attachOnlyScriptBase64), false)
         }
         switch raw {
         case "/Frameworks/StikJIT.framework/universal.js", "universal.js", "universal":
+            if let src = resolveBundledScriptSource(named: "universal.js") {
+                return (wrapInteractiveScriptSource(src), true)
+            }
             return (.universal, true)
         case "/Frameworks/StikJIT.framework/legacy.js", "legacy.js", "legacy":
+            if let src = resolveBundledScriptSource(named: "legacy.js") {
+                return (wrapInteractiveScriptSource(src), true)
+            }
             return (.legacy, true)
         case "/Geode.js", "Geode.js", "Geode", "/Frameworks/StikDebugApp.framework/Geode.js":
-            if let url = resolveBundledScriptURL(named: "Geode.js") {
-                return (.custom(url), true)
+            if let src = resolveBundledScriptSource(named: "Geode.js") {
+                return (wrapInteractiveScriptSource(src), true)
             }
             return (.universal, true)
         case "/maciOS.js", "maciOS.js", "maciOS", "/Frameworks/StikDebugApp.framework/maciOS.js":
-            if let url = resolveBundledScriptURL(named: "maciOS.js") {
-                return (.custom(url), true)
+            if let src = resolveBundledScriptSource(named: "maciOS.js") {
+                return (wrapInteractiveScriptSource(src), true)
             }
             return (.universal, true)
         default:
-            if raw.hasPrefix("/"), FileManager.default.fileExists(atPath: raw) {
-                return (.custom(URL(fileURLWithPath: raw)), true)
+            if raw.hasPrefix("/"), FileManager.default.fileExists(atPath: raw),
+               let src = try? String(contentsOfFile: raw, encoding: .utf8), !src.isEmpty {
+                return (wrapInteractiveScriptSource(src), true)
+            }
+            if let decodedData = Data(base64Encoded: raw),
+               let src = String(data: decodedData, encoding: .utf8), !src.isEmpty {
+                return (wrapInteractiveScriptSource(src), true)
             }
             return (.customBase64(raw), true)
         }
     }
 
-    private static func resolveBundledScriptURL(named fileName: String) -> URL? {
+    private static func resolveBundledScriptSource(named fileName: String) -> String? {
         let fm = FileManager.default
         let baseURL = Bundle.main.bundleURL
         let candidates = [
             baseURL.appendingPathComponent(fileName),
             baseURL.appendingPathComponent("../../\(fileName)").standardizedFileURL,
+            baseURL.appendingPathComponent("../../Frameworks/StikJIT.framework/\(fileName)").standardizedFileURL,
+            baseURL.appendingPathComponent("Frameworks/StikJIT.framework/\(fileName)"),
             baseURL.appendingPathComponent("../../Frameworks/StikDebugApp.framework/\(fileName)").standardizedFileURL,
             baseURL.appendingPathComponent("Frameworks/StikDebugApp.framework/\(fileName)"),
         ]
-        return candidates.first { fm.fileExists(atPath: $0.path) }
+        for url in candidates where fm.fileExists(atPath: url.path) {
+            if let text = try? String(contentsOf: url, encoding: .utf8), !text.isEmpty {
+                return text
+            }
+        }
+        return nil
     }
 
     private static func cachedDDISummary(at paths: DDIPaths) -> [String: Any] {
@@ -177,23 +240,27 @@ public final class StikJITWrapper: NSObject {
                     ddiPaths: ddiPaths,
                     configuration: config,
                     script: resolved.script,
-                    forceScript: forceScript,
+                    forceScript: resolved.isInteractive ? true : false,
                     preparationProgress: { stage in
                         let name = stageName(stage)
                         lastStage = name
                         appendLog("[stage] \(name)")
                     },
                     progress: { line in
-                        appendLog(line)
                         if resolved.isInteractive && !didNotifyAttach {
                             let trimmed = line.trimmingCharacters(in: .whitespacesAndNewlines)
-                            if trimmed.hasPrefix("attach_response = "),
-                               !trimmed.hasPrefix("attach_response = E"),
-                               trimmed != "attach_response =" {
+                            if trimmed == "__LC_ATTACHED_OK__" ||
+                                (trimmed.hasPrefix("attach_response = ") &&
+                                 !trimmed.hasPrefix("attach_response = E") &&
+                                 trimmed != "attach_response =") {
                                 didNotifyAttach = true
                                 postAttachedNotification(for: pid)
+                                if trimmed == "__LC_ATTACHED_OK__" {
+                                    return
+                                }
                             }
                         }
+                        appendLog(line)
                     }
                 )
                 return [

@@ -478,10 +478,18 @@ static NSString* invokeAppMain(NSString *selectedApp, NSString *selectedContaine
     if (!isJitEnabled && appNeedsJIT && !isSideStore && !isStikDebug && !isLiveProcess && (jitEnablerType == 7 || jitEnablerType == 8)) {
         NSString *scriptValue = guestAppInfo[@"jitLaunchScriptJs"] ?: @"";
         if ([scriptValue isEqualToString:@"auto"] || (jitEnablerType == 8 && scriptValue.length == 0)) {
-            NSString *appName = appBundle.infoDictionary[@"CFBundleDisplayName"]
-                ?: appBundle.infoDictionary[@"CFBundleName"]
-                ?: appBundle.infoDictionary[@"CFBundleExecutable"];
-            NSString *autoScript = [NSExtension autoStikDebugScriptForAppName:appName];
+            NSArray<NSString *> *nameCandidates = @[
+                appBundle.infoDictionary[@"CFBundleDisplayName"] ?: @"",
+                appBundle.infoDictionary[@"CFBundleName"] ?: @"",
+                appBundle.infoDictionary[@"CFBundleExecutable"] ?: @"",
+            ];
+            NSString *autoScript = @"";
+            for (NSString *cand in nameCandidates) {
+                if (cand.length > 0) {
+                    autoScript = [NSExtension autoStikDebugScriptForAppName:cand];
+                    if (autoScript.length > 0) break;
+                }
+            }
             if (autoScript.length > 0) {
                 scriptValue = autoScript;
             } else if ([scriptValue isEqualToString:@"auto"]) {
