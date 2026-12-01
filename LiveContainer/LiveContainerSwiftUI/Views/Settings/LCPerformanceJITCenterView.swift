@@ -86,7 +86,7 @@ struct LCPerformanceJITCenterView: View {
             } header: {
                 Text("三项内存权限与签名核对")
             } footer: {
-                Text("严格区分「当前二进制签名权限 (SecTask)」与「描述文件 embedded.mobileprovision 实际授权」。其中 Extended Virtual Addressing 与 Increased Debugging Memory Limit 受苹果开发者门户政策限制，免费个人账号通常无法由苹果签发（SideStore 已启用请求并在被拒时自动回退以保证可安装；若改用 \$99/年付费开发者账号重签将自动保留全部已授权项，免费账号下可正常运行 Increased Memory Limit + Get-Task-Allow）。")
+                Text("严格区分「当前二进制签名权限 (SecTask)」与「描述文件 embedded.mobileprovision 实际授权」。其中 Extended Virtual Addressing 与 Increased Debugging Memory Limit 受苹果开发者门户政策限制，免费个人账号通常无法由苹果签发（SideStore 已启用请求并在被拒时自动回退以保证可安装；若改用 $99/年付费开发者账号重签将自动保留全部已授权项，免费账号下可正常运行 Increased Memory Limit + Get-Task-Allow）。")
             }
 
             // MARK: JIT Diagnostics
