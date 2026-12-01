@@ -25,12 +25,23 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
-  build-sidestore:
-    name: Build Patched SideStore 0.7.0 (044bd72a)
+  build-ultimate:
+    name: Build SideStore + StikPairFFI + LiveContainer 3.8.14 (3 Editions)
     runs-on: xcode-27
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
+
+      - name: Setup Xcode 27.2
+        uses: maxim-lobanov/setup-xcode@v1.6.0
+        with:
+          xcode-version: '27.2'
+
+      - name: Install build tools (ldid & dylibify)
+        run: |
+          brew install ldid
+          curl -fsSL -o dylibify https://github.com/LiveContainer/dylibify/releases/download/1.0/dylibify
+          chmod +x dylibify
 
       - name: Check cached patched SideStore IPA
         id: ss-ipa-cache
@@ -38,16 +49,6 @@ jobs:
         with:
           path: dist/SideStore-044bd72a-patched.ipa
           key: sidestore-patched-044bd72a-xcode272-${{ hashFiles('SideStorePatches/**') }}
-
-      - name: Setup Xcode 27.2
-        if: steps.ss-ipa-cache.outputs.cache-hit != 'true'
-        uses: maxim-lobanov/setup-xcode@v1.6.0
-        with:
-          xcode-version: '27.2'
-
-      - name: Install build tools (ldid)
-        if: steps.ss-ipa-cache.outputs.cache-hit != 'true'
-        run: brew install ldid
 
       - name: Restore SideStore SPM / DerivedData cache
         if: steps.ss-ipa-cache.outputs.cache-hit != 'true'
@@ -62,7 +63,6 @@ jobs:
         run: |
           chmod +x SideStorePatches/apply_sidestore_patches.sh
           bash SideStorePatches/apply_sidestore_patches.sh SideStore-patched
-          # Stamp version clearly keeping 0.7.0 + 044bd72a provenance
           sed -E -i '' 's/^MARKETING_VERSION = .*/MARKETING_VERSION = 0.7.0-ultimate+044bd72a/' SideStore-patched/Build.xcconfig
 
       - name: Pre-populate SideStore SPM Binary Artifacts
@@ -91,39 +91,12 @@ jobs:
           mkdir -p ../dist
           cp SideStore.ipa ../dist/SideStore-044bd72a-patched.ipa
 
-      - name: Upload SideStore build log on failure
-        if: failure()
-        uses: actions/upload-artifact@v4
-        with:
-          name: sidestore-build-log
-          path: sidestore-build.log
-          if-no-files-found: ignore
-
-      - name: Upload Patched SideStore IPA artifact
-        uses: actions/upload-artifact@v4
-        with:
-          name: SideStore-044bd72a-patched
-          path: dist/SideStore-044bd72a-patched.ipa
-
-  build-stikpair-ffi:
-    name: Build StikPairFFI (iOS 27 On-Device Self-Pairing)
-    runs-on: xcode-27
-    steps:
-      - name: Checkout repository
-        uses: actions/checkout@v4
-
       - name: Check cached StikPairFFI.xcframework
         id: sp-cache
         uses: actions/cache@v4
         with:
           path: dist/StikPairFFI.xcframework
           key: stikpair-ffi-xcode272-ios15-${{ hashFiles('StikPairFFI/**') }}
-
-      - name: Setup Xcode 27.2
-        if: steps.sp-cache.outputs.cache-hit != 'true'
-        uses: maxim-lobanov/setup-xcode@v1.6.0
-        with:
-          xcode-version: '27.2'
 
       - name: Install Rust iOS arm64 target
         if: steps.sp-cache.outputs.cache-hit != 'true'
@@ -143,37 +116,6 @@ jobs:
           chmod +x StikPairFFI/build_xcframework.sh
           bash StikPairFFI/build_xcframework.sh "$PWD/dist/StikPairFFI.xcframework"
 
-      - name: Upload StikPairFFI.xcframework artifact
-        uses: actions/upload-artifact@v4
-        with:
-          name: StikPairFFI-xcframework
-          path: dist/StikPairFFI.xcframework
-
-  build-livecontainer-editions:
-    name: Build LiveContainer 3.8.14 (Performance / Ultimate / Ultimate-Debug)
-    needs: [build-sidestore, build-stikpair-ffi]
-    runs-on: xcode-27
-    steps:
-      - name: Checkout repository
-        uses: actions/checkout@v4
-
-      - name: Setup Xcode 27.2
-        uses: maxim-lobanov/setup-xcode@v1.6.0
-        with:
-          xcode-version: '27.2'
-
-      - name: Install tools (ldid & dylibify)
-        run: |
-          brew install ldid
-          curl -fsSL -o dylibify https://github.com/LiveContainer/dylibify/releases/download/1.0/dylibify
-          chmod +x dylibify
-
-      - name: Download Patched SideStore IPA
-        uses: actions/download-artifact@v4
-        with:
-          name: SideStore-044bd72a-patched
-          path: dist
-
       - name: Restore LiveContainer Dependencies cache (OpenSSL 3.6.5000 + StikJIT 2.0.1)
         uses: actions/cache@v4
         with:
@@ -184,14 +126,10 @@ jobs:
         working-directory: LiveContainer
         run: bash .github/prepare_dependencies.sh
 
-      - name: Download StikPairFFI.xcframework into LiveContainer/Dependencies
-        uses: actions/download-artifact@v4
-        with:
-          name: StikPairFFI-xcframework
-          path: LiveContainer/Dependencies/StikPairFFI.xcframework
-
-      - name: Verify Dependencies layout
+      - name: Copy StikPairFFI.xcframework into LiveContainer/Dependencies
         run: |
+          rm -rf LiveContainer/Dependencies/StikPairFFI.xcframework
+          cp -R dist/StikPairFFI.xcframework LiveContainer/Dependencies/StikPairFFI.xcframework
           ls -la LiveContainer/Dependencies
           ls -la LiveContainer/Dependencies/StikPairFFI.xcframework
 
@@ -280,7 +218,9 @@ jobs:
         uses: actions/upload-artifact@v4
         with:
           name: livecontainer-build-logs
-          path: build/logs/
+          path: |
+            build/logs/
+            sidestore-build.log
           if-no-files-found: ignore
 
       - name: Upload All 3 IPA Editions
