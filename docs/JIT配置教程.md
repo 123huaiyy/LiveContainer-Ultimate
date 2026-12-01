@@ -16,12 +16,27 @@
   - 若 LocalDevVPN 隧道已连接：直接原地启动游戏，不跳转任何外部应用。
   - 若 LocalDevVPN 未连接且手机已安装 LocalDevVPN：自动调用官方协议 `localdevvpn://enable?scheme=livecontainer` 唤起连接；连接完成后 LocalDevVPN 立即回调 LiveContainer，LiveContainer 收到前台唤醒事件后**零延迟立即继续启动游戏**（全程无任何 `sleep` 固定等待）。
 
-### 3. 配置配对文件（Pairing File）
-前往 LiveContainer -> **设置 -> 性能与 JIT 中心**：
-- **最简方式（推荐）**：如果您已在内置 SideStore 中导入过配对文件，直接点击 **「一键复用内置 SideStore 配对文件」**，系统会自动将其复制到本地 `Documents/StikJIT/pairingFile.plist`（受 iOS 数据保护加密存储）。
-- **手动导入 / 复用 StikDebug 配对文件**：点击 **「导入 / 更换配对文件」**，选择您已有的 `.plist` 或 `.mobiledevicepairing` 文件（可直接使用 StikDebug / SideStore / idevicepair 导出的配对文件）。
-- **自动回退读取**：即使未点击复制，只要内置 SideStore 已有配对文件，内置 StikJIT 也会自动查找并复用 `SideStore/Documents/ALTPairingFile.mobiledevicepairing`。
-- **配对失效处理**：若升级 iOS 后提示配对失效，可点击 **「删除已导入的 StikJIT 配对文件」** 后重新导入新配对文件。
+### 3. 配置配对文件（支持 iOS 27 手机端免电脑自配对！）
+
+前往 LiveContainer -> **设置 -> JIT -> iOS 27 本机无线自配对（免电脑）**（或进入 **设置 -> 性能与 JIT 中心**）：
+
+#### 方式 A：iOS 27 手机端本机无线自配对（最推荐，免电脑、免额外 App）
+1. 确保 iPhone 已连接 Wi-Fi，且已开启系统 **设置 -> 隐私与安全性 -> 开发者模式**。
+2. 打开 **iOS 27 本机无线自配对（免电脑）**，建议保持 **「配对完成后自动同步到内置 SideStore」** 与 **「后台静音保活」** 开启，点击 **「开始本机无线自配对」** 并允许本地网络与通知权限。
+3. 切到系统 **设置 -> 隐私与安全性 -> 开发者模式**，滑到底部点击 **「与 LiveContainer 配对 / Pair with LiveContainer」**。
+4. 顶部通知横幅与灵动岛会立即显示 **6 位配对验证码**，在系统设置中输入该配对码。
+5. 收到「本机自配对完成」通知后返回 LiveContainer：
+   - 合法的 **RemotePairing（`private_key` + `public_key` + `identifier`）** 配对文件已自动保存至 `Documents/StikJIT/pairingFile.plist`（受 iOS 数据保护加密存储），并同步至内置 SideStore (`SideStore/Documents/PairingFile_RemoteRP.plist`)；
+   - 如需同步给 **LocalDevVPN**，点击页面中的 **「导出 / 分享配对文件」** 直接发送到 LocalDevVPN 即可。
+
+#### 方式 B：自动复用或手动导入已有 RemotePairing 文件
+- **自动扫描复用**：内置 StikJIT 会按优先级自动查找并优先识别 **RemotePairing** 格式：
+  1. `Documents/StikJIT/pairingFile.plist`
+  2. `SideStore/Documents/PairingFile_RemoteRP.plist`
+  3. `SideStore/Documents/ALTPairingFile.mobiledevicepairing`
+  4. `SideStore/Documents/PairingFile_Lockdown.plist` 及 SideStore 无线配对生成的 `*_RPPairing.plist`
+- **手动导入 / 一键复用**：也可在 **性能与 JIT 中心** 点击「一键复用内置 SideStore 配对文件」或手动导入 `.plist` / `.mobiledevicepairing`。
+- **格式说明**：StikJIT 2.0.1 原生使用 **RemotePairing** 格式；若检测到的是旧版 Lockdown 格式，界面会明确提示并引导使用本机无线自配对一键生成 RemotePairing 文件。
 - **隐私安全**：所有配对文件仅保存在设备本地沙盒中，绝不上传至 GitHub、第三方服务器或写入脱敏日志。
 
 ### 4. 检查与准备开发者磁盘镜像（DDI）
