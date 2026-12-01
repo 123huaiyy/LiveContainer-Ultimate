@@ -126,6 +126,19 @@ jobs:
         working-directory: LiveContainer
         run: bash .github/prepare_dependencies.sh
 
+      - name: Download / Cache StikDebug 3.2.2 IPA (for Built-in StikDebug)
+        uses: actions/cache@v4
+        id: sd-ipa-cache
+        with:
+          path: dist/StikDebug-3.2.2.ipa
+          key: stikdebug-ipa-322-v1
+
+      - name: Fetch StikDebug 3.2.2 IPA
+        if: steps.sd-ipa-cache.outputs.cache-hit != 'true'
+        run: |
+          mkdir -p dist
+          curl -fsSL -o dist/StikDebug-3.2.2.ipa "https://github.com/StikDebug/StikDebug/releases/download/3.2.2/StikDebug-3.2.2.ipa"
+
       - name: Copy StikPairFFI.xcframework into LiveContainer/Dependencies
         run: |
           rm -rf LiveContainer/Dependencies/StikPairFFI.xcframework
@@ -194,7 +207,8 @@ jobs:
             "$PWD/dist/SideStore-044bd72a-patched.ipa" \
             "$PWD/dist/releases/LiveContainer-SideStore-3.8.14-Ultimate.ipa" \
             "$PWD/dylibify" \
-            "$PWD/LiveContainer"
+            "$PWD/LiveContainer" \
+            "$PWD/dist/StikDebug-3.2.2.ipa"
 
           bash scripts/package_edition.sh \
             ultimate-debug \
@@ -202,7 +216,8 @@ jobs:
             "$PWD/dist/SideStore-044bd72a-patched.ipa" \
             "$PWD/dist/releases/LiveContainer-SideStore-3.8.14-Ultimate-Debug.ipa" \
             "$PWD/dylibify" \
-            "$PWD/LiveContainer"
+            "$PWD/LiveContainer" \
+            "$PWD/dist/StikDebug-3.2.2.ipa"
 
       - name: Forensically Verify All 3 IPAs
         run: |

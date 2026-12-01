@@ -234,21 +234,30 @@ struct LCAppListView : View, LCAppBannerDelegate, LCAppModelDelegate {
                     }
                 }
                 ToolbarItem(placement: .topBarLeading) {
-                    if(UserDefaults.sideStoreExist()) {
-                        Button {
-                            LCUtils.openSideStore(delegate: self)
-                        } label: {
-                            IconImageView(icon: BuiltInSideStoreAppInfo.shared.iconIsDarkIcon(darkModeIcon))
-                                .frame(width: UIFont.preferredFont(forTextStyle: .body).lineHeight, height: UIFont.preferredFont(forTextStyle: .body).lineHeight)
-
+                    if UserDefaults.sideStoreExist() || UserDefaults.stikDebugExist() {
+                        HStack(spacing: 12) {
+                            if UserDefaults.sideStoreExist() {
+                                Button {
+                                    LCUtils.openSideStore(delegate: self)
+                                } label: {
+                                    IconImageView(icon: BuiltInSideStoreAppInfo.shared.iconIsDarkIcon(darkModeIcon))
+                                        .frame(width: UIFont.preferredFont(forTextStyle: .body).lineHeight, height: UIFont.preferredFont(forTextStyle: .body).lineHeight)
+                                }
+                            }
+                            if UserDefaults.stikDebugExist() {
+                                Button {
+                                    LCUtils.openStikDebug(delegate: self, multitask: true)
+                                } label: {
+                                    IconImageView(icon: BuiltInStikDebugAppInfo.shared.iconIsDarkIcon(darkModeIcon))
+                                        .frame(width: UIFont.preferredFont(forTextStyle: .body).lineHeight, height: UIFont.preferredFont(forTextStyle: .body).lineHeight)
+                                }
+                            }
                         }
                     } else {
                         Button("Help", systemImage: "questionmark") {
                             helpPresent = true
                         }
                     }
-                    
-
                 }
                 
                 ToolbarItem(placement: .topBarTrailing) {
@@ -1008,7 +1017,10 @@ struct LCAppListView : View, LCAppBannerDelegate, LCAppModelDelegate {
         }
         
         if appFound == nil && bundleId == "builtinSideStore" {
-            appFound = LCAppModel(appInfo: BuiltInSideStoreAppInfo.shared)
+            appFound = LCAppModel(appInfo: BuiltInSideStoreAppInfo.shared, delegate: self)
+        }
+        if appFound == nil && bundleId == "builtinStikDebug" {
+            appFound = LCAppModel(appInfo: BuiltInStikDebugAppInfo.shared, delegate: self)
         }
         
         if isFoundAppLocked && !sharedModel.isHiddenAppUnlocked {
@@ -1060,7 +1072,7 @@ struct LCAppListView : View, LCAppBannerDelegate, LCAppModelDelegate {
         let rawEnabler = defaults.object(forKey: "LCJITEnablerType") != nil
             ? defaults.integer(forKey: "LCJITEnablerType")
             : LCEditionInfo.defaultJITEnabler.rawValue
-        if JITEnablerType(rawValue: rawEnabler) == .StikJITHeadless {
+        if JITEnablerType(rawValue: rawEnabler) == .StikJITHeadless || JITEnablerType(rawValue: rawEnabler) == .StikDebugBuiltIn {
             var failureMessage = ""
             let ok = await LCUtils.askForJIT(withScript: script, appName: appName, classicMode: classicMode) { msg in
                 failureMessage = msg
@@ -1069,7 +1081,7 @@ struct LCAppListView : View, LCAppBannerDelegate, LCAppModelDelegate {
                 UserDefaults.standard.removeObject(forKey: "selected")
                 UserDefaults.standard.removeObject(forKey: "selectedContainer")
                 await MainActor.run {
-                    self.errorInfo = failureMessage.isEmpty ? "内置 StikJIT 启动前检查失败。" : failureMessage
+                    self.errorInfo = failureMessage.isEmpty ? "内置 StikJIT / StikDebug 启动前检查失败。" : failureMessage
                     self.errorShow = true
                 }
             }
@@ -1104,16 +1116,22 @@ struct LCAppListView : View, LCAppBannerDelegate, LCAppModelDelegate {
         let rawEnabler = defaults.object(forKey: "LCJITEnablerType") != nil
             ? defaults.integer(forKey: "LCJITEnablerType")
             : LCEditionInfo.defaultJITEnabler.rawValue
-        if JITEnablerType(rawValue: rawEnabler) == .StikJITHeadless {
+        if JITEnablerType(rawValue: rawEnabler) == .StikJITHeadless || JITEnablerType(rawValue: rawEnabler) == .StikDebugBuiltIn {
             let hostScheme = LCUtils.appUrlScheme() ?? "livecontainer"
             let docPath = LCPath.docPath.path
             let forceScript = defaults.bool(forKey: "LCStikJITForceScript")
+            var resolvedScript = script ?? ""
+            if resolvedScript == "auto" || (JITEnablerType(rawValue: rawEnabler) == .StikDebugBuiltIn && resolvedScript.isEmpty) {
+                resolvedScript = NSExtension.autoStikDebugScript(forAppName: appName) ?? ""
+                if resolvedScript == "auto" { resolvedScript = "" }
+            }
+            let finalScript = resolvedScript
             let errText: String? = await withCheckedContinuation { continuation in
                 DispatchQueue.global(qos: .userInitiated).async {
                     let err = NSExtension.spawnStikJIT(
                         withHostURLScheme: hostScheme,
                         docPath: docPath,
-                        script: script ?? "",
+                        script: finalScript,
                         forceScript: forceScript,
                         targetPID: pid_t(pid)
                     )

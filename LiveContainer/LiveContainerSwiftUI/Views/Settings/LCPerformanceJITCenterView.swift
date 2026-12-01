@@ -125,6 +125,15 @@ struct LCPerformanceJITCenterView: View {
                     }
                 }
 
+                if UserDefaults.stikDebugExist() {
+                    Button("打开内置 StikDebug 3.2.2（多任务浮窗）") {
+                        LCUtils.openStikDebug(multitask: true)
+                    }
+                    Button("打开内置 StikDebug 3.2.2（单任务独占）") {
+                        LCUtils.openStikDebug(multitask: false)
+                    }
+                }
+
                 if LCEditionInfo.hasBuiltInStikJIT {
                     Button("测试内置 JIT / 检查并准备 DDI") {
                         runHelperUtility(operation: "prepareDevice", label: "正在通过 LiveProcess 检测 VPN / 配对 / DDI 与 TXM...")
@@ -476,13 +485,22 @@ struct LCJITScriptsManagerView: View {
 
     private func scriptSummary(for app: LCAppModel) -> String {
         guard let raw = app.jitLaunchScriptJs, !raw.isEmpty else {
-            return "默认：universal.js"
+            return "无脚本 (推荐·仅激活 JIT，或按 StikDebug 自动匹配)"
+        }
+        if raw == "auto" {
+            return "自动匹配 (按 StikDebug 规则)"
         }
         if raw == "/Frameworks/StikJIT.framework/universal.js" {
             return "内置：universal.js"
         }
         if raw == "/Frameworks/StikJIT.framework/legacy.js" {
             return "内置：legacy.js"
+        }
+        if raw == "/Geode.js" {
+            return "内置：Geode.js"
+        }
+        if raw == "/maciOS.js" {
+            return "内置：maciOS.js"
         }
         return "自定义脚本（Base64，\(raw.count) 字符）"
     }
@@ -492,16 +510,20 @@ struct LCAppJITScriptEditorSheet: View {
     @ObservedObject var model: LCAppModel
     @Environment(\.dismiss) private var dismiss
 
-    @State private var mode: ScriptMode = .universal
+    @State private var mode: ScriptMode = .none
     @State private var customSource: String = ""
     @State private var showFileImporter = false
     @State private var errorMsg = ""
     @State private var showError = false
 
     enum ScriptMode: String, CaseIterable, Identifiable {
-        case universal = "universal.js (推荐 / iOS 26-27)"
-        case legacy = "legacy.js (旧协议兼容)"
-        case custom = "自定义脚本"
+        case none = "无脚本 (推荐·普通游戏仅激活 JIT)"
+        case auto = "自动匹配 (StikDebug 自动脚本表)"
+        case universal = "universal.js (MeloNX/LiveExec32 等)"
+        case geode = "Geode.js (几何冲刺 Geode)"
+        case legacy = "legacy.js (DolphiniOS/UTM/Flycast)"
+        case macios = "maciOS.js (maciOS)"
+        case custom = "自定义脚本 (.js)"
         var id: String { rawValue }
     }
 
@@ -531,8 +553,8 @@ struct LCAppJITScriptEditorSheet: View {
                 }
 
                 Section {
-                    Button("恢复默认 (universal.js)", role: .destructive) {
-                        mode = .universal
+                    Button("恢复默认（无脚本·仅激活 JIT）", role: .destructive) {
+                        mode = .none
                         customSource = ""
                         model.jitLaunchScriptJs = nil
                     }
@@ -576,10 +598,18 @@ struct LCAppJITScriptEditorSheet: View {
 
     private func loadCurrent() {
         let raw = model.jitLaunchScriptJs ?? ""
-        if raw.isEmpty || raw == "/Frameworks/StikJIT.framework/universal.js" {
+        if raw.isEmpty {
+            mode = .none
+        } else if raw == "auto" {
+            mode = .auto
+        } else if raw == "/Frameworks/StikJIT.framework/universal.js" {
             mode = .universal
         } else if raw == "/Frameworks/StikJIT.framework/legacy.js" {
             mode = .legacy
+        } else if raw == "/Geode.js" {
+            mode = .geode
+        } else if raw == "/maciOS.js" {
+            mode = .macios
         } else {
             mode = .custom
             if let data = Data(base64Encoded: raw), let decoded = String(data: data, encoding: .utf8) {
@@ -592,14 +622,22 @@ struct LCAppJITScriptEditorSheet: View {
 
     private func saveAndClose() {
         switch mode {
-        case .universal:
+        case .none:
             model.jitLaunchScriptJs = nil
+        case .auto:
+            model.jitLaunchScriptJs = "auto"
+        case .universal:
+            model.jitLaunchScriptJs = "/Frameworks/StikJIT.framework/universal.js"
+        case .geode:
+            model.jitLaunchScriptJs = "/Geode.js"
         case .legacy:
             model.jitLaunchScriptJs = "/Frameworks/StikJIT.framework/legacy.js"
+        case .macios:
+            model.jitLaunchScriptJs = "/maciOS.js"
         case .custom:
             let trimmed = customSource.trimmingCharacters(in: .whitespacesAndNewlines)
             if trimmed.isEmpty {
-                errorMsg = "自定义脚本内容不能为空，请导入或输入脚本，或切换回 universal.js。"
+                errorMsg = "自定义脚本内容不能为空，请导入或输入脚本，或切换为无脚本。"
                 showError = true
                 return
             }

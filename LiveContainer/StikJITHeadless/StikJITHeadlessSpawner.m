@@ -741,4 +741,84 @@ static void LCStikJITDarwinAttachCallback(CFNotificationCenterRef center,
     return mutable;
 }
 
++ (void)syncPairingAndDDIForBuiltInStikDebugWithDocPath:(NSString *)docPath
+                                              homePath:(NSString *)homePath {
+    if (docPath.length == 0 || homePath.length == 0) return;
+    NSFileManager *fm = NSFileManager.defaultManager;
+
+    NSString *docsDir = [homePath stringByAppendingPathComponent:@"Documents"];
+    NSString *appSupportPairingDir = [homePath stringByAppendingPathComponent:@"Library/Application Support/Pairing"];
+    [fm createDirectoryAtPath:docsDir withIntermediateDirectories:YES attributes:nil error:nil];
+    [fm createDirectoryAtPath:appSupportPairingDir withIntermediateDirectories:YES attributes:nil error:nil];
+
+    // Sync RemotePairing pairing file into both paths expected by StikDebug PairingFileStore
+    NSString *pairingSrc = LCResolvePairingFilePath(docPath, nil);
+    if (pairingSrc.length > 0 && LCFileIsRPPairingPlist(pairingSrc)) {
+        NSData *data = [NSData dataWithContentsOfFile:pairingSrc];
+        if (data.length > 0) {
+            NSString *destDocs = [docsDir stringByAppendingPathComponent:@"pairingFile.plist"];
+            NSString *destAppSupport = [appSupportPairingDir stringByAppendingPathComponent:@"pairingFile.plist"];
+            [data writeToFile:destDocs atomically:YES];
+            [data writeToFile:destAppSupport atomically:YES];
+        }
+    }
+
+    // Share cached DDI files from SideStore/Documents/DMG into StikDebugApp/Documents/DDI
+    NSString *srcDDI = [docPath stringByAppendingPathComponent:@"SideStore/Documents/DMG"];
+    NSString *dstDDI = [docsDir stringByAppendingPathComponent:@"DDI"];
+    if ([fm fileExistsAtPath:srcDDI]) {
+        [fm createDirectoryAtPath:dstDDI withIntermediateDirectories:YES attributes:nil error:nil];
+        NSArray<NSString *> *ddiFiles = @[
+            @"BuildManifest.plist",
+            @"Image.dmg",
+            @"Image.dmg.trustcache",
+            @"Image.dmg.cryptex_info",
+            @"Image.dmg.root_hash",
+        ];
+        for (NSString *fname in ddiFiles) {
+            NSString *srcFile = [srcDDI stringByAppendingPathComponent:fname];
+            NSString *dstFile = [dstDDI stringByAppendingPathComponent:fname];
+            if ([fm fileExistsAtPath:srcFile] && ![fm fileExistsAtPath:dstFile]) {
+                [fm copyItemAtPath:srcFile toPath:dstFile error:nil];
+            }
+        }
+    }
+}
+
++ (NSString *)autoStikDebugScriptForAppName:(NSString *)appName {
+    if (appName.length == 0) return @"";
+    static NSDictionary<NSString *, NSString *> *map = nil;
+    static dispatch_once_t onceToken;
+    dispatch_once(&onceToken, ^{
+        NSString *universal = @"/Frameworks/StikJIT.framework/universal.js";
+        NSString *legacy = @"/Frameworks/StikJIT.framework/legacy.js";
+        map = @{
+            @"geode": @"/Geode.js",
+            @"macios": @"/maciOS.js",
+            @"utm": legacy,
+            @"dolphinios": legacy,
+            @"flycast": legacy,
+            @"armsx2 ios": legacy,
+            @"amethyst": universal,
+            @"andarium": universal,
+            @"melonx": universal,
+            @"xenios": universal,
+            @"melocafe": universal,
+            @"manic emu": universal,
+            @"dukex": universal,
+            @"tachyonu": universal,
+            @"touchhle": universal,
+            @"hyperhle": universal,
+            @"applesauce": universal,
+            @"rpcs3": universal,
+            @"aetherps4": universal,
+            @"husk": universal,
+            @"utsuro": universal,
+            @"henge": universal,
+        };
+    });
+    NSString *lower = [appName.lowercaseString stringByTrimmingCharactersInSet:[NSCharacterSet whitespaceAndNewlineCharacterSet]];
+    return map[lower] ?: @"";
+}
+
 @end

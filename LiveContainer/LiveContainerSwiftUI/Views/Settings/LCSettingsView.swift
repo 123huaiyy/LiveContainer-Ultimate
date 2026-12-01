@@ -19,11 +19,13 @@ enum JITEnablerType : Int, CaseIterable, Identifiable {
     case StosDebug = 5
     case StosDebugLC = 6
     case StikJITHeadless = 7
+    case StikDebugBuiltIn = 8
 
     static var availableCases: [JITEnablerType] {
         var cases: [JITEnablerType] = []
 #if LC_ENABLE_BUILTIN_STIKJIT
         if #available(iOS 17.4, *) {
+            cases.append(.StikDebugBuiltIn)
             cases.append(.StikJITHeadless)
         }
 #endif
@@ -41,7 +43,8 @@ enum JITEnablerType : Int, CaseIterable, Identifiable {
 
     var displayName: String {
         switch self {
-        case .StikJITHeadless: "StikJIT (内置)"
+        case .StikDebugBuiltIn: "StikDebug (内置 3.2.2 · 自动脚本/协议拦截)"
+        case .StikJITHeadless: "StikJIT (内置 · 纯净快速)"
         case .StikJIT: "StikDebug (外置备用)"
         case .StikJITLC: "StikDebug (Another LiveContainer/Multitask)"
         case .StosDebug: "StosDebug"
@@ -221,15 +224,22 @@ struct LCSettingsView: View {
                     } label: {
                         Text("lc.settings.jitEnabler".loc)
                     }
-                    if JITEnabler == .StikJITHeadless {
+                    if JITEnabler == .StikJITHeadless || JITEnabler == .StikDebugBuiltIn {
                         let pairingStatus = LCPairingFileManager.inspectStatus()
                         HStack {
-                            Text("内置 StikJIT 配对状态")
+                            Text("内置 StikJIT / StikDebug 配对状态")
                             Spacer()
                             Text(pairingStatus.summaryText)
                                 .font(.caption)
                                 .foregroundColor(pairingStatus.isReadyForBuiltInStikJIT ? .green : .orange)
                                 .multilineTextAlignment(.trailing)
+                        }
+                        if UserDefaults.stikDebugExist() {
+                            Button {
+                                LCUtils.openStikDebug(multitask: true)
+                            } label: {
+                                Label("打开内置 StikDebug 3.2.2（多任务浮窗）", systemImage: "ladybug.fill")
+                            }
                         }
                         NavigationLink {
                             LCOnDevicePairingView()

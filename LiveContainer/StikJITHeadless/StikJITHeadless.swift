@@ -94,12 +94,34 @@ public final class StikJITWrapper: NSObject {
             return (.universal, true)
         case "/Frameworks/StikJIT.framework/legacy.js", "legacy.js", "legacy":
             return (.legacy, true)
+        case "/Geode.js", "Geode.js", "Geode", "/Frameworks/StikDebugApp.framework/Geode.js":
+            if let url = resolveBundledScriptURL(named: "Geode.js") {
+                return (.custom(url), true)
+            }
+            return (.universal, true)
+        case "/maciOS.js", "maciOS.js", "maciOS", "/Frameworks/StikDebugApp.framework/maciOS.js":
+            if let url = resolveBundledScriptURL(named: "maciOS.js") {
+                return (.custom(url), true)
+            }
+            return (.universal, true)
         default:
             if raw.hasPrefix("/"), FileManager.default.fileExists(atPath: raw) {
                 return (.custom(URL(fileURLWithPath: raw)), true)
             }
             return (.customBase64(raw), true)
         }
+    }
+
+    private static func resolveBundledScriptURL(named fileName: String) -> URL? {
+        let fm = FileManager.default
+        let baseURL = Bundle.main.bundleURL
+        let candidates = [
+            baseURL.appendingPathComponent(fileName),
+            baseURL.appendingPathComponent("../../\(fileName)").standardizedFileURL,
+            baseURL.appendingPathComponent("../../Frameworks/StikDebugApp.framework/\(fileName)").standardizedFileURL,
+            baseURL.appendingPathComponent("Frameworks/StikDebugApp.framework/\(fileName)"),
+        ]
+        return candidates.first { fm.fileExists(atPath: $0.path) }
     }
 
     private static func cachedDDISummary(at paths: DDIPaths) -> [String: Any] {

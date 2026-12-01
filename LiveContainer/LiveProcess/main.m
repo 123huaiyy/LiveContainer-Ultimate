@@ -98,6 +98,10 @@ int LiveProcessMain(int argc, char *argv[]) {
         LiveProcessSideStoreHandler.shared.server = proxy;
         LiveProcessSideStoreHandler.shared.connection = connection;
         
+    } else if ([appInfo[@"selected"] isEqualToString:@"builtinStikDebug"]) {
+        if (access && bookmarkedUrls.count > 0) {
+            [lcUserDefaults setObject:bookmarkedUrls.firstObject.path forKey:@"specifiedStikDebugContainerPath"];
+        }
     }
 
     

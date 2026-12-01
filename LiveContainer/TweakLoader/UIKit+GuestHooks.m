@@ -3,7 +3,18 @@
 #import "UIKitPrivate.h"
 #import "../LiveContainer/utils.h"
 #import <LocalAuthentication/LocalAuthentication.h>
+#import <unistd.h>
 #import "Localization.h"
+
+@interface NSObject (LCBuiltInStikJITSupport)
++ (NSString *)spawnStikJITWithHostURLScheme:(NSString *)lcAppUrlScheme
+                                    docPath:(NSString *)docPath
+                                     script:(NSString *)script
+                                forceScript:(BOOL)forceScript
+                                  targetPID:(pid_t)targetPID;
++ (NSString *)autoStikDebugScriptForAppName:(NSString *)appName;
++ (NSDictionary *)inspectHostEntitlementsAndMemory;
+@end
 
 UIInterfaceOrientation LCOrientationLock = UIInterfaceOrientationUnknown;
 NSMutableArray<NSString*>* LCSupportedUrlSchemes = nil;
@@ -612,9 +623,133 @@ static LCControlAppURLHandling LCHandleControlAppURL(NSURL *url, NSString** modi
     return ans;
 }
 
+static BOOL LCShouldInterceptBuiltInStikDebugURL(NSURL *url) {
+    if (!url || url.isFileURL) return NO;
+    NSString *scheme = url.scheme.lowercaseString;
+    if (![scheme isEqualToString:@"stikdebug"] && ![scheme isEqualToString:@"stikjit"]) {
+        return NO;
+    }
+    Class extCls = NSClassFromString(@"NSExtension");
+    if (![extCls respondsToSelector:@selector(spawnStikJITWithHostURLScheme:docPath:script:forceScript:targetPID:)]) {
+        return NO;
+    }
+    // Check edition compiled flag & user selected engine (default nil, 7 = Built-in StikJIT, 8 = Built-in StikDebug)
+    NSUserDefaults *sharedDefaults = NSUserDefaults.lcSharedDefaults;
+    id rawType = [sharedDefaults objectForKey:@"LCJITEnablerType"];
+    if (rawType != nil) {
+        NSInteger t = [rawType integerValue];
+        if (t != 7 && t != 8) {
+            return NO;
+        }
+    }
+    NSDictionary *info = [extCls respondsToSelector:@selector(inspectHostEntitlementsAndMemory)]
+        ? [extCls inspectHostEntitlementsAndMemory]
+        : nil;
+    return [info[@"builtInStikJITCompiled"] boolValue];
+}
+
+static NSString *LCNormalizeBase64URLString(NSString *raw) {
+    if (raw.length == 0) return @"";
+    NSString *s = [[raw stringByReplacingOccurrencesOfString:@"-" withString:@"+"]
+                   stringByReplacingOccurrencesOfString:@"_" withString:@"/"];
+    NSUInteger rem = s.length % 4;
+    if (rem > 0) {
+        s = [s stringByPaddingToLength:s.length + (4 - rem) withString:@"=" startingAtIndex:0];
+    }
+    return s;
+}
+
+static BOOL LCHandleBuiltInStikDebugOpenURL(NSURL *url, void (^completion)(BOOL success)) {
+    if (!LCShouldInterceptBuiltInStikDebugURL(url)) {
+        return NO;
+    }
+    NSString *host = url.host.lowercaseString ?: @"";
+    if (![host isEqualToString:@"enable-jit"]) {
+        return NO;
+    }
+
+    NSURLComponents *comp = [NSURLComponents componentsWithURL:url resolvingAgainstBaseURL:NO];
+    NSString *scriptDataB64 = nil;
+    NSString *scriptName = nil;
+    pid_t targetPID = getpid();
+
+    for (NSURLQueryItem *q in comp.queryItems) {
+        NSString *k = q.name.lowercaseString;
+        NSString *v = [q.value stringByTrimmingCharactersInSet:[NSCharacterSet whitespaceAndNewlineCharacterSet]];
+        if (v.length == 0) continue;
+        if ([k isEqualToString:@"pid"]) {
+            int parsed = [v intValue];
+            if (parsed > 0) targetPID = (pid_t)parsed;
+        } else if ([k isEqualToString:@"script-data"] || [k isEqualToString:@"scriptdata"] || [k isEqualToString:@"script_data"]) {
+            scriptDataB64 = LCNormalizeBase64URLString(v);
+        } else if ([k isEqualToString:@"script-name"] || [k isEqualToString:@"scriptname"] || [k isEqualToString:@"script_name"]) {
+            scriptName = v;
+        }
+    }
+
+    Class extCls = NSClassFromString(@"NSExtension");
+    NSString *scriptArg = @"";
+    if (scriptDataB64.length > 0) {
+        scriptArg = scriptDataB64;
+    } else if (scriptName.length > 0) {
+        NSString *lower = scriptName.lowercaseString;
+        if ([lower isEqualToString:@"geode"] || [lower isEqualToString:@"geode.js"]) {
+            scriptArg = @"/Geode.js";
+        } else if ([lower isEqualToString:@"macios"] || [lower isEqualToString:@"macios.js"]) {
+            scriptArg = @"/maciOS.js";
+        } else if ([lower isEqualToString:@"legacy"] || [lower isEqualToString:@"legacy.js"]) {
+            scriptArg = @"/Frameworks/StikJIT.framework/legacy.js";
+        } else if ([lower isEqualToString:@"universal"] || [lower isEqualToString:@"universal.js"]) {
+            scriptArg = @"/Frameworks/StikJIT.framework/universal.js";
+        }
+    } else if ([extCls respondsToSelector:@selector(autoStikDebugScriptForAppName:)]) {
+        NSString *appName = NSBundle.mainBundle.infoDictionary[@"CFBundleDisplayName"]
+            ?: NSBundle.mainBundle.infoDictionary[@"CFBundleName"]
+            ?: NSBundle.mainBundle.infoDictionary[@"CFBundleExecutable"];
+        scriptArg = [extCls autoStikDebugScriptForAppName:appName] ?: @"";
+    }
+
+    // If current process already has CS_DEBUGGED and caller didn't request an interactive script, succeed immediately.
+    if (targetPID == getpid() && scriptArg.length == 0) {
+        int csFlags = 0;
+        csops(getpid(), 0, &csFlags, sizeof(csFlags));
+        if ((csFlags & CS_DEBUGGED) != 0) {
+            if (completion) {
+                dispatch_async(dispatch_get_main_queue(), ^{ completion(YES); });
+            }
+            return YES;
+        }
+    }
+
+    const char *lcHomeC = getenv("LC_HOME_PATH") ?: getenv("HOME");
+    NSString *docPath = lcHomeC ? [@(lcHomeC) stringByAppendingPathComponent:@"Documents"] : @"";
+    NSString *hostScheme = NSUserDefaults.lcAppUrlScheme ?: @"livecontainer";
+    BOOL forceScript = (scriptArg.length > 0);
+
+    dispatch_async(dispatch_get_global_queue(QOS_CLASS_USER_INITIATED, 0), ^{
+        NSString *err = [extCls spawnStikJITWithHostURLScheme:hostScheme
+                                                     docPath:docPath
+                                                      script:scriptArg
+                                                 forceScript:forceScript
+                                                   targetPID:targetPID];
+        dispatch_async(dispatch_get_main_queue(), ^{
+            if (err.length > 0) {
+                LCShowAlert([@"内置 StikDebug 启用 JIT 失败：" stringByAppendingString:err]);
+                if (completion) completion(NO);
+            } else {
+                if (completion) completion(YES);
+            }
+        });
+    });
+    return YES;
+}
+
 - (void)hook_openURL:(NSURL *)url options:(NSDictionary<NSString *,id> *)options completionHandler:(void (^)(_Bool))completion {
     if(NSUserDefaults.isSideStore && ![url.scheme isEqualToString:@"livecontainer"]) {
         [self hook_openURL:url options:options completionHandler:completion];
+        return;
+    }
+    if (LCHandleBuiltInStikDebugOpenURL(url, completion)) {
         return;
     }
     
@@ -632,7 +767,7 @@ static LCControlAppURLHandling LCHandleControlAppURL(NSURL *url, NSString** modi
     }
 }
 - (BOOL)hook_canOpenURL:(NSURL *) url {
-    return canAppOpenItself(url) || shouldRedirectOpenURLToHost(url) || [self hook_canOpenURL:url];
+    return LCShouldInterceptBuiltInStikDebugURL(url) || canAppOpenItself(url) || shouldRedirectOpenURLToHost(url) || [self hook_canOpenURL:url];
 }
 
 - (void)hook_setDelegate:(id<UIApplicationDelegate>)delegate {
@@ -699,6 +834,9 @@ static LCControlAppURLHandling LCHandleControlAppURL(NSURL *url, NSString** modi
 }
 
 - (void)hook_openURL:(NSURL *)url options:(UISceneOpenExternalURLOptions *)options completionHandler:(void (^)(BOOL success))completion {
+    if (LCHandleBuiltInStikDebugOpenURL(url, completion)) {
+        return;
+    }
     BOOL openSelf = canAppOpenItself(url);
     BOOL redirectToHost = shouldRedirectOpenURLToHost(url);
     if(openSelf || redirectToHost) {

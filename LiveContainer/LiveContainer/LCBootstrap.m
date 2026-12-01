@@ -33,6 +33,8 @@ bool isLiveProcess = false;
 bool isSharedBundle = false;
 bool isSideStore = false;
 bool sideStoreExist = false;
+bool isStikDebug = false;
+bool stikDebugExist = false;
 
 @implementation NSUserDefaults(LiveContainer)
 + (instancetype)lcUserDefaults {
@@ -72,6 +74,12 @@ bool sideStoreExist = false;
 }
 + (bool)sideStoreExist {
     return sideStoreExist;
+}
++ (bool)isStikDebug {
+    return isStikDebug;
+}
++ (bool)stikDebugExist {
+    return stikDebugExist;
 }
 
 + (NSString*)lcGuestAppId {
@@ -293,7 +301,7 @@ NSString *LCRunGuestExtension(NSDictionary *request, int argc, char *argv[], cha
     NSURLSCGuestHooksInit();
     GuestExtensionHooksInit();
 
-    if (!LCSharedUtils.certificatePassword && !isSideStore) {
+    if (!LCSharedUtils.certificatePassword && !isSideStore && !isStikDebug) {
 #if !TARGET_OS_SIMULATOR
         if(@available(iOS 26.0 ,*))  {
             return @"JITLess mode is required since iOS 26. Please set it up in settings. \nPlease go to LiveContainer settings -> tap \"Import Certificate from SideStore\" / \"Import Certificate\"";
@@ -334,7 +342,7 @@ static NSString* invokeAppMain(NSString *selectedApp, NSString *selectedContaine
     if([[lcUserDefaults objectForKey:@"LCWaitForDebugger"] boolValue]) {
         sleep(100);
     }
-    if (!LCSharedUtils.certificatePassword && !isSideStore) {
+    if (!LCSharedUtils.certificatePassword && !isSideStore && !isStikDebug) {
 #if !TARGET_OS_SIMULATOR
         if(@available(iOS 26.0 ,*))  {
             return @"JITLess mode is required since iOS 26. Please set it up in settings. \nPlease go to LiveContainer settings -> tap \"Import Certificate from SideStore\" / \"Import Certificate\"";
@@ -356,12 +364,20 @@ static NSString* invokeAppMain(NSString *selectedApp, NSString *selectedContaine
     NSURL *appGroupFolder = nil;
     
     NSString *bundlePath = 0;
-    if(!isSideStore) {
-        bundlePath = [NSString stringWithFormat:@"%@/Applications/%@", docPath, selectedApp];
-    } else if (isLiveProcess) {
-        bundlePath = [[NSBundle.mainBundle.bundleURL.URLByDeletingLastPathComponent.URLByDeletingLastPathComponent URLByAppendingPathComponent:@"Frameworks/SideStoreApp.framework"] path];
+    if (isSideStore) {
+        if (isLiveProcess) {
+            bundlePath = [[NSBundle.mainBundle.bundleURL.URLByDeletingLastPathComponent.URLByDeletingLastPathComponent URLByAppendingPathComponent:@"Frameworks/SideStoreApp.framework"] path];
+        } else {
+            bundlePath = [[NSBundle.mainBundle.bundleURL URLByAppendingPathComponent:@"Frameworks/SideStoreApp.framework"] path];
+        }
+    } else if (isStikDebug) {
+        if (isLiveProcess) {
+            bundlePath = [[NSBundle.mainBundle.bundleURL.URLByDeletingLastPathComponent.URLByDeletingLastPathComponent URLByAppendingPathComponent:@"Frameworks/StikDebugApp.framework"] path];
+        } else {
+            bundlePath = [[NSBundle.mainBundle.bundleURL URLByAppendingPathComponent:@"Frameworks/StikDebugApp.framework"] path];
+        }
     } else {
-        bundlePath = [[NSBundle.mainBundle.bundleURL URLByAppendingPathComponent:@"Frameworks/SideStoreApp.framework"] path];
+        bundlePath = [NSString stringWithFormat:@"%@/Applications/%@", docPath, selectedApp];
     }
     
 
@@ -416,7 +432,7 @@ static NSString* invokeAppMain(NSString *selectedApp, NSString *selectedContaine
         return @"Container not found!";
     }
     
-    if(isLiveProcess && !isSideStore) {
+    if(isLiveProcess && !isSideStore && !isStikDebug) {
         lcAppUrlScheme = [lcUserDefaults stringForKey:@"hostUrlScheme"];
         [lcUserDefaults removeObjectForKey:@"hostUrlScheme"];
     }
@@ -459,8 +475,19 @@ static NSString* invokeAppMain(NSString *selectedApp, NSString *selectedContaine
         ? [sharedDefaults integerForKey:@"LCJITEnablerType"]
         : 7; // Default to Built-in StikJIT on Ultimate Edition
 
-    if (!isJitEnabled && appNeedsJIT && !isSideStore && !isLiveProcess && jitEnablerType == 7) {
+    if (!isJitEnabled && appNeedsJIT && !isSideStore && !isStikDebug && !isLiveProcess && (jitEnablerType == 7 || jitEnablerType == 8)) {
         NSString *scriptValue = guestAppInfo[@"jitLaunchScriptJs"] ?: @"";
+        if ([scriptValue isEqualToString:@"auto"] || (jitEnablerType == 8 && scriptValue.length == 0)) {
+            NSString *appName = appBundle.infoDictionary[@"CFBundleDisplayName"]
+                ?: appBundle.infoDictionary[@"CFBundleName"]
+                ?: appBundle.infoDictionary[@"CFBundleExecutable"];
+            NSString *autoScript = [NSExtension autoStikDebugScriptForAppName:appName];
+            if (autoScript.length > 0) {
+                scriptValue = autoScript;
+            } else if ([scriptValue isEqualToString:@"auto"]) {
+                scriptValue = @"";
+            }
+        }
         BOOL forceScript = [guestAppInfo[@"lcForceJITScript"] boolValue] || [sharedDefaults boolForKey:@"LCStikJITForceScript"];
         NSString *errorString = [NSExtension spawnStikJITWithHostURLScheme:lcAppUrlScheme
                                                                    docPath:docPath
@@ -534,6 +561,14 @@ static NSString* invokeAppMain(NSString *selectedApp, NSString *selectedContaine
         } else {
             newHomePath = [docPath stringByAppendingPathComponent:@"SideStore"];
         }
+    } else if (isStikDebug) {
+        if (isLiveProcess) {
+            newHomePath = [lcUserDefaults stringForKey:@"specifiedStikDebugContainerPath"];
+            [lcUserDefaults removeObjectForKey:@"specifiedStikDebugContainerPath"];
+        }
+        if (newHomePath.length == 0) {
+            newHomePath = [docPath stringByAppendingPathComponent:@"StikDebugApp"];
+        }
     } else if (bookmarkURL) {
         newHomePath = bookmarkURL.path;
     } else if(isSharedBundle) {
@@ -590,6 +625,9 @@ static NSString* invokeAppMain(NSString *selectedApp, NSString *selectedContaine
         NSString *dirPath = [newHomePath stringByAppendingPathComponent:dir];
         [fm createDirectoryAtPath:dirPath withIntermediateDirectories:YES attributes:nil error:nil];
     }
+    if (isStikDebug) {
+        [NSExtension syncPairingAndDDIForBuiltInStikDebugWithDocPath:docPath homePath:newHomePath];
+    }
     
     NSString* containerInfoPath = [newHomePath stringByAppendingPathComponent:@"LCContainerInfo.plist"];
     guestContainerInfo = [NSDictionary dictionaryWithContentsOfFile:containerInfoPath];
@@ -624,7 +662,7 @@ static NSString* invokeAppMain(NSString *selectedApp, NSString *selectedContaine
     if ([guestAppInfo[@"helperProcessesSupport"] boolValue]) {
         NSExtensionGuestHooksInit(appBundle.bundleURL, [NSURL fileURLWithPath:newHomePath isDirectory:YES]);
     }
-    if(!isSideStore) {
+    if(!isSideStore && !isStikDebug) {
         SecItemGuestHooksInit();
         NSFMGuestHooksInit();
         initDead10ccFix();
@@ -635,7 +673,7 @@ static NSString* invokeAppMain(NSString *selectedApp, NSString *selectedContaine
     // ignore setting handler from guest app
     litehook_rebind_symbol(LITEHOOK_REBIND_GLOBAL, NSSetUncaughtExceptionHandler, hook_do_nothing, nil);
     
-    BOOL hookDlopen = !isSideStore && !isSharedBundle && LCSharedUtils.certificatePassword && isLiveProcess;
+    BOOL hookDlopen = !isSideStore && !isStikDebug && !isSharedBundle && LCSharedUtils.certificatePassword && isLiveProcess;
     DyldHooksInit([guestAppInfo[@"hideLiveContainer"] boolValue], hookDlopen, [guestAppInfo[@"spoofSDKVersion"] unsignedIntValue]);
     
     if([guestContainerInfo[@"spoofIdentifierForVendor"] boolValue]) {
@@ -849,8 +887,10 @@ int LiveContainerMain(int argc, char *argv[]) {
     
     if(isLiveProcess) {
         sideStoreExist = [NSFileManager.defaultManager fileExistsAtPath:[lcMainBundle.bundlePath stringByAppendingPathComponent:@"../../Frameworks/SideStoreApp.framework"]];
+        stikDebugExist = [NSFileManager.defaultManager fileExistsAtPath:[lcMainBundle.bundlePath stringByAppendingPathComponent:@"../../Frameworks/StikDebugApp.framework"]];
     } else {
         sideStoreExist = [NSFileManager.defaultManager fileExistsAtPath:[lcMainBundle.bundlePath stringByAppendingPathComponent:@"Frameworks/SideStoreApp.framework"]];
+        stikDebugExist = [NSFileManager.defaultManager fileExistsAtPath:[lcMainBundle.bundlePath stringByAppendingPathComponent:@"Frameworks/StikDebugApp.framework"]];
     }
 
     if([lcUserDefaults boolForKey:@"LCOpenSideStore"] || [selectedApp isEqualToString:@"builtinSideStore"]) {
@@ -860,8 +900,11 @@ int LiveContainerMain(int argc, char *argv[]) {
             [lcUserDefaults setBool:NO forKey:@"LCOpenSideStore"];
         }
     }
+    if([selectedApp isEqualToString:@"builtinStikDebug"] && stikDebugExist) {
+        isStikDebug = true;
+    }
     
-    if(selectedApp && !isSideStore && !selectedContainer) {
+    if(selectedApp && !isSideStore && !isStikDebug && !selectedContainer) {
         selectedContainer = [LCSharedUtils findDefaultContainerWithBundleId:selectedApp];
     }
     NSString* runningLC = [LCSharedUtils getContainerUsingLCSchemeWithFolderName:selectedContainer];
@@ -911,7 +954,7 @@ int LiveContainerMain(int argc, char *argv[]) {
 
     }
     NSSetUncaughtExceptionHandler(&exceptionHandler);
-    if (selectedApp || isSideStore) {
+    if (selectedApp || isSideStore || isStikDebug) {
         [lcUserDefaults removeObjectForKey:@"selected"];
         [lcUserDefaults removeObjectForKey:@"selectedContainer"];
         if(launchUrl) {

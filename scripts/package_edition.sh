@@ -10,6 +10,7 @@ SIDESTORE_IPA="$3"
 OUTPUT_IPA="$4"
 DYLIBIFY_BIN="$5"
 LC_REPO_DIR="$6"
+STIKDEBUG_IPA="${7:-}"
 
 WORK_DIR="$(mktemp -d)"
 trap 'rm -rf "$WORK_DIR"' EXIT
@@ -111,6 +112,23 @@ mv "$APP_DIR/PlugIns/LiveWidgetExtension.appex/AltWidgetExtension" \
    "$APP_DIR/PlugIns/LiveWidgetExtension.appex/LiveWidgetExtension"
 ldid -S"$LC_REPO_DIR/.github/sidelc/LiveWidgetExtension_adhoc.xml" \
   "$APP_DIR/PlugIns/LiveWidgetExtension.appex/LiveWidgetExtension"
+
+# Embed full StikDebug 3.2.2 as StikDebugApp.framework on Ultimate editions (0 extra App IDs)
+if [ "$EDITION" != "performance" ] && [ -n "$STIKDEBUG_IPA" ] && [ -f "$STIKDEBUG_IPA" ]; then
+  echo "==> Embedding StikDebug 3.2.2 as StikDebugApp.framework"
+  mkdir -p "$WORK_DIR/sd_unpack"
+  unzip -q "$STIKDEBUG_IPA" -d "$WORK_DIR/sd_unpack"
+  mv "$WORK_DIR/sd_unpack/Payload/StikDebug.app" "$APP_DIR/Frameworks/StikDebugApp.framework"
+
+  "$DYLIBIFY_BIN" \
+    "$APP_DIR/Frameworks/StikDebugApp.framework/StikDebug" \
+    "$APP_DIR/Frameworks/StikDebugApp.framework/StikDebug.dylib"
+  rm -f "$APP_DIR/Frameworks/StikDebugApp.framework/StikDebug"
+  mv "$APP_DIR/Frameworks/StikDebugApp.framework/StikDebug.dylib" \
+     "$APP_DIR/Frameworks/StikDebugApp.framework/StikDebug"
+  ldid -S"" "$APP_DIR/Frameworks/StikDebugApp.framework/StikDebug"
+  cp "$LC_REPO_DIR/.github/stikdebug/LCAppInfo.plist" "$APP_DIR/Frameworks/StikDebugApp.framework/"
+fi
 
 # Package final IPA
 mkdir -p "$(dirname "$OUTPUT_IPA")"

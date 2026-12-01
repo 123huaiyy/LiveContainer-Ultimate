@@ -37,7 +37,7 @@ enum LCEditionInfo {
     static var defaultJITEnabler: JITEnablerType {
 #if LC_ENABLE_BUILTIN_STIKJIT
         if #available(iOS 17.4, *) {
-            return .StikJITHeadless
+            return .StikDebugBuiltIn
         }
         return .StikJIT
 #else
@@ -51,7 +51,8 @@ enum LCEditionInfo {
             defaults.set(defaultJITEnabler.rawValue, forKey: "LCJITEnablerType")
         }
 #if !LC_ENABLE_BUILTIN_STIKJIT
-        if defaults.integer(forKey: "LCJITEnablerType") == JITEnablerType.StikJITHeadless.rawValue {
+        let cur = defaults.integer(forKey: "LCJITEnablerType")
+        if cur == JITEnablerType.StikJITHeadless.rawValue || cur == JITEnablerType.StikDebugBuiltIn.rawValue {
             defaults.set(JITEnablerType.StikJIT.rawValue, forKey: "LCJITEnablerType")
         }
 #endif
@@ -393,18 +394,28 @@ enum LCPerformanceOptimizer {
     }
 
     /// Normalizes a per-game JIT script setting into Base64 script data suitable for external
-    /// StikDebug / StosDebug URL schemes, while letting Built-in StikJIT use native script paths.
+    /// StikDebug / StosDebug URL schemes, while letting Built-in StikJIT/StikDebug use native script paths.
     static func externalJITScriptData(from raw: String?) -> String? {
-        guard let trimmed = raw?.trimmingCharacters(in: .whitespacesAndNewlines), !trimmed.isEmpty else {
+        guard let trimmed = raw?.trimmingCharacters(in: .whitespacesAndNewlines), !trimmed.isEmpty, trimmed != "auto" else {
             return nil
         }
         if trimmed == "/Frameworks/StikJIT.framework/universal.js" || trimmed == "universal.js" || trimmed == "universal" {
             return LCUtils.base64EncodedUniversalJITScript()
         }
-        if trimmed == "/Frameworks/StikJIT.framework/legacy.js" || trimmed == "legacy.js" || trimmed == "legacy" {
-            if let legacyURL = Bundle.main.bundleURL
-                .appendingPathComponent("Frameworks/StikJIT.framework/legacy.js") as URL?,
-               let data = try? Data(contentsOf: legacyURL), !data.isEmpty {
+        let bundledMap: [String: String] = [
+            "/Frameworks/StikJIT.framework/legacy.js": "Frameworks/StikJIT.framework/legacy.js",
+            "legacy.js": "Frameworks/StikJIT.framework/legacy.js",
+            "legacy": "Frameworks/StikJIT.framework/legacy.js",
+            "/Geode.js": "Geode.js",
+            "Geode.js": "Geode.js",
+            "Geode": "Geode.js",
+            "/maciOS.js": "maciOS.js",
+            "maciOS.js": "maciOS.js",
+            "maciOS": "maciOS.js",
+        ]
+        if let relPath = bundledMap[trimmed] {
+            let fileURL = Bundle.main.bundleURL.appendingPathComponent(relPath)
+            if let data = try? Data(contentsOf: fileURL), !data.isEmpty {
                 return data.base64EncodedString()
             }
             return nil

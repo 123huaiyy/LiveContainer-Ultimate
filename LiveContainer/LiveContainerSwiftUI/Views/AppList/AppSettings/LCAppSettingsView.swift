@@ -159,8 +159,11 @@ struct LCAppSettingsView: View {
                         Spacer()
                         if let scriptVal = model.jitLaunchScriptJs, !scriptVal.isEmpty {
                             let label: String = {
+                                if scriptVal == "auto" { return "自动匹配 (StikDebug 规则)" }
                                 if scriptVal == "/Frameworks/StikJIT.framework/universal.js" { return "universal.js" }
                                 if scriptVal == "/Frameworks/StikJIT.framework/legacy.js" { return "legacy.js" }
+                                if scriptVal == "/Geode.js" { return "Geode.js" }
+                                if scriptVal == "/maciOS.js" { return "maciOS.js" }
                                 return "lc.appSettings.jit26.scriptLoaded".loc
                             }()
                             Text(label)
@@ -203,7 +206,7 @@ struct LCAppSettingsView: View {
                             Text("lc.common.select".loc)
                         }
                     }
-                    Button("编辑 / 选择此游戏的 JIT 脚本 (universal / legacy / 自定义)") {
+                    Button("选择 / 编辑此游戏的 JIT 脚本 (无脚本 / 自动 / Geode / universal / legacy)") {
                         showJITScriptEditor = true
                     }
                 }

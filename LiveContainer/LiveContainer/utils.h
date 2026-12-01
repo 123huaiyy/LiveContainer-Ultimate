@@ -52,6 +52,8 @@ static inline void swizzleClassMethod(Class class, SEL originalAction, SEL swizz
 + (NSString*)lcGuestAppId;
 + (bool)isSideStore;
 + (bool)sideStoreExist;
++ (bool)isStikDebug;
++ (bool)stikDebugExist;
 + (NSString*)lcLaunchURL;
 @end
 

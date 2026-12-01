@@ -216,6 +216,8 @@
 				Localizable.xcstrings,
 				Settings.bundle,
 				universal.js,
+				Geode.js,
+				maciOS.js,
 			);
 			target = 17DCE99C2C7067EC00731D42 /* LiveContainer */;
 		};

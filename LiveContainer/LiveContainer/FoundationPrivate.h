@@ -39,6 +39,9 @@
 + (NSDictionary *)runStikJITUtilityOperation:(NSString *)operation
                                      docPath:(NSString *)docPath
                                      timeout:(NSTimeInterval)timeout;
++ (void)syncPairingAndDDIForBuiltInStikDebugWithDocPath:(NSString *)docPath
+                                              homePath:(NSString *)homePath;
++ (NSString *)autoStikDebugScriptForAppName:(NSString *)appName;
 @end
 
 void* SecTaskCreateFromSelf(CFAllocatorRef allocator);

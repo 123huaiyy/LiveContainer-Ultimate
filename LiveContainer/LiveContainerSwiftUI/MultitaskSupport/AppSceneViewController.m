@@ -72,7 +72,19 @@
     }
     
     NSURL *docURL = [NSFileManager.defaultManager URLsForDirectory:NSDocumentDirectory inDomains:NSUserDomainMask].lastObject;
-    if ([NSUserDefaults.standardUserDefaults boolForKey:@"LCSharePrivateDataWithLiveProcess"]) {
+    if ([bundleId isEqualToString:@"builtinStikDebug"]) {
+        NSFileManager *fm = NSFileManager.defaultManager;
+        NSURL *stikDebugHomeURL = [docURL URLByAppendingPathComponent:@"StikDebugApp" isDirectory:YES];
+        NSURL *stikJITURL = [docURL URLByAppendingPathComponent:@"StikJIT" isDirectory:YES];
+        NSURL *ddiURL = [docURL URLByAppendingPathComponent:@"SideStore/Documents/DMG" isDirectory:YES];
+        [fm createDirectoryAtURL:stikDebugHomeURL withIntermediateDirectories:YES attributes:nil error:nil];
+        [fm createDirectoryAtURL:stikJITURL withIntermediateDirectories:YES attributes:nil error:nil];
+        [fm createDirectoryAtURL:ddiURL withIntermediateDirectories:YES attributes:nil error:nil];
+        for (NSURL *u in @[stikDebugHomeURL, stikJITURL, ddiURL]) {
+            NSData *bm = [u bookmarkDataWithOptions:(1<<11) includingResourceValuesForKeys:0 relativeToURL:0 error:0];
+            if (bm) [bookmarks addObject:bm];
+        }
+    } else if ([NSUserDefaults.standardUserDefaults boolForKey:@"LCSharePrivateDataWithLiveProcess"]) {
         NSData* bookmarkData = [docURL bookmarkDataWithOptions:(1<<11) includingResourceValuesForKeys:0 relativeToURL:0 error:0];
         [bookmarks addObject:bookmarkData];
     } else {

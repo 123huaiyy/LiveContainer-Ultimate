@@ -89,18 +89,23 @@ def verify_ipa(path: str, edition: str) -> None:
         assert fallback_found, "SideStore tiered fallback patch string NOT found in embedded SideStore!"
         print(f"  [OK] Embedded SideStore {ss_ver}: SideSign retention + tiered fallback verified in binary")
 
-        # 5. Verify StikJIT presence/absence per edition
+        # 5. Verify StikJIT & Built-in StikDebug presence/absence per edition
         has_stikjit = any(n.startswith("Payload/LiveContainer.app/Frameworks/StikJIT.framework/") for n in names)
         has_headless = any(n.startswith("Payload/LiveContainer.app/Frameworks/StikJITHeadless.framework/") for n in names)
+        has_stikdebug = "Payload/LiveContainer.app/Frameworks/StikDebugApp.framework/StikDebug" in names
         if edition == "performance":
             assert not has_stikjit, "Performance edition must NOT contain StikJIT.framework"
             assert not has_headless, "Performance edition must NOT contain StikJITHeadless.framework"
-            print("  [OK] Performance Edition cleanly excludes StikJIT frameworks")
+            assert not has_stikdebug, "Performance edition must NOT contain StikDebugApp.framework"
+            print("  [OK] Performance Edition cleanly excludes StikJIT / StikDebug frameworks")
         else:
             assert has_stikjit, f"{edition} edition MUST contain StikJIT.framework"
             assert has_headless, f"{edition} edition MUST contain StikJITHeadless.framework"
+            assert has_stikdebug, f"{edition} edition MUST contain StikDebugApp.framework"
+            assert "Payload/LiveContainer.app/Frameworks/StikDebugApp.framework/LCAppInfo.plist" in names, "Missing StikDebugApp LCAppInfo.plist"
             stik_info = plistlib.loads(z.read("Payload/LiveContainer.app/Frameworks/StikJIT.framework/Info.plist"))
-            print(f"  [OK] {edition} includes StikJIT.framework ({stik_info.get('CFBundleShortVersionString')}) + StikJITHeadless.framework")
+            sd_info = plistlib.loads(z.read("Payload/LiveContainer.app/Frameworks/StikDebugApp.framework/Info.plist"))
+            print(f"  [OK] {edition} includes StikJIT.framework ({stik_info.get('CFBundleShortVersionString')}) + StikJITHeadless + Built-in StikDebug ({sd_info.get('CFBundleShortVersionString')})")
 
         # 6. Verify LiveContainer main binary entitlements keep clean base entitlements (never forged)
         lc_bin = z.read("Payload/LiveContainer.app/LiveContainer")

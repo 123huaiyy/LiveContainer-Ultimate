@@ -227,7 +227,7 @@ extension LCUtils {
 
         let externalScript = LCPerformanceOptimizer.externalJITScriptData(from: script)
 
-        if jitEnabler == .StikJITHeadless {
+        if jitEnabler == .StikJITHeadless || jitEnabler == .StikDebugBuiltIn {
             await MainActor.run {
                 LCLocalDevVPNCoordinator.shared.clearPendingLaunch()
             }
@@ -582,6 +582,14 @@ extension LCUtils {
         
         Task {
             try await sideStoreApp.runApp(bundleIdOverride: "builtinSideStore", urlStr: urlStr)
+        }
+    }
+
+    static func openStikDebug(delegate: LCAppModelDelegate? = nil, multitask: Bool? = nil, urlStr: String? = nil) {
+        let stikDebugApp = LCAppModel(appInfo: BuiltInStikDebugAppInfo.shared, delegate: delegate)
+
+        Task {
+            try await stikDebugApp.runApp(multitask: multitask, bundleIdOverride: "builtinStikDebug", urlStr: urlStr)
         }
     }
 }
