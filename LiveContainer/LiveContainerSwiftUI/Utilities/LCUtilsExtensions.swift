@@ -237,8 +237,12 @@ extension LCUtils {
                 return false
             }
             let pairingStatus = LCPairingFileManager.inspectStatus()
-            guard pairingStatus.exists && pairingStatus.isValidPlist && pairingStatus.hasExpectedKeys else {
-                onServerMessage?("配对文件无效或缺失：\(pairingStatus.summaryText)。请前往「设置 -> 性能与 JIT 中心」导入或一键复用内置 SideStore 配对文件。")
+            guard pairingStatus.isReadyForBuiltInStikJIT else {
+                if pairingStatus.exists && pairingStatus.kind == .lockdown {
+                    onServerMessage?("当前仅检测到旧版 Lockdown 配对文件，内置 StikJIT 2.0.1 需要 RemotePairing (iOS 27) 格式。请前往「设置 -> JIT -> iOS 27 本机无线自配对」免电脑一键生成。")
+                } else {
+                    onServerMessage?("配对文件无效或缺失：\(pairingStatus.summaryText)。请前往「设置 -> JIT -> iOS 27 本机无线自配对」一键生成，或在「性能与 JIT 中心」导入 RemotePairing 文件。")
+                }
                 return false
             }
             let vpnActive = await MainActor.run { LCLocalDevVPNCoordinator.shared.isLocalDevVPNTunnelActive() }

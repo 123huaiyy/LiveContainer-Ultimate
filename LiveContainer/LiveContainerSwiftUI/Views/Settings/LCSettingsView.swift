@@ -228,8 +228,13 @@ struct LCSettingsView: View {
                             Spacer()
                             Text(pairingStatus.summaryText)
                                 .font(.caption)
-                                .foregroundColor(pairingStatus.isValidPlist && pairingStatus.hasExpectedKeys ? .green : .orange)
+                                .foregroundColor(pairingStatus.isReadyForBuiltInStikJIT ? .green : .orange)
                                 .multilineTextAlignment(.trailing)
+                        }
+                        NavigationLink {
+                            LCOnDevicePairingView()
+                        } label: {
+                            Label("iOS 27 本机无线自配对（免电脑）", systemImage: "iphone.radiowaves.left.and.right")
                         }
                         NavigationLink {
                             LCPerformanceJITCenterView()

@@ -113,10 +113,14 @@ def verify_ipa(path: str, edition: str) -> None:
         assert "com.apple.developer.kernel.increased-debugging-memory-limit" not in ent_text, "Raw IPA should not hardcode increased-debugging-memory-limit"
         print("  [OK] Base IPA entitlements clean (no fabricated/forced unauthorized entitlements)")
 
-        # 7. Verify Performance & JIT Center symbol exists in LiveContainerSwiftUI binary
+        # 7. Verify Performance & JIT Center and iOS 27 On-Device Self-Pairing symbols exist in LiveContainerSwiftUI
         ui_bin = z.read("Payload/LiveContainer.app/Frameworks/LiveContainerSwiftUI.framework/LiveContainerSwiftUI")
         assert b"LCPerformanceJITCenterView" in ui_bin, "Missing LCPerformanceJITCenterView in LiveContainerSwiftUI"
-        print("  [OK] LCPerformanceJITCenterView compiled into LiveContainerSwiftUI")
+        assert b"LCOnDevicePairingController" in ui_bin, "Missing LCOnDevicePairingController in LiveContainerSwiftUI"
+        assert b"_remotepairing-pairable-host._tcp." in ui_bin, "Missing on-device self-pairing Bonjour type in LiveContainerSwiftUI"
+        bg_ids = set(info.get("BGTaskSchedulerPermittedIdentifiers", []))
+        assert "com.kdt.livecontainer.pairing" in bg_ids, f"Missing com.kdt.livecontainer.pairing in BGTaskSchedulerPermittedIdentifiers: {bg_ids}"
+        print("  [OK] LCPerformanceJITCenterView + iOS 27 On-Device Self-Pairing (StikPairFFI) verified")
 
     size_mb = os.path.getsize(path) / (1024 * 1024)
     digest = sha256_file(path)

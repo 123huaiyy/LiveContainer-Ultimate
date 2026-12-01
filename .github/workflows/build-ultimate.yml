@@ -105,9 +105,53 @@ jobs:
           name: SideStore-044bd72a-patched
           path: dist/SideStore-044bd72a-patched.ipa
 
+  build-stikpair-ffi:
+    name: Build StikPairFFI (iOS 27 On-Device Self-Pairing)
+    runs-on: xcode-27
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Check cached StikPairFFI.xcframework
+        id: sp-cache
+        uses: actions/cache@v4
+        with:
+          path: dist/StikPairFFI.xcframework
+          key: stikpair-ffi-xcode272-ios15-${{ hashFiles('StikPairFFI/**') }}
+
+      - name: Setup Xcode 27.2
+        if: steps.sp-cache.outputs.cache-hit != 'true'
+        uses: maxim-lobanov/setup-xcode@v1.6.0
+        with:
+          xcode-version: '27.2'
+
+      - name: Install Rust iOS arm64 target
+        if: steps.sp-cache.outputs.cache-hit != 'true'
+        run: |
+          echo "DEVELOPER_DIR=$(xcode-select -p)" >> "$GITHUB_ENV"
+          rustup target add aarch64-apple-ios
+
+      - name: Cache Rust build artifacts
+        if: steps.sp-cache.outputs.cache-hit != 'true'
+        uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: StikPairFFI
+
+      - name: Build StikPairFFI.xcframework
+        if: steps.sp-cache.outputs.cache-hit != 'true'
+        run: |
+          chmod +x StikPairFFI/build_xcframework.sh
+          bash StikPairFFI/build_xcframework.sh "$PWD/dist/StikPairFFI.xcframework"
+
+      - name: Upload StikPairFFI.xcframework artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: StikPairFFI-xcframework
+          path: dist/StikPairFFI.xcframework
+
   build-livecontainer-editions:
     name: Build LiveContainer 3.8.14 (Performance / Ultimate / Ultimate-Debug)
-    needs: [build-sidestore]
+    needs: [build-sidestore, build-stikpair-ffi]
     runs-on: xcode-27
     steps:
       - name: Checkout repository
@@ -139,6 +183,17 @@ jobs:
       - name: Prepare LiveContainer Dependencies
         working-directory: LiveContainer
         run: bash .github/prepare_dependencies.sh
+
+      - name: Download StikPairFFI.xcframework into LiveContainer/Dependencies
+        uses: actions/download-artifact@v4
+        with:
+          name: StikPairFFI-xcframework
+          path: LiveContainer/Dependencies/StikPairFFI.xcframework
+
+      - name: Verify Dependencies layout
+        run: |
+          ls -la LiveContainer/Dependencies
+          ls -la LiveContainer/Dependencies/StikPairFFI.xcframework
 
       - name: Archive Performance Edition (no Built-in StikJIT)
         run: |

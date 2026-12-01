@@ -60,19 +60,40 @@ enum LCEditionInfo {
 
 // MARK: - Pairing File Management (Local Only, Zero Credential Logging)
 
+enum LCPairingFileKind: String {
+    case remotePairing = "RemotePairing (iOS 27 原生)"
+    case dual = "双格式 (RemotePairing + Lockdown)"
+    case lockdown = "Lockdown (旧版格式)"
+    case unknown = "未知格式"
+}
+
 struct LCPairingFileStatus {
     let exists: Bool
     let isValidPlist: Bool
     let hasExpectedKeys: Bool
+    let kind: LCPairingFileKind
     let sourceLabel: String
     let activeURL: URL?
     let sideStorePairingExists: Bool
+    let sideStorePreferredURL: URL?
+
+    var isReadyForBuiltInStikJIT: Bool {
+        exists && isValidPlist && (kind == .remotePairing || kind == .dual)
+    }
 
     var summaryText: String {
         guard exists else { return "未配置配对文件" }
         if !isValidPlist { return "文件已损毁（非有效 Plist）" }
-        if !hasExpectedKeys { return "格式异常（缺少配对证书字段）" }
-        return "有效（来源：\(sourceLabel)）"
+        switch kind {
+        case .remotePairing:
+            return "有效 · RemotePairing（来源：\(sourceLabel)）"
+        case .dual:
+            return "有效 · 双格式（来源：\(sourceLabel)）"
+        case .lockdown:
+            return "旧版 Lockdown 格式（StikJIT 2.0.1 需 RemotePairing，请用下方本机自配对）"
+        case .unknown:
+            return "格式异常（缺少 RemotePairing 或配对证书字段）"
+        }
     }
 }
 
@@ -85,99 +106,199 @@ enum LCPairingFileManager {
         stikJITDir.appendingPathComponent("pairingFile.plist")
     }
 
+    static var sideStoreDocsDir: URL {
+        LCPath.docPath.appendingPathComponent("SideStore/Documents", isDirectory: true)
+    }
+
+    static var sideStoreRemoteRPURL: URL {
+        sideStoreDocsDir.appendingPathComponent("PairingFile_RemoteRP.plist")
+    }
+
     static var sideStorePairingURL: URL {
-        LCPath.docPath.appendingPathComponent("SideStore/Documents/ALTPairingFile.mobiledevicepairing")
+        sideStoreDocsDir.appendingPathComponent("ALTPairingFile.mobiledevicepairing")
+    }
+
+    static var sideStoreLockdownURL: URL {
+        sideStoreDocsDir.appendingPathComponent("PairingFile_Lockdown.plist")
     }
 
     static var ddiCacheDir: URL {
-        LCPath.docPath.appendingPathComponent("SideStore/Documents/DMG", isDirectory: true)
+        sideStoreDocsDir.appendingPathComponent("DMG", isDirectory: true)
+    }
+
+    private static func classify(plistDict dict: [String: Any]) -> (kind: LCPairingFileKind, validKeys: Bool) {
+        let keys = Set(dict.keys)
+        let isRP = keys.contains("private_key") && keys.contains("public_key") && keys.contains("identifier")
+        let hasLockdownCerts = keys.contains("HostCertificate") || keys.contains("DeviceCertificate") || keys.contains("RootCertificate")
+        let hasLockdownID = keys.contains("HostID") || keys.contains("UDID") || keys.contains("SystemBUID")
+        let isLockdown = hasLockdownCerts && hasLockdownID
+
+        if isRP && isLockdown {
+            return (.dual, true)
+        }
+        if isRP {
+            return (.remotePairing, true)
+        }
+        if isLockdown {
+            return (.lockdown, true)
+        }
+        return (.unknown, false)
+    }
+
+    private static func allSideStoreCandidates() -> [(url: URL, label: String)] {
+        let fm = FileManager.default
+        var list: [(URL, String)] = [
+            (sideStoreRemoteRPURL, "内置 SideStore (RemoteRP)"),
+            (sideStorePairingURL, "内置 SideStore (ALTPairingFile)"),
+            (sideStoreLockdownURL, "内置 SideStore (Lockdown)"),
+        ]
+        if let items = try? fm.contentsOfDirectory(atPath: sideStoreDocsDir.path) {
+            for name in items.sorted() {
+                if name.hasSuffix("_RPPairing.plist") || name.hasSuffix(".mobiledevicepairing") {
+                    let url = sideStoreDocsDir.appendingPathComponent(name)
+                    if !list.contains(where: { $0.0.path == url.path }) {
+                        list.append((url, "内置 SideStore (\(name))"))
+                    }
+                }
+            }
+        }
+        return list.filter { fm.fileExists(atPath: $0.0.path) }
+    }
+
+    private static func inspectSingle(url: URL, label: String) -> (isValidPlist: Bool, kind: LCPairingFileKind, validKeys: Bool) {
+        guard let data = try? Data(contentsOf: url), !data.isEmpty,
+              let plistObj = try? PropertyListSerialization.propertyList(from: data, options: [], format: nil),
+              let dict = plistObj as? [String: Any] else {
+            return (false, .unknown, false)
+        }
+        let classified = classify(plistDict: dict)
+        return (true, classified.kind, classified.validKeys)
     }
 
     static func inspectStatus() -> LCPairingFileStatus {
         let fm = FileManager.default
-        let ssExists = fm.fileExists(atPath: sideStorePairingURL.path)
+        let ssCandidates = allSideStoreCandidates()
 
-        let candidate: (url: URL, label: String)?
-        if fm.fileExists(atPath: stikJITPairingURL.path) {
-            candidate = (stikJITPairingURL, "Documents/StikJIT/pairingFile.plist")
-        } else if ssExists {
-            candidate = (sideStorePairingURL, "内置 SideStore 配对文件")
-        } else {
-            candidate = nil
+        // Pick best SideStore candidate (preferring RemotePairing over Lockdown)
+        var bestSS: (url: URL, label: String, validPlist: Bool, kind: LCPairingFileKind, validKeys: Bool)? = nil
+        for item in ssCandidates {
+            let res = inspectSingle(url: item.url, label: item.label)
+            if res.kind == .remotePairing || res.kind == .dual {
+                bestSS = (item.url, item.label, res.isValidPlist, res.kind, res.validKeys)
+                break
+            }
+            if bestSS == nil {
+                bestSS = (item.url, item.label, res.isValidPlist, res.kind, res.validKeys)
+            }
         }
 
-        guard let active = candidate else {
+        var orderedCandidates: [(url: URL, label: String)] = []
+        if fm.fileExists(atPath: stikJITPairingURL.path) {
+            orderedCandidates.append((stikJITPairingURL, "Documents/StikJIT/pairingFile.plist"))
+        }
+        orderedCandidates.append(contentsOf: ssCandidates)
+
+        guard !orderedCandidates.isEmpty else {
             return LCPairingFileStatus(
                 exists: false,
                 isValidPlist: false,
                 hasExpectedKeys: false,
+                kind: .unknown,
                 sourceLabel: "无",
                 activeURL: nil,
-                sideStorePairingExists: ssExists
+                sideStorePairingExists: bestSS != nil,
+                sideStorePreferredURL: bestSS?.url
             )
         }
 
-        guard let data = try? Data(contentsOf: active.url), !data.isEmpty,
-              let plistObj = try? PropertyListSerialization.propertyList(from: data, options: [], format: nil),
-              let dict = plistObj as? [String: Any] else {
-            return LCPairingFileStatus(
-                exists: true,
-                isValidPlist: false,
-                hasExpectedKeys: false,
-                sourceLabel: active.label,
-                activeURL: active.url,
-                sideStorePairingExists: ssExists
-            )
+        // Strongly prefer any valid RemotePairing / dual file across StikJIT & SideStore locations
+        var fallback: (url: URL, label: String, validPlist: Bool, kind: LCPairingFileKind, validKeys: Bool)? = nil
+        for item in orderedCandidates {
+            let res = inspectSingle(url: item.url, label: item.label)
+            if res.isValidPlist && (res.kind == .remotePairing || res.kind == .dual) {
+                return LCPairingFileStatus(
+                    exists: true,
+                    isValidPlist: true,
+                    hasExpectedKeys: true,
+                    kind: res.kind,
+                    sourceLabel: item.label,
+                    activeURL: item.url,
+                    sideStorePairingExists: bestSS != nil,
+                    sideStorePreferredURL: bestSS?.url
+                )
+            }
+            if fallback == nil {
+                fallback = (item.url, item.label, res.isValidPlist, res.kind, res.validKeys)
+            }
         }
 
-        // Check structural keys without ever storing or logging their values
-        let keys = Set(dict.keys)
-        let hasCerts = keys.contains("HostCertificate") || keys.contains("DeviceCertificate") || keys.contains("RootCertificate")
-        let hasIdentity = keys.contains("HostID") || keys.contains("UDID") || keys.contains("SystemBUID")
+        let chosen = fallback!
         return LCPairingFileStatus(
             exists: true,
-            isValidPlist: true,
-            hasExpectedKeys: hasCerts && hasIdentity,
-            sourceLabel: active.label,
-            activeURL: active.url,
-            sideStorePairingExists: ssExists
+            isValidPlist: chosen.validPlist,
+            hasExpectedKeys: chosen.validKeys,
+            kind: chosen.kind,
+            sourceLabel: chosen.label,
+            activeURL: chosen.url,
+            sideStorePairingExists: bestSS != nil,
+            sideStorePreferredURL: bestSS?.url
         )
     }
 
-    static func importPairingFile(from pickedURL: URL) throws {
+    @discardableResult
+    static func savePairingData(_ data: Data, alsoSyncToSideStore: Bool = false) throws -> LCPairingFileKind {
+        guard !data.isEmpty,
+              let plistObj = try? PropertyListSerialization.propertyList(from: data, options: [], format: nil),
+              let dict = plistObj as? [String: Any] else {
+            throw NSError(
+                domain: "LCPairingFileManager",
+                code: 1,
+                userInfo: [NSLocalizedDescriptionKey: "所选文件不是有效的 Plist 配对文件（.plist / .mobiledevicepairing）。"]
+            )
+        }
+        let classified = classify(plistDict: dict)
+        guard classified.validKeys else {
+            throw NSError(
+                domain: "LCPairingFileManager",
+                code: 3,
+                userInfo: [NSLocalizedDescriptionKey: "配对文件缺少有效字段（需要 RemotePairing 的 private_key/public_key/identifier，或 Lockdown 证书字段）。"]
+            )
+        }
+        let fm = FileManager.default
+        try fm.createDirectory(at: stikJITDir, withIntermediateDirectories: true)
+        try data.write(to: stikJITPairingURL, options: [.atomic, .completeFileProtectionUntilFirstUserAuthentication])
+
+        if alsoSyncToSideStore && (classified.kind == .remotePairing || classified.kind == .dual) {
+            try fm.createDirectory(at: sideStoreDocsDir, withIntermediateDirectories: true)
+            try data.write(to: sideStoreRemoteRPURL, options: [.atomic, .completeFileProtectionUntilFirstUserAuthentication])
+        }
+        invalidateReadinessCache()
+        return classified.kind
+    }
+
+    @discardableResult
+    static func importPairingFile(from pickedURL: URL) throws -> LCPairingFileKind {
         let accessed = pickedURL.startAccessingSecurityScopedResource()
         defer {
             if accessed { pickedURL.stopAccessingSecurityScopedResource() }
         }
         let data = try Data(contentsOf: pickedURL)
-        guard !data.isEmpty,
-              let plistObj = try? PropertyListSerialization.propertyList(from: data, options: [], format: nil),
-              let dict = plistObj as? [String: Any],
-              (dict["HostCertificate"] != nil || dict["DeviceCertificate"] != nil || dict["RootCertificate"] != nil) else {
-            throw NSError(
-                domain: "LCPairingFileManager",
-                code: 1,
-                userInfo: [NSLocalizedDescriptionKey: "所选文件不是有效的 iOS 配对文件（.plist / .mobiledevicepairing）。"]
-            )
-        }
-        try FileManager.default.createDirectory(at: stikJITDir, withIntermediateDirectories: true)
-        try data.write(to: stikJITPairingURL, options: [.atomic, .completeFileProtectionUntilFirstUserAuthentication])
-        invalidateReadinessCache()
+        return try savePairingData(data, alsoSyncToSideStore: false)
     }
 
-    static func copyFromBuiltInSideStore() throws {
-        let fm = FileManager.default
-        guard fm.fileExists(atPath: sideStorePairingURL.path) else {
+    @discardableResult
+    static func copyFromBuiltInSideStore() throws -> LCPairingFileKind {
+        let status = inspectStatus()
+        guard let srcURL = status.sideStorePreferredURL,
+              FileManager.default.fileExists(atPath: srcURL.path) else {
             throw NSError(
                 domain: "LCPairingFileManager",
                 code: 2,
-                userInfo: [NSLocalizedDescriptionKey: "未找到内置 SideStore 配对文件，请先在内置 SideStore 中导入配对文件或手动导入。"]
+                userInfo: [NSLocalizedDescriptionKey: "未找到内置 SideStore 配对文件，请先使用「iOS 27 本机无线自配对」或手动导入。"]
             )
         }
-        let data = try Data(contentsOf: sideStorePairingURL)
-        try fm.createDirectory(at: stikJITDir, withIntermediateDirectories: true)
-        try data.write(to: stikJITPairingURL, options: [.atomic, .completeFileProtectionUntilFirstUserAuthentication])
-        invalidateReadinessCache()
+        let data = try Data(contentsOf: srcURL)
+        return try savePairingData(data, alsoSyncToSideStore: false)
     }
 
     static func removeStikJITPairingFile() throws {

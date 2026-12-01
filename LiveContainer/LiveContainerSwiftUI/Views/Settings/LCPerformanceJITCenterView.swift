@@ -7,6 +7,7 @@
 //
 
 import SwiftUI
+import UIKit
 import UniformTypeIdentifiers
 
 struct LCPerformanceJITCenterView: View {
@@ -161,21 +162,33 @@ struct LCPerformanceJITCenterView: View {
                 }
 
                 // Pairing file actions
+                NavigationLink {
+                    LCOnDevicePairingView()
+                } label: {
+                    Label("iOS 27 本机无线自配对（免电脑）", systemImage: "iphone.radiowaves.left.and.right")
+                        .font(.headline)
+                }
+
                 Button("导入 / 更换配对文件 (.plist / .mobiledevicepairing)") {
                     showPairingImporter = true
                 }
                 if snapshot.pairingStatus.sideStorePairingExists {
                     Button("一键复用内置 SideStore 配对文件") {
                         do {
-                            try LCPairingFileManager.copyFromBuiltInSideStore()
+                            let kind = try LCPairingFileManager.copyFromBuiltInSideStore()
                             snapshot = LCUltimateDiagnosticSnapshot.capture()
-                            presentInfo(title: "导入成功", message: "已从内置 SideStore 复制配对文件至 Documents/StikJIT/pairingFile.plist。")
+                            presentInfo(title: "复用成功", message: "已从内置 SideStore 复制配对文件（格式：\(kind.rawValue)）至 Documents/StikJIT/pairingFile.plist。")
                         } catch {
                             presentInfo(title: "操作失败", message: error.localizedDescription)
                         }
                     }
                 }
                 if FileManager.default.fileExists(atPath: LCPairingFileManager.stikJITPairingURL.path) {
+                    if #available(iOS 16.0, *) {
+                        ShareLink(item: LCPairingFileManager.stikJITPairingURL) {
+                            Label("导出 / 分享当前配对文件（可导入 LocalDevVPN）", systemImage: "square.and.arrow.up")
+                        }
+                    }
                     Button("删除已导入的 StikJIT 配对文件", role: .destructive) {
                         do {
                             try LCPairingFileManager.removeStikJITPairingFile()
@@ -248,9 +261,12 @@ struct LCPerformanceJITCenterView: View {
             case .success(let urls):
                 guard let url = urls.first else { return }
                 do {
-                    try LCPairingFileManager.importPairingFile(from: url)
+                    let kind = try LCPairingFileManager.importPairingFile(from: url)
                     snapshot = LCUltimateDiagnosticSnapshot.capture()
-                    presentInfo(title: "配对文件导入成功", message: "已保存至本地 Documents/StikJIT/pairingFile.plist（绝不上传或记录密钥）。")
+                    let extraHint = kind == .lockdown
+                        ? "\n\n注意：该文件为旧版 Lockdown 格式，StikJIT 2.0.1 需要 RemotePairing 格式，建议在上方使用「iOS 27 本机无线自配对」重新生成。"
+                        : ""
+                    presentInfo(title: "配对文件导入成功", message: "识别格式：\(kind.rawValue)\n已保存至本地 Documents/StikJIT/pairingFile.plist（绝不上传或记录密钥）。\(extraHint)")
                 } catch {
                     presentInfo(title: "配对文件无效", message: error.localizedDescription)
                 }
@@ -590,6 +606,197 @@ struct LCAppJITScriptEditorSheet: View {
             model.jitLaunchScriptJs = Data(trimmed.utf8).base64EncodedString()
         }
         dismiss()
+    }
+}
+
+// MARK: - iOS 27 On-Device Wireless Self-Pairing View
+
+struct LCOnDevicePairingView: View {
+    @ObservedObject private var controller = LCOnDevicePairingController.shared
+    @State private var currentStatus = LCPairingFileManager.inspectStatus()
+
+    var body: some View {
+        Form {
+            Section {
+                HStack {
+                    Text("当前配对状态")
+                    Spacer()
+                    Text(currentStatus.summaryText)
+                        .font(.caption)
+                        .foregroundColor(currentStatus.isReadyForBuiltInStikJIT ? .green : .orange)
+                        .multilineTextAlignment(.trailing)
+                }
+                HStack {
+                    Text("系统版本")
+                    Spacer()
+                    Text("iOS \(UIDevice.current.systemVersion)")
+                        .foregroundColor(.secondary)
+                }
+            } header: {
+                Text("当前状态")
+            } footer: {
+                Text("基于 iOS 27 原生无线开发者配对协议（_remotepairing-pairable-host._tcp），无需连接电脑，直接在本机生成 RemotePairing 配对文件供内置 StikJIT 2.0.1 与内置 SideStore 使用。")
+            }
+
+            Section {
+                phaseCard
+            } header: {
+                Text("配对进度与操作")
+            }
+
+            Section {
+                Toggle("配对完成后自动同步到内置 SideStore", isOn: $controller.syncToBuiltInSideStore)
+                    .disabled(controller.isRunning)
+                Toggle("后台静音保活（推荐开启，切往设置不断连）", isOn: $controller.keepAliveAudio)
+                    .disabled(controller.isRunning)
+                Toggle("后台定位保活（可选备用）", isOn: $controller.keepAliveLocation)
+                    .disabled(controller.isRunning)
+            } header: {
+                Text("保活与同步选项")
+            } footer: {
+                Text("iOS 27 会同时启动灵动岛 / 后台继续任务，并在连接后通过系统通知推送 6 位验证码；开启后台静音保活可进一步防止切去系统设置时被挂起。")
+            }
+
+            Section {
+                VStack(alignment: .leading, spacing: 8) {
+                    Text("1. 确保 iPhone 已连接 Wi-Fi，且系统「设置 -> 隐私与安全性 -> 开发者模式」已开启。")
+                    Text("2. 点击上方「开始本机无线自配对」，允许「本地网络」与「通知」权限。")
+                    Text("3. 切到系统「设置 -> 隐私与安全性 -> 开发者模式」，拉到底部点击「与 LiveContainer 配对 / Pair with LiveContainer」。")
+                    Text("4. 顶部通知或灵动岛会立即弹出 6 位配对码，在系统设置中输入该配对码。")
+                    Text("5. 收到「本机自配对完成」通知后返回本页，文件已自动写入内置 StikJIT；如需导入 LocalDevVPN，点击「导出 / 分享配对文件」即可。")
+                }
+                .font(.caption)
+                .foregroundColor(.secondary)
+                .padding(.vertical, 4)
+            } header: {
+                Text("iOS 27 手机端自配对步骤")
+            }
+        }
+        .navigationTitle("iOS 27 本机自配对")
+        .navigationBarTitleDisplayMode(.inline)
+        .onAppear {
+            currentStatus = LCPairingFileManager.inspectStatus()
+        }
+        .onChange(of: controller.phase) { _ in
+            currentStatus = LCPairingFileManager.inspectStatus()
+        }
+    }
+
+    @ViewBuilder
+    private var phaseCard: some View {
+        switch controller.phase {
+        case .idle:
+            Button {
+                controller.start()
+            } label: {
+                HStack {
+                    Spacer()
+                    Label("开始本机无线自配对", systemImage: "play.circle.fill")
+                        .font(.headline)
+                    Spacer()
+                }
+                .padding(.vertical, 6)
+            }
+
+        case .requestingPermission:
+            HStack(spacing: 12) {
+                ProgressView()
+                Text("正在请求本地网络与通知权限，请在系统弹窗中点击允许...")
+                    .font(.subheadline)
+            }
+            Button("取消配对", role: .destructive) {
+                controller.cancel()
+            }
+
+        case .waitingForDevice(let port):
+            VStack(alignment: .leading, spacing: 8) {
+                HStack(spacing: 10) {
+                    ProgressView()
+                    Text("正在本机广播无线配对服务...")
+                        .font(.headline)
+                }
+                Text(port > 0
+                    ? "监听端口：\(port)（已发布 _remotepairing-pairable-host._tcp）\n请现在前往系统「设置 -> 隐私与安全性 -> 开发者模式」点击「与 LiveContainer 配对」。"
+                    : "正在初始化本机监听端口，请稍候...")
+                    .font(.caption)
+                    .foregroundColor(.secondary)
+            }
+            .padding(.vertical, 4)
+
+            Button {
+                if let url = URL(string: UIApplication.openSettingsURLString) {
+                    UIApplication.shared.open(url)
+                }
+            } label: {
+                Label("前往系统设置", systemImage: "gear")
+            }
+
+            Button("取消配对", role: .destructive) {
+                controller.cancel()
+            }
+
+        case .showPin(let pin):
+            VStack(alignment: .center, spacing: 8) {
+                Text("请在系统设置输入此 6 位配对码")
+                    .font(.subheadline)
+                    .foregroundColor(.secondary)
+                Text(pin)
+                    .font(.system(size: 38, weight: .bold, design: .monospaced))
+                    .textSelection(.enabled)
+                    .frame(maxWidth: .infinity)
+                Text("验证码已同步发送至顶部系统通知与灵动岛，可直接切回系统设置输入。")
+                    .font(.caption)
+                    .foregroundColor(.secondary)
+                    .multilineTextAlignment(.center)
+            }
+            .padding(.vertical, 8)
+
+            Button("取消配对", role: .destructive) {
+                controller.cancel()
+            }
+
+        case .success(let info):
+            VStack(alignment: .leading, spacing: 6) {
+                Label("本机无线自配对成功！", systemImage: "checkmark.seal.fill")
+                    .font(.headline)
+                    .foregroundColor(.green)
+                Text("设备：\(info.deviceName) (\(info.deviceModel))")
+                    .font(.subheadline)
+                Text(info.syncedSideStore
+                    ? "已自动保存为 RemotePairing 文件至内置 StikJIT，并同步至内置 SideStore。"
+                    : "已自动保存为 RemotePairing 文件至内置 StikJIT。")
+                    .font(.caption)
+                    .foregroundColor(.secondary)
+            }
+            .padding(.vertical, 4)
+
+            if #available(iOS 16.0, *) {
+                ShareLink(item: LCPairingFileManager.stikJITPairingURL) {
+                    Label("导出 / 分享配对文件（可导入 LocalDevVPN）", systemImage: "square.and.arrow.up")
+                }
+            }
+
+            Button("重新发起自配对") {
+                controller.reset()
+                controller.start()
+            }
+
+        case .failed(let message):
+            VStack(alignment: .leading, spacing: 6) {
+                Label("自配对未完成", systemImage: "exclamationmark.triangle.fill")
+                    .font(.headline)
+                    .foregroundColor(.red)
+                Text(message)
+                    .font(.caption)
+                    .foregroundColor(.secondary)
+            }
+            .padding(.vertical, 4)
+
+            Button("重新尝试本机自配对") {
+                controller.reset()
+                controller.start()
+            }
+        }
     }
 }
 

@@ -127,23 +127,68 @@ static NSDictionary *LCDetectLocalDevVPNInterface(void) {
     };
 }
 
+static BOOL LCFileIsRPPairingPlist(NSString *path) {
+    NSData *data = [NSData dataWithContentsOfFile:path];
+    if (!data || data.length == 0) return NO;
+    id obj = [NSPropertyListSerialization propertyListWithData:data options:0 format:NULL error:nil];
+    if (![obj isKindOfClass:NSDictionary.class]) return NO;
+    NSDictionary *dict = (NSDictionary *)obj;
+    return dict[@"private_key"] != nil && dict[@"public_key"] != nil && dict[@"identifier"] != nil;
+}
+
 static NSString *LCResolvePairingFilePath(NSString *docPath, NSString **sourceOut) {
     NSFileManager *fm = NSFileManager.defaultManager;
-    NSString *stikPath = [docPath stringByAppendingPathComponent:@"StikJIT/pairingFile.plist"];
-    if ([fm fileExistsAtPath:stikPath]) {
-        NSDictionary *attrs = [fm attributesOfItemAtPath:stikPath error:nil];
-        if ([attrs[NSFileSize] unsignedLongLongValue] > 0) {
-            if (sourceOut) *sourceOut = @"Documents/StikJIT/pairingFile.plist";
-            return stikPath;
+    NSString *ssDocs = [docPath stringByAppendingPathComponent:@"SideStore/Documents"];
+
+    NSMutableArray<NSArray<NSString *> *> *candidates = [NSMutableArray arrayWithArray:@[
+        @[[docPath stringByAppendingPathComponent:@"StikJIT/pairingFile.plist"], @"Documents/StikJIT/pairingFile.plist"],
+        @[[ssDocs stringByAppendingPathComponent:@"PairingFile_RemoteRP.plist"], @"SideStore/Documents/PairingFile_RemoteRP.plist"],
+        @[[ssDocs stringByAppendingPathComponent:@"ALTPairingFile.mobiledevicepairing"], @"SideStore/Documents/ALTPairingFile.mobiledevicepairing"],
+        @[[ssDocs stringByAppendingPathComponent:@"PairingFile_Lockdown.plist"], @"SideStore/Documents/PairingFile_Lockdown.plist"],
+    ]];
+
+    // Also inspect any *_RPPairing.plist / *.mobiledevicepairing created by SideStore WirelessPair
+    NSArray<NSString *> *ssItems = [fm contentsOfDirectoryAtPath:ssDocs error:nil];
+    for (NSString *name in ssItems) {
+        if ([name hasSuffix:@"_RPPairing.plist"] || [name hasSuffix:@".mobiledevicepairing"]) {
+            NSString *fullPath = [ssDocs stringByAppendingPathComponent:name];
+            BOOL alreadyListed = NO;
+            for (NSArray<NSString *> *entry in candidates) {
+                if ([entry[0] isEqualToString:fullPath]) {
+                    alreadyListed = YES;
+                    break;
+                }
+            }
+            if (!alreadyListed) {
+                [candidates addObject:@[fullPath, [@"SideStore/Documents/" stringByAppendingString:name]]];
+            }
         }
     }
-    NSString *sideStorePath = [docPath stringByAppendingPathComponent:@"SideStore/Documents/ALTPairingFile.mobiledevicepairing"];
-    if ([fm fileExistsAtPath:sideStorePath]) {
-        NSDictionary *attrs = [fm attributesOfItemAtPath:sideStorePath error:nil];
-        if ([attrs[NSFileSize] unsignedLongLongValue] > 0) {
-            if (sourceOut) *sourceOut = @"SideStore/Documents/ALTPairingFile.mobiledevicepairing";
-            return sideStorePath;
+
+    NSString *fallbackPath = nil;
+    NSString *fallbackSource = nil;
+
+    for (NSArray<NSString *> *entry in candidates) {
+        NSString *path = entry[0];
+        NSString *label = entry[1];
+        if (![fm fileExistsAtPath:path]) continue;
+        NSDictionary *attrs = [fm attributesOfItemAtPath:path error:nil];
+        if ([attrs[NSFileSize] unsignedLongLongValue] == 0) continue;
+
+        // Strongly prefer RemotePairing (RPPairing) format required by StikJIT 2.0.1
+        if (LCFileIsRPPairingPlist(path)) {
+            if (sourceOut) *sourceOut = label;
+            return path;
         }
+        if (!fallbackPath) {
+            fallbackPath = path;
+            fallbackSource = label;
+        }
+    }
+
+    if (fallbackPath) {
+        if (sourceOut) *sourceOut = fallbackSource;
+        return fallbackPath;
     }
     if (sourceOut) *sourceOut = @"none";
     return nil;

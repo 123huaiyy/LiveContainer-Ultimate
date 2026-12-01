@@ -36,6 +36,7 @@
 		E1946AD83041BFF8005CBEDD /* IOKit.framework in Frameworks */ = {isa = PBXBuildFile; fileRef = E1946AD63041BFDD005CBEDD /* IOKit.framework */; };
 		E1F04CE730527A2200EABBF1 /* StikJIT.xcframework in Embed Frameworks */ = {isa = PBXBuildFile; fileRef = E1F04CE630527A2200EABBF1 /* StikJIT.xcframework */; settings = {ATTRIBUTES = (CodeSignOnCopy, RemoveHeadersOnCopy, ); }; };
 		E1F04CE830527A2200EABBF1 /* StikJIT.xcframework in Frameworks */ = {isa = PBXBuildFile; fileRef = E1F04CE630527A2200EABBF1 /* StikJIT.xcframework */; };
+		E1F04CE930527A2200EABBF1 /* StikPairFFI.xcframework in Frameworks */ = {isa = PBXBuildFile; fileRef = E1F04CEA30527A2200EABBF1 /* StikPairFFI.xcframework */; };
 /* End PBXBuildFile section */
 
 /* Begin PBXContainerItemProxy section */
@@ -201,6 +202,7 @@
 		E1946AD63041BFDD005CBEDD /* IOKit.framework */ = {isa = PBXFileReference; lastKnownFileType = wrapper.framework; name = IOKit.framework; path = Platforms/MacOSX.platform/Developer/SDKs/MacOSX27.0.sdk/System/Library/Frameworks/IOKit.framework; sourceTree = DEVELOPER_DIR; };
 		E15C6F2830440EAD00FEC6BD /* StikJITHeadless.framework */ = {isa = PBXFileReference; explicitFileType = wrapper.framework; includeInIndex = 0; path = StikJITHeadless.framework; sourceTree = BUILT_PRODUCTS_DIR; };
 		E1F04CE630527A2200EABBF1 /* StikJIT.xcframework */ = {isa = PBXFileReference; lastKnownFileType = wrapper.xcframework; name = StikJIT.xcframework; path = Dependencies/StikJIT.xcframework; sourceTree = "<group>"; };
+		E1F04CEA30527A2200EABBF1 /* StikPairFFI.xcframework */ = {isa = PBXFileReference; lastKnownFileType = wrapper.xcframework; name = StikPairFFI.xcframework; path = Dependencies/StikPairFFI.xcframework; sourceTree = "<group>"; };
 /* End PBXFileReference section */
 
 /* Begin PBXFileSystemSynchronizedBuildFileExceptionSet section */
@@ -351,6 +353,7 @@
 				E1946AD83041BFF8005CBEDD /* IOKit.framework in Frameworks */,
 				E16D95752E1CD2B90068EB63 /* LiveContainerShared.framework in Frameworks */,
 				174140D62D9C176F00F3F928 /* libarchive.tbd in Frameworks */,
+				E1F04CE930527A2200EABBF1 /* StikPairFFI.xcframework in Frameworks */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
@@ -454,6 +457,7 @@
 			children = (
 				17E1BB9430B0950900FF1617 /* OpenSSL.xcframework */,
 				E1F04CE630527A2200EABBF1 /* StikJIT.xcframework */,
+				E1F04CEA30527A2200EABBF1 /* StikPairFFI.xcframework */,
 				E1946AD63041BFDD005CBEDD /* IOKit.framework */,
 				17554B712DA16988004C6D90 /* OpenSSL.xcframework */,
 				174140D52D9C176700F3F928 /* libarchive.tbd */,
@@ -1263,7 +1267,10 @@
 					"-DCONFIG_BRANCH=\\\"$(CONFIG_BRANCH)\\\"",
 					"-DCONFIG_COMMIT=\\\"$(CONFIG_COMMIT)\\\"",
 				);
-				OTHER_LDFLAGS = "-Wl,-U,_OBJC_CLASS_$_RBSTarget";
+				OTHER_LDFLAGS = (
+					"-Wl,-U,_OBJC_CLASS_$_RBSTarget",
+					"-lc++",
+				);
 				PRODUCT_BUNDLE_IDENTIFIER = com.kdtLiveContainerSwiftUI;
 				PRODUCT_NAME = "$(TARGET_NAME:c99extidentifier)";
 				SKIP_INSTALL = YES;
@@ -1306,7 +1313,10 @@
 					"-DCONFIG_BRANCH=\\\"$(CONFIG_BRANCH)\\\"",
 					"-DCONFIG_COMMIT=\\\"$(CONFIG_COMMIT)\\\"",
 				);
-				OTHER_LDFLAGS = "-Wl,-U,_OBJC_CLASS_$_RBSTarget";
+				OTHER_LDFLAGS = (
+					"-Wl,-U,_OBJC_CLASS_$_RBSTarget",
+					"-lc++",
+				);
 				PRODUCT_BUNDLE_IDENTIFIER = com.kdtLiveContainerSwiftUI;
 				PRODUCT_NAME = "$(TARGET_NAME:c99extidentifier)";
 				SKIP_INSTALL = YES;
