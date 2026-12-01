@@ -35,3 +35,19 @@ index c43fd90..1575fa1 100644
                  }
              }
  
+diff --git a/Sources/Models/Feature.swift b/Sources/Models/Feature.swift
+index 554fc75..628ce8f 100644
+--- a/Sources/Models/Feature.swift
++++ b/Sources/Models/Feature.swift
+@@ -77,7 +77,10 @@ public extension Feature {
+ 
+     static let freeFeatures: Set<Feature> = [
+         .appGroups,
+-        .interAppAudio
++        .interAppAudio,
++        .increasedMemoryLimit,
++        .extendedVirtualAddressing,
++        .increasedDebuggingMemoryLimit
+     ]
+ 
+     static let paidFeatures: Set<Feature> = [

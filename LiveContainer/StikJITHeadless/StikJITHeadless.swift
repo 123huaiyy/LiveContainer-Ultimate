@@ -58,20 +58,47 @@ public final class StikJITWrapper: NSObject {
         return s
     }
 
-    private static func resolveScript(_ scriptJs: String?) -> StikJIT.Script {
-        guard let raw = scriptJs?.trimmingCharacters(in: .whitespacesAndNewlines), !raw.isEmpty else {
-            return .universal
+    /// Attach-and-detach script for standard JIT apps (no TXM brk loop needed),
+    /// matching StikDebug's behavior when no custom script is assigned.
+    private static let attachOnlyScriptBase64: String = {
+        let js = """
+        const pid = get_pid();
+        log(`pid = ${pid}`);
+        const attachResponse = send_command(`vAttach;${pid.toString(16)}`);
+        log(`attach_response = ${attachResponse}`);
+        if (!attachResponse || attachResponse.startsWith('E')) {
+            try { send_command('D'); } catch (_) {}
+            throw new Error(`vAttach failed: ${attachResponse || 'empty response'}`);
+        }
+        const detachResponse = send_command('D');
+        log(`detach_response = ${detachResponse}`);
+        """
+        return Data(js.utf8).base64EncodedString()
+    }()
+
+    private static func postAttachedNotification(for pid: Int32) {
+        let name = CFNotificationName("com.kdt.livecontainer.stikjit.attached.\(pid)" as CFString)
+        CFNotificationCenterPostNotification(CFNotificationCenterGetDarwinNotifyCenter(), name, nil, nil, true)
+    }
+
+    private static func resolveScript(_ scriptJs: String?, forceScript: Bool) -> (script: StikJIT.Script, isInteractive: Bool) {
+        let raw = scriptJs?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+        if raw.isEmpty {
+            if forceScript {
+                return (.universal, true)
+            }
+            return (.customBase64(attachOnlyScriptBase64), false)
         }
         switch raw {
         case "/Frameworks/StikJIT.framework/universal.js", "universal.js", "universal":
-            return .universal
+            return (.universal, true)
         case "/Frameworks/StikJIT.framework/legacy.js", "legacy.js", "legacy":
-            return .legacy
+            return (.legacy, true)
         default:
             if raw.hasPrefix("/"), FileManager.default.fileExists(atPath: raw) {
-                return .custom(URL(fileURLWithPath: raw))
+                return (.custom(URL(fileURLWithPath: raw)), true)
             }
-            return .customBase64(raw)
+            return (.customBase64(raw), true)
         }
     }
 
@@ -105,12 +132,13 @@ public final class StikJITWrapper: NSObject {
     ) -> NSDictionary {
         return serialQueue.sync {
             let ddiPaths = DDIPaths.default(in: ddiPath)
-            let script = resolveScript(scriptJs)
+            let resolved = resolveScript(scriptJs, forceScript: forceScript)
             let effectiveTimeout = timeout > 0 ? timeout : 5.0
             let config = StikJIT.Configuration(connectionTimeout: effectiveTimeout)
 
             var lastStage = "init"
             var logs: [String] = []
+            var didNotifyAttach = false
             let appendLog: (String) -> Void = { msg in
                 let clean = sanitizeLogLine(msg)
                 guard !clean.isEmpty else { return }
@@ -126,7 +154,7 @@ public final class StikJITWrapper: NSObject {
                     pairingFile: pairingFile,
                     ddiPaths: ddiPaths,
                     configuration: config,
-                    script: script,
+                    script: resolved.script,
                     forceScript: forceScript,
                     preparationProgress: { stage in
                         let name = stageName(stage)
@@ -135,12 +163,22 @@ public final class StikJITWrapper: NSObject {
                     },
                     progress: { line in
                         appendLog(line)
+                        if resolved.isInteractive && !didNotifyAttach {
+                            let trimmed = line.trimmingCharacters(in: .whitespacesAndNewlines)
+                            if trimmed.hasPrefix("attach_response = "),
+                               !trimmed.hasPrefix("attach_response = E"),
+                               trimmed != "attach_response =" {
+                                didNotifyAttach = true
+                                postAttachedNotification(for: pid)
+                            }
+                        }
                     }
                 )
                 return [
                     "success": true,
                     "error": "",
                     "stage": "completed",
+                    "scriptMode": resolved.isInteractive ? "interactive_script" : "attach_only",
                     "txmState": txmStateString(StikJIT.isTXMPresent),
                     "ddiMounted": true,
                     "ddiCache": cachedDDISummary(at: ddiPaths),
@@ -154,6 +192,7 @@ public final class StikJITWrapper: NSObject {
                     "success": false,
                     "error": errDesc,
                     "stage": lastStage,
+                    "scriptMode": resolved.isInteractive ? "interactive_script" : "attach_only",
                     "txmState": txmStateString(StikJIT.isTXMPresent),
                     "ddiMounted": false,
                     "ddiCache": cachedDDISummary(at: ddiPaths),

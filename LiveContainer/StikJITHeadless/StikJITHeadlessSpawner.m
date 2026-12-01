@@ -17,6 +17,9 @@
 #import <ifaddrs.h>
 #import <arpa/inet.h>
 #import <net/if.h>
+#import <sys/socket.h>
+#import <poll.h>
+#import <stdlib.h>
 
 static NSString *const kLastJITDiagKey = @"LCUltimateLastJITDiagnostic";
 
@@ -88,31 +91,96 @@ static NSDictionary *LCReadProvisioningProfileEntitlements(NSString **profileSta
     return @{};
 }
 
+static BOOL LCTestLocalDevVPNLoopback(const uint32_t *utunAddrs, size_t addrCount, int timeoutMs) {
+    if (!utunAddrs || addrCount == 0) return NO;
+
+    int fd = socket(AF_INET, SOCK_DGRAM, IPPROTO_UDP);
+    if (fd < 0) return NO;
+
+    BOOL ok = NO;
+    do {
+        struct sockaddr_in local = {0};
+        local.sin_len = sizeof(struct sockaddr_in);
+        local.sin_family = AF_INET;
+        if (bind(fd, (struct sockaddr *)&local, sizeof(local)) != 0) break;
+
+        socklen_t len = sizeof(local);
+        if (getsockname(fd, (struct sockaddr *)&local, &len) != 0) break;
+
+        // LocalDevVPN swaps src/dst IPv4 addresses without changing ports; matching src=dest ports echoes back.
+        struct sockaddr_in peer = {0};
+        peer.sin_len = sizeof(struct sockaddr_in);
+        peer.sin_family = AF_INET;
+        peer.sin_port = local.sin_port;
+        if (inet_pton(AF_INET, "10.7.0.1", &peer.sin_addr) != 1) break;
+
+        if (connect(fd, (struct sockaddr *)&peer, sizeof(peer)) != 0) break;
+
+        len = sizeof(local);
+        if (getsockname(fd, (struct sockaddr *)&local, &len) != 0) break;
+
+        BOOL routedThroughUtun = NO;
+        for (size_t i = 0; i < addrCount; i++) {
+            if (local.sin_addr.s_addr == utunAddrs[i]) {
+                routedThroughUtun = YES;
+                break;
+            }
+        }
+        if (!routedThroughUtun) break;
+
+        uint8_t nonce[16];
+        arc4random_buf(nonce, sizeof(nonce));
+        ssize_t sent = send(fd, nonce, sizeof(nonce), MSG_DONTWAIT);
+        if (sent != (ssize_t)sizeof(nonce)) break;
+
+        struct pollfd pfd = { .fd = fd, .events = POLLIN, .revents = 0 };
+        int pollRes = poll(&pfd, 1, timeoutMs);
+        if (pollRes <= 0 || !(pfd.revents & POLLIN)) break;
+
+        uint8_t buf[64];
+        ssize_t recvd = recv(fd, buf, sizeof(buf), MSG_DONTWAIT);
+        if (recvd == (ssize_t)sizeof(nonce) && memcmp(buf, nonce, sizeof(nonce)) == 0) {
+            ok = YES;
+        }
+    } while (0);
+
+    close(fd);
+    return ok;
+}
+
 static NSDictionary *LCDetectLocalDevVPNInterface(void) {
     struct ifaddrs *ifaddr = NULL;
-    BOOL hasLocalDevAddress = NO;
     BOOL hasAnyUtunUp = NO;
     NSString *matchedIfName = @"";
+    NSString *matchedLocalIP = @"";
+    uint32_t utunAddrs[32];
+    size_t utunAddrCount = 0;
 
     if (getifaddrs(&ifaddr) == 0 && ifaddr != NULL) {
         for (struct ifaddrs *ifa = ifaddr; ifa != NULL; ifa = ifa->ifa_next) {
             if (!ifa->ifa_addr || !ifa->ifa_name) continue;
             unsigned int flags = ifa->ifa_flags;
-            BOOL isUp = (flags & IFF_UP) && (flags & IFF_RUNNING);
-            if (!isUp) continue;
+            if ((flags & IFF_UP) == 0) continue;
 
             NSString *name = [NSString stringWithUTF8String:ifa->ifa_name];
-            if ([name hasPrefix:@"utun"]) {
-                hasAnyUtunUp = YES;
-            }
+            if (![name hasPrefix:@"utun"]) continue;
+            hasAnyUtunUp = YES;
+
             if (ifa->ifa_addr->sa_family == AF_INET) {
                 char addrBuf[INET_ADDRSTRLEN] = {0};
                 struct sockaddr_in *sin = (struct sockaddr_in *)ifa->ifa_addr;
+                if (utunAddrCount < (sizeof(utunAddrs) / sizeof(utunAddrs[0]))) {
+                    utunAddrs[utunAddrCount++] = sin->sin_addr.s_addr;
+                }
                 if (inet_ntop(AF_INET, &sin->sin_addr, addrBuf, sizeof(addrBuf))) {
                     NSString *ip = [NSString stringWithUTF8String:addrBuf];
-                    if ([ip hasPrefix:@"10.7.0."]) {
-                        hasLocalDevAddress = YES;
+                    // LocalDevVPN assigns 10.7.1.1 (local) -> 10.7.0.1 (peer); also accept 10.7.0.x variants.
+                    if ([ip hasPrefix:@"10.7.1."] || [ip hasPrefix:@"10.7.0."]) {
                         matchedIfName = name;
+                        matchedLocalIP = ip;
+                    } else if (matchedIfName.length == 0) {
+                        matchedIfName = name;
+                        matchedLocalIP = ip;
                     }
                 }
             }
@@ -120,10 +188,15 @@ static NSDictionary *LCDetectLocalDevVPNInterface(void) {
         freeifaddrs(ifaddr);
     }
 
+    // Event-driven UDP loopback test (returns in <1ms if LocalDevVPN is active, up to 250ms if inactive).
+    BOOL loopbackOK = LCTestLocalDevVPNLoopback(utunAddrs, utunAddrCount, 250);
+
     return @{
-        @"localDevVPNActive": @(hasLocalDevAddress),
+        @"localDevVPNActive": @(loopbackOK),
+        @"loopbackVerified": @(loopbackOK),
         @"anyUtunActive": @(hasAnyUtunUp),
         @"interfaceName": matchedIfName ?: @"",
+        @"matchedLocalIP": matchedLocalIP ?: @"",
     };
 }
 
@@ -207,6 +280,45 @@ static void LCRecordJITDiagnostic(NSDictionary *info) {
     sanitized[@"timestamp"] = @((long long)[[NSDate date] timeIntervalSince1970]);
     [defaults setObject:sanitized forKey:kLastJITDiagKey];
     [defaults synchronize];
+}
+
+static NSMutableSet<NSExtension *> *LCActiveInteractiveExtensions(void) {
+    static NSMutableSet<NSExtension *> *activeSet = nil;
+    static dispatch_once_t onceToken;
+    dispatch_once(&onceToken, ^{
+        activeSet = [NSMutableSet set];
+    });
+    return activeSet;
+}
+
+@interface LCStikJITAttachObserver : NSObject
+@property (nonatomic, copy) void (^onAttached)(void);
+@property (nonatomic, assign) CFNotificationName darwinName;
+@end
+
+@implementation LCStikJITAttachObserver
+- (void)dealloc {
+    if (_darwinName) {
+        CFNotificationCenterRemoveObserver(CFNotificationCenterGetDarwinNotifyCenter(), (__bridge const void *)self, _darwinName, NULL);
+        CFRelease(_darwinName);
+        _darwinName = NULL;
+    }
+}
+@end
+
+static void LCStikJITDarwinAttachCallback(CFNotificationCenterRef center,
+                                          void *observer,
+                                          CFNotificationName name,
+                                          const void *object,
+                                          CFDictionaryRef userInfo) {
+    (void)center;
+    (void)name;
+    (void)object;
+    (void)userInfo;
+    LCStikJITAttachObserver *obs = (__bridge LCStikJITAttachObserver *)observer;
+    if (obs.onAttached) {
+        obs.onAttached();
+    }
 }
 
 @implementation NSExtension(StikJITHeadlessPayload)
@@ -411,6 +523,9 @@ static void LCRecordJITDiagnostic(NSDictionary *info) {
     NSExtensionItem *item = [NSExtensionItem new];
     item.userInfo = userInfo;
 
+    BOOL returnOnAttach = [payload[@"returnOnAttach"] boolValue];
+    pid_t targetPID = (pid_t)[payload[@"pid"] intValue];
+
     __block NSDictionary *completedResult = nil;
     __block NSError *completedError = nil;
     __block BOOL finished = NO;
@@ -435,16 +550,68 @@ static void LCRecordJITDiagnostic(NSDictionary *info) {
         }
     };
 
+    LCStikJITAttachObserver *attachObserver = nil;
+    if (returnOnAttach && targetPID > 0) {
+        attachObserver = [LCStikJITAttachObserver new];
+        NSString *notifStr = [NSString stringWithFormat:@"com.kdt.livecontainer.stikjit.attached.%d", targetPID];
+        CFStringRef cfName = (CFStringRef)CFBridgingRetain(notifStr);
+        attachObserver.darwinName = cfName;
+        attachObserver.onAttached = ^{
+            signalDone(@{
+                @"success": @YES,
+                @"attached": @YES,
+                @"stage": @"attached_async",
+                @"scriptMode": @"interactive_script",
+            }, nil);
+        };
+        CFNotificationCenterAddObserver(
+            CFNotificationCenterGetDarwinNotifyCenter(),
+            (__bridge const void *)attachObserver,
+            LCStikJITDarwinAttachCallback,
+            cfName,
+            NULL,
+            CFNotificationSuspensionBehaviorDeliverImmediately
+        );
+    }
+
+    if (returnOnAttach) {
+        NSMutableSet *activeSet = LCActiveInteractiveExtensions();
+        @synchronized (activeSet) {
+            [activeSet addObject:ext];
+        }
+    }
+
     ext.requestCompletionBlock = ^(NSUUID *uuid, NSArray *extensionItems) {
+        (void)uuid;
+        if (returnOnAttach) {
+            NSMutableSet *activeSet = LCActiveInteractiveExtensions();
+            @synchronized (activeSet) {
+                [activeSet removeObject:ext];
+            }
+        }
         NSExtensionItem *first = [extensionItems.firstObject isKindOfClass:NSExtensionItem.class] ? extensionItems.firstObject : nil;
         NSDictionary *res = [first.userInfo isKindOfClass:NSDictionary.class] ? first.userInfo : @{@"success": @YES};
         signalDone(res, nil);
     };
     ext.requestCancellationBlock = ^(NSUUID *uuid, NSError *jitError) {
+        (void)uuid;
+        if (returnOnAttach) {
+            NSMutableSet *activeSet = LCActiveInteractiveExtensions();
+            @synchronized (activeSet) {
+                [activeSet removeObject:ext];
+            }
+        }
         NSDictionary *res = [jitError.userInfo[@"stikjitResult"] isKindOfClass:NSDictionary.class] ? jitError.userInfo[@"stikjitResult"] : nil;
         signalDone(res, jitError);
     };
     ext.requestInterruptionBlock = ^(NSUUID *uuid) {
+        (void)uuid;
+        if (returnOnAttach) {
+            NSMutableSet *activeSet = LCActiveInteractiveExtensions();
+            @synchronized (activeSet) {
+                [activeSet removeObject:ext];
+            }
+        }
         NSError *interruptErr = [NSError errorWithDomain:@"StikJIT"
                                                     code:2
                                                 userInfo:@{NSLocalizedDescriptionKey: @"LiveProcess helper hosting StikJIT exited unexpectedly."}];
@@ -460,7 +627,7 @@ static void LCRecordJITDiagnostic(NSDictionary *info) {
         }
     }];
 
-    // Pure event-driven wait: wakes immediately when requestCompletionBlock / Cancellation / Interruption fires (no fixed sleep!).
+    // Pure event-driven wait: wakes immediately when Darwin attached notif / Completion / Cancellation fires.
     if (onMainThread) {
         while (!finished) {
             CFRunLoopRunInMode(kCFRunLoopDefaultMode, 30.0, false);
@@ -469,9 +636,12 @@ static void LCRecordJITDiagnostic(NSDictionary *info) {
         dispatch_semaphore_wait(sem, DISPATCH_TIME_FOREVER);
     }
 
-    ext.requestCompletionBlock = nil;
-    ext.requestCancellationBlock = nil;
-    ext.requestInterruptionBlock = nil;
+    attachObserver = nil;
+    if (!returnOnAttach) {
+        ext.requestCompletionBlock = nil;
+        ext.requestCancellationBlock = nil;
+        ext.requestInterruptionBlock = nil;
+    }
 
     if (completedResult) {
         return completedResult;
@@ -507,14 +677,20 @@ static void LCRecordJITDiagnostic(NSDictionary *info) {
     }
 
     pid_t pid = targetPID > 0 ? targetPID : getpid();
+    NSString *trimmedScript = [script isKindOfClass:NSString.class]
+        ? [script stringByTrimmingCharactersInSet:[NSCharacterSet whitespaceAndNewlineCharacterSet]]
+        : @"";
+    BOOL isInteractiveScript = (trimmedScript.length > 0 || forceScript);
+
     NSDictionary *vpnInfo = LCDetectLocalDevVPNInterface();
     NSDictionary *res = [self lc_invokeStikJITExtensionWithPayload:@{
         @"operation": @"enableJIT",
         @"pid": @(pid),
         @"timeout": @(5.0),
         @"pairingFilePath": pairingPath,
-        @"script": script ?: @"",
+        @"script": trimmedScript ?: @"",
         @"forceScript": @(forceScript),
+        @"returnOnAttach": @(isInteractiveScript),
     } docPath:docPath hostURLScheme:lcAppUrlScheme];
 
     NSMutableDictionary *diag = [res mutableCopy] ?: [NSMutableDictionary dictionary];

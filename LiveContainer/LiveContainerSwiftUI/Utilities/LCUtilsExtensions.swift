@@ -228,6 +228,9 @@ extension LCUtils {
         let externalScript = LCPerformanceOptimizer.externalJITScriptData(from: script)
 
         if jitEnabler == .StikJITHeadless {
+            await MainActor.run {
+                LCLocalDevVPNCoordinator.shared.clearPendingLaunch()
+            }
             guard LCEditionInfo.hasBuiltInStikJIT else {
                 onServerMessage?("当前为 Performance 备用版，未内置 StikJIT。请安装 Ultimate 版或在设置中切换为外置 StikDebug。")
                 return false
@@ -245,7 +248,7 @@ extension LCUtils {
                 }
                 return false
             }
-            let vpnActive = await MainActor.run { LCLocalDevVPNCoordinator.shared.isLocalDevVPNTunnelActive() }
+            let vpnActive = await LCLocalDevVPNCoordinator.checkTunnelActiveAsync()
             if !vpnActive {
                 let openedVPN = await MainActor.run {
                     LCLocalDevVPNCoordinator.shared.requestConnectLocalDevVPN(resumeClassicMode: classicMode)
@@ -254,7 +257,21 @@ extension LCUtils {
                     onServerMessage?("正在调用 LocalDevVPN 连接隧道，连接返回后将立即启动游戏（无固定等待）...")
                     return true
                 }
-                onServerMessage?("未检测到 LocalDevVPN 隧道（10.7.0.x），且未检测到已安装 LocalDevVPN。请先打开 LocalDevVPN 后重试。")
+                onServerMessage?("未检测到 LocalDevVPN 活动隧道（10.7.0.1 环回未通），且未检测到已安装 LocalDevVPN。请先打开并连接 LocalDevVPN 后重试。")
+                return false
+            }
+            // Preflight DDI / RSD reachability in foreground UI before restarting LiveContainer into the game.
+            let docPath = LCPath.docPath.path
+            let preflight = await withCheckedContinuation { (continuation: CheckedContinuation<[String: Any], Never>) in
+                DispatchQueue.global(qos: .userInitiated).async {
+                    let res = (NSExtension.runStikJITUtilityOperation("prepareDevice", docPath: docPath, timeout: 5.0) as? [String: Any]) ?? [:]
+                    continuation.resume(returning: res)
+                }
+            }
+            let ready = (preflight["success"] as? Bool) ?? false
+            if !ready {
+                let reason = (preflight["reason"] as? String) ?? (preflight["error"] as? String) ?? "未知原因"
+                onServerMessage?("内置 StikJIT 启动前准备失败：\(reason)\n\n请确认 LocalDevVPN 已开启、已在「iOS 27 本机无线自配对」完成配对、且系统已开启「开发者模式」。")
                 return false
             }
             await MainActor.run {

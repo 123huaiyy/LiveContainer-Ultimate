@@ -110,12 +110,12 @@ struct LCTabView: View {
             }
         }
         .onOpenURL { url in
-            LCLocalDevVPNCoordinator.shared.resumePendingLaunchIfReady()
+            LCLocalDevVPNCoordinator.shared.resumePendingLaunchIfReady(requireActiveTunnel: false)
             dispatchURL(url: url)
         }
         .onChange(of: scenePhase) { newPhase in
             if newPhase == .active {
-                LCLocalDevVPNCoordinator.shared.resumePendingLaunchIfReady()
+                LCLocalDevVPNCoordinator.shared.resumePendingLaunchIfReady(requireActiveTunnel: true)
             }
         }
     }

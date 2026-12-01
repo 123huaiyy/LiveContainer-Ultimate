@@ -86,7 +86,7 @@ struct LCPerformanceJITCenterView: View {
             } header: {
                 Text("三项内存权限与签名核对")
             } footer: {
-                Text("严格区分「当前二进制签名权限 (SecTask)」与「描述文件 embedded.mobileprovision 实际授权」。仅当二者均显示已授权时才表示实际随签名生效；免费开发者账号若未获某项授权将自动回退，不会阻止安装。")
+                Text("严格区分「当前二进制签名权限 (SecTask)」与「描述文件 embedded.mobileprovision 实际授权」。其中 Extended Virtual Addressing 与 Increased Debugging Memory Limit 受苹果开发者门户政策限制，免费个人账号通常无法由苹果签发（SideStore 已启用请求并在被拒时自动回退以保证可安装；若改用 \$99/年付费开发者账号重签将自动保留全部已授权项，免费账号下可正常运行 Increased Memory Limit + Get-Task-Allow）。")
             }
 
             // MARK: JIT Diagnostics
@@ -297,10 +297,10 @@ struct LCPerformanceJITCenterView: View {
 
     private var vpnSummary: String {
         if snapshot.vpnTunnelActive {
-            return "已连接 (\(snapshot.vpnInterfaceName), 10.7.0.x)"
+            return "已连接 (\(snapshot.vpnInterfaceName), 10.7.0.1 环回实测通过)"
         }
         if snapshot.localDevVPNInstalled {
-            return snapshot.vpnAnyUtunActive ? "未检测到 10.7.0.x（检测到其他 utun）" : "未连接（已安装 LocalDevVPN）"
+            return snapshot.vpnAnyUtunActive ? "环回未通（检测到其他 utun，请开启 LocalDevVPN）" : "未连接（已安装 LocalDevVPN）"
         }
         return "未检测到隧道（未安装 LocalDevVPN）"
     }

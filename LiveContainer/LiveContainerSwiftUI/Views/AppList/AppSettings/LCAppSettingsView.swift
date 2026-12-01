@@ -176,7 +176,7 @@ struct LCAppSettingsView: View {
                             }
                             .buttonStyle(BorderlessButtonStyle())
                         } else {
-                            Text("默认 (universal.js)")
+                            Text("无脚本 (推荐·仅激活 JIT)")
                                 .foregroundColor(.gray)
                         }
                         Button(action: {

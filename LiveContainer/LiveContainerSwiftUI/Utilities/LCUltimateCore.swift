@@ -435,10 +435,26 @@ final class LCLocalDevVPNCoordinator: ObservableObject {
         }
     }
 
+    nonisolated static func checkTunnelActiveAsync() async -> Bool {
+        await withCheckedContinuation { continuation in
+            DispatchQueue.global(qos: .userInitiated).async {
+                let info = NSExtension.inspectHostEntitlementsAndMemory() as? [String: Any]
+                let vpn = info?["vpn"] as? [String: Any]
+                let active = (vpn?["localDevVPNActive"] as? Bool) ?? false
+                continuation.resume(returning: active)
+            }
+        }
+    }
+
     func isLocalDevVPNTunnelActive() -> Bool {
         let info = NSExtension.inspectHostEntitlementsAndMemory() as? [String: Any]
         let vpn = info?["vpn"] as? [String: Any]
         return (vpn?["localDevVPNActive"] as? Bool) ?? false
+    }
+
+    func clearPendingLaunch() {
+        pendingClassicMode = nil
+        pendingResumeMessage = nil
     }
 
     /// Invokes LocalDevVPN's official URL scheme with callback back to LiveContainer.
@@ -460,12 +476,23 @@ final class LCLocalDevVPNCoordinator: ObservableObject {
     }
 
     /// Called immediately on scene activation / callback URL; zero fixed delay.
-    func resumePendingLaunchIfReady() {
+    func resumePendingLaunchIfReady(requireActiveTunnel: Bool = false) {
         guard let classicMode = pendingClassicMode else { return }
-        pendingClassicMode = nil
-        pendingResumeMessage = nil
-        LCPerformanceOptimizer.prepareForGuestLaunchIfEnabled()
-        LCSharedUtils.launchToGuestApp(withClassicMode: classicMode)
+        if !requireActiveTunnel {
+            pendingClassicMode = nil
+            pendingResumeMessage = nil
+            LCPerformanceOptimizer.prepareForGuestLaunchIfEnabled()
+            LCSharedUtils.launchToGuestApp(withClassicMode: classicMode)
+            return
+        }
+        Task { @MainActor in
+            let active = await Self.checkTunnelActiveAsync()
+            guard active, let mode = self.pendingClassicMode else { return }
+            self.pendingClassicMode = nil
+            self.pendingResumeMessage = nil
+            LCPerformanceOptimizer.prepareForGuestLaunchIfEnabled()
+            LCSharedUtils.launchToGuestApp(withClassicMode: mode)
+        }
     }
 }
 
@@ -685,7 +712,7 @@ struct LCUltimateDiagnosticSnapshot {
             "内置 StikJIT 支持: \(builtInStikJITCompiled) (版本: \(stikJITVersion))",
             "当前进程 CS_DEBUGGED: \(csDebugged)",
             "TXM/SPTM: \(txmLabel)",
-            "LocalDevVPN 隧道 (10.7.0.x): \(vpnTunnelActive ? "已连接(\(vpnInterfaceName))" : "未检测到") | App已安装=\(localDevVPNInstalled)",
+            "LocalDevVPN 隧道 (10.7.0.1 环回): \(vpnTunnelActive ? "已连接(\(vpnInterfaceName))" : "未检测到") | App已安装=\(localDevVPNInstalled)",
             "外置 StikDebug 已安装: \(stikDebugInstalled)",
             "配对文件状态: \(pairingStatus.summaryText) (内容已脱敏，未导出)",
             "DDI 本地缓存文件数: \(ddiCachedFilesCount) | 最近挂载状态: \(lastJITDDIMounted.map { $0 ? "已挂载" : "未挂载/未知" } ?? "未知")",
