@@ -1,0 +1,523 @@
+//
+//  StikJITHeadlessSpawner.m
+//  LiveContainerShared
+//
+//  Event-driven (zero fixed sleep) helper launcher for Built-in StikJIT 2.0.1
+//  plus real host entitlement / provisioning-profile / Mach memory / LocalDevVPN
+//  diagnostics shared by LiveContainer and LiveContainerSwiftUI.
+//
+
+@import Foundation;
+@import Security;
+#import "../LiveContainer/FoundationPrivate.h"
+#import "../LiveContainer/LCSharedUtils.h"
+#import "../LiveContainer/utils.h"
+#import <mach/mach.h>
+#import <os/proc.h>
+#import <ifaddrs.h>
+#import <arpa/inet.h>
+#import <net/if.h>
+
+static NSString *const kLastJITDiagKey = @"LCUltimateLastJITDiagnostic";
+
+static NSUserDefaults *LCSharedUserDefaults(void) {
+    NSString *groupID = [LCSharedUtils appGroupID];
+    if (groupID.length > 0 && ![groupID isEqualToString:@"Unknown"]) {
+        NSUserDefaults *suite = [[NSUserDefaults alloc] initWithSuiteName:groupID];
+        if (suite) return suite;
+    }
+    return NSUserDefaults.standardUserDefaults;
+}
+
+static BOOL LCHostHasEntitlement(CFStringRef key) {
+#if TARGET_OS_SIMULATOR
+    return YES;
+#else
+    void *task = SecTaskCreateFromSelf(NULL);
+    if (!task) return NO;
+    CFTypeRef value = SecTaskCopyValueForEntitlement(task, key, NULL);
+    BOOL granted = NO;
+    if (value) {
+        if (CFGetTypeID(value) == CFBooleanGetTypeID()) {
+            granted = CFBooleanGetValue((CFBooleanRef)value);
+        }
+        CFRelease(value);
+    }
+    CFRelease(task);
+    return granted;
+#endif
+}
+
+static NSDictionary *LCReadProvisioningProfileEntitlements(NSString **profileStatusOut) {
+    NSString *profilePath = [NSBundle.mainBundle pathForResource:@"embedded" ofType:@"mobileprovision"];
+    if (!profilePath || ![NSFileManager.defaultManager fileExistsAtPath:profilePath]) {
+        if (profileStatusOut) *profileStatusOut = @"missing";
+        return @{};
+    }
+    NSData *rawData = [NSData dataWithContentsOfFile:profilePath];
+    if (!rawData || rawData.length == 0) {
+        if (profileStatusOut) *profileStatusOut = @"unreadable";
+        return @{};
+    }
+
+    NSData *startMarker = [@"<plist" dataUsingEncoding:NSASCIIStringEncoding];
+    NSData *endMarker = [@"</plist>" dataUsingEncoding:NSASCIIStringEncoding];
+    NSRange startRange = [rawData rangeOfData:startMarker options:0 range:NSMakeRange(0, rawData.length)];
+    if (startRange.location == NSNotFound) {
+        if (profileStatusOut) *profileStatusOut = @"parse_failed";
+        return @{};
+    }
+    NSRange endRange = [rawData rangeOfData:endMarker options:0 range:NSMakeRange(startRange.location, rawData.length - startRange.location)];
+    if (endRange.location == NSNotFound) {
+        if (profileStatusOut) *profileStatusOut = @"parse_failed";
+        return @{};
+    }
+    NSUInteger xmlLen = (endRange.location + endRange.length) - startRange.location;
+    NSData *xmlData = [rawData subdataWithRange:NSMakeRange(startRange.location, xmlLen)];
+    NSDictionary *plist = [NSPropertyListSerialization propertyListWithData:xmlData options:0 format:NULL error:nil];
+    if (![plist isKindOfClass:NSDictionary.class]) {
+        if (profileStatusOut) *profileStatusOut = @"parse_failed";
+        return @{};
+    }
+    NSDictionary *ents = plist[@"Entitlements"];
+    if ([ents isKindOfClass:NSDictionary.class]) {
+        if (profileStatusOut) *profileStatusOut = @"present";
+        return ents;
+    }
+    if (profileStatusOut) *profileStatusOut = @"no_entitlements_dict";
+    return @{};
+}
+
+static NSDictionary *LCDetectLocalDevVPNInterface(void) {
+    struct ifaddrs *ifaddr = NULL;
+    BOOL hasLocalDevAddress = NO;
+    BOOL hasAnyUtunUp = NO;
+    NSString *matchedIfName = @"";
+
+    if (getifaddrs(&ifaddr) == 0 && ifaddr != NULL) {
+        for (struct ifaddrs *ifa = ifaddr; ifa != NULL; ifa = ifa->ifa_next) {
+            if (!ifa->ifa_addr || !ifa->ifa_name) continue;
+            unsigned int flags = ifa->ifa_flags;
+            BOOL isUp = (flags & IFF_UP) && (flags & IFF_RUNNING);
+            if (!isUp) continue;
+
+            NSString *name = [NSString stringWithUTF8String:ifa->ifa_name];
+            if ([name hasPrefix:@"utun"]) {
+                hasAnyUtunUp = YES;
+            }
+            if (ifa->ifa_addr->sa_family == AF_INET) {
+                char addrBuf[INET_ADDRSTRLEN] = {0};
+                struct sockaddr_in *sin = (struct sockaddr_in *)ifa->ifa_addr;
+                if (inet_ntop(AF_INET, &sin->sin_addr, addrBuf, sizeof(addrBuf))) {
+                    NSString *ip = [NSString stringWithUTF8String:addrBuf];
+                    if ([ip hasPrefix:@"10.7.0."]) {
+                        hasLocalDevAddress = YES;
+                        matchedIfName = name;
+                    }
+                }
+            }
+        }
+        freeifaddrs(ifaddr);
+    }
+
+    return @{
+        @"localDevVPNActive": @(hasLocalDevAddress),
+        @"anyUtunActive": @(hasAnyUtunUp),
+        @"interfaceName": matchedIfName ?: @"",
+    };
+}
+
+static NSString *LCResolvePairingFilePath(NSString *docPath, NSString **sourceOut) {
+    NSFileManager *fm = NSFileManager.defaultManager;
+    NSString *stikPath = [docPath stringByAppendingPathComponent:@"StikJIT/pairingFile.plist"];
+    if ([fm fileExistsAtPath:stikPath]) {
+        NSDictionary *attrs = [fm attributesOfItemAtPath:stikPath error:nil];
+        if ([attrs[NSFileSize] unsignedLongLongValue] > 0) {
+            if (sourceOut) *sourceOut = @"Documents/StikJIT/pairingFile.plist";
+            return stikPath;
+        }
+    }
+    NSString *sideStorePath = [docPath stringByAppendingPathComponent:@"SideStore/Documents/ALTPairingFile.mobiledevicepairing"];
+    if ([fm fileExistsAtPath:sideStorePath]) {
+        NSDictionary *attrs = [fm attributesOfItemAtPath:sideStorePath error:nil];
+        if ([attrs[NSFileSize] unsignedLongLongValue] > 0) {
+            if (sourceOut) *sourceOut = @"SideStore/Documents/ALTPairingFile.mobiledevicepairing";
+            return sideStorePath;
+        }
+    }
+    if (sourceOut) *sourceOut = @"none";
+    return nil;
+}
+
+static void LCRecordJITDiagnostic(NSDictionary *info) {
+    NSUserDefaults *defaults = LCSharedUserDefaults();
+    if (!defaults || !info) return;
+    NSMutableDictionary *sanitized = [NSMutableDictionary dictionary];
+    for (NSString *k in info) {
+        id v = info[k];
+        if ([v isKindOfClass:NSString.class] || [v isKindOfClass:NSNumber.class] || [v isKindOfClass:NSArray.class] || [v isKindOfClass:NSDictionary.class]) {
+            sanitized[k] = v;
+        }
+    }
+    sanitized[@"timestamp"] = @((long long)[[NSDate date] timeIntervalSince1970]);
+    [defaults setObject:sanitized forKey:kLastJITDiagKey];
+    [defaults synchronize];
+}
+
+@implementation NSExtension(StikJITHeadlessPayload)
+
++ (BOOL)hasGetTaskAllowEntitlement {
+    return LCHostHasEntitlement(CFSTR("get-task-allow"));
+}
+
++ (BOOL)isCurrentProcessDebugged {
+#if TARGET_OS_MACCATALYST || TARGET_OS_SIMULATOR
+    return YES;
+#else
+    int flags = 0;
+    csops(getpid(), 0, &flags, sizeof(flags));
+    return (flags & CS_DEBUGGED) != 0;
+#endif
+}
+
++ (NSDictionary *)inspectHostEntitlementsAndMemory {
+    // 1. Live Mach memory metrics (phys_footprint, peak, Jetsam available headroom)
+    task_vm_info_data_t vmInfo;
+    mach_msg_type_number_t count = TASK_VM_INFO_COUNT;
+    uint64_t footprint = 0;
+    uint64_t peakFootprint = 0;
+    if (task_info(mach_task_self(), TASK_VM_INFO, (task_info_t)&vmInfo, &count) == KERN_SUCCESS) {
+        footprint = (uint64_t)vmInfo.phys_footprint;
+        peakFootprint = (uint64_t)vmInfo.ledger_phys_footprint_peak;
+    }
+    size_t availableBytes = 0;
+#if !TARGET_OS_MACCATALYST && !TARGET_OS_SIMULATOR
+    availableBytes = os_proc_available_memory();
+#endif
+    uint64_t physicalMem = NSProcessInfo.processInfo.physicalMemory;
+    NSInteger thermalState = (NSInteger)NSProcessInfo.processInfo.thermalState;
+
+    // 2. Binary/runtime SecTask entitlements (real code-signature entitlements active on this process)
+    NSDictionary *signedEnts = @{
+        @"getTaskAllow": @(LCHostHasEntitlement(CFSTR("get-task-allow"))),
+        @"increasedMemoryLimit": @(LCHostHasEntitlement(CFSTR("com.apple.developer.kernel.increased-memory-limit"))),
+        @"extendedVirtualAddressing": @(LCHostHasEntitlement(CFSTR("com.apple.developer.kernel.extended-virtual-addressing"))),
+        @"increasedDebuggingMemoryLimit": @(LCHostHasEntitlement(CFSTR("com.apple.developer.kernel.increased-debugging-memory-limit"))),
+    };
+
+    // 3. Provisioning profile (embedded.mobileprovision) actual portal authorizations
+    NSString *profileStatus = @"unknown";
+    NSDictionary *profileDict = LCReadProvisioningProfileEntitlements(&profileStatus);
+    NSDictionary *profileEnts = @{
+        @"status": profileStatus,
+        @"getTaskAllow": @([profileDict[@"get-task-allow"] boolValue]),
+        @"increasedMemoryLimit": @([profileDict[@"com.apple.developer.kernel.increased-memory-limit"] boolValue]),
+        @"extendedVirtualAddressing": @([profileDict[@"com.apple.developer.kernel.extended-virtual-addressing"] boolValue]),
+        @"increasedDebuggingMemoryLimit": @([profileDict[@"com.apple.developer.kernel.increased-debugging-memory-limit"] boolValue]),
+    };
+
+    // 4. Info.plist Game Mode & ProMotion checks
+    NSDictionary *info = NSBundle.mainBundle.infoDictionary ?: @{};
+    NSDictionary *infoChecks = @{
+        @"LSSupportsGameMode": @([info[@"LSSupportsGameMode"] boolValue]),
+        @"GCSupportsGameMode": @([info[@"GCSupportsGameMode"] boolValue]),
+        @"LSApplicationCategoryType": info[@"LSApplicationCategoryType"] ?: @"",
+        @"CADisableMinimumFrameDurationOnPhone": @([info[@"CADisableMinimumFrameDurationOnPhone"] boolValue]),
+        @"CFBundleIdentifier": NSBundle.mainBundle.bundleIdentifier ?: @"",
+        @"CFBundleShortVersionString": info[@"CFBundleShortVersionString"] ?: @"",
+    };
+
+    // 5. LocalDevVPN interface detection
+    NSDictionary *vpnInfo = LCDetectLocalDevVPNInterface();
+
+    // 6. LiveProcess helper availability
+    NSString *liveProcessID = [LCSharedUtils liveProcessBundleIdentifier];
+    BOOL helperAvailable = (liveProcessID.length > 0 && [NSExtension extensionWithIdentifier:liveProcessID error:nil] != nil);
+
+    // 7. Build edition flags
+#if LC_ENABLE_BUILTIN_STIKJIT
+    BOOL builtInStikJIT = YES;
+#else
+    BOOL builtInStikJIT = NO;
+#endif
+#if LC_ULTIMATE_DEBUG
+    BOOL debugEdition = YES;
+#else
+    BOOL debugEdition = NO;
+#endif
+
+    return @{
+        @"physicalMemoryBytes": @(physicalMem),
+        @"footprintBytes": @(footprint),
+        @"peakFootprintBytes": @(peakFootprint),
+        @"availableMemoryBytes": @((uint64_t)availableBytes),
+        @"estimatedJetsamLimitBytes": @(availableBytes > 0 ? (footprint + (uint64_t)availableBytes) : 0ULL),
+        @"thermalState": @(thermalState),
+        @"signedEntitlements": signedEnts,
+        @"profileEntitlements": profileEnts,
+        @"infoPlist": infoChecks,
+        @"vpn": vpnInfo,
+        @"csDebugged": @([self isCurrentProcessDebugged]),
+        @"helperAvailable": @(helperAvailable),
+        @"helperBundleID": liveProcessID ?: @"",
+        @"builtInStikJITCompiled": @(builtInStikJIT),
+        @"stikJITVersion": builtInStikJIT ? @"2.0.1" : @"not_included",
+        @"debugEdition": @(debugEdition),
+    };
+}
+
++ (NSDictionary *)lc_invokeStikJITExtensionWithPayload:(NSDictionary *)payload
+                                              docPath:(NSString *)docPath
+                                         hostURLScheme:(NSString *)lcAppUrlScheme {
+#if !LC_ENABLE_BUILTIN_STIKJIT
+    return @{
+        @"success": @NO,
+        @"error": @"Built-in StikJIT is not included in Performance Edition. Install Ultimate Edition or switch JIT Enabler to external StikDebug.",
+        @"stage": @"disabled_in_edition",
+    };
+#else
+    if (@available(iOS 17.4, *)) {
+        // Supported
+    } else {
+        return @{
+            @"success": @NO,
+            @"error": @"Built-in StikJIT requires iOS 17.4 or later.",
+            @"stage": @"unsupported_ios",
+        };
+    }
+
+    NSString *liveProcessId = [LCSharedUtils liveProcessBundleIdentifier];
+    if (!liveProcessId) {
+        return @{
+            @"success": @NO,
+            @"error": @"LiveProcess.appex helper extension was not found. Reinstall LiveContainer with extensions kept.",
+            @"stage": @"helper_missing",
+        };
+    }
+
+    NSError *extInitError = nil;
+    NSExtension *ext = [NSExtension extensionWithIdentifier:liveProcessId error:&extInitError];
+    if (!ext) {
+        return @{
+            @"success": @NO,
+            @"error": [NSString stringWithFormat:@"Failed to load LiveProcess extension: %@", extInitError.localizedDescription ?: @"unknown"],
+            @"stage": @"helper_load_failed",
+        };
+    }
+
+    // Issue sandbox extension tokens for SideStore/Documents (DDI + SideStore pairing) and Documents/StikJIT
+    NSFileManager *fm = NSFileManager.defaultManager;
+    NSString *ssDocsPath = [docPath stringByAppendingPathComponent:@"SideStore/Documents"];
+    NSString *ddiDirPath = [ssDocsPath stringByAppendingPathComponent:@"DMG"];
+    NSString *stikDirPath = [docPath stringByAppendingPathComponent:@"StikJIT"];
+    [fm createDirectoryAtPath:ddiDirPath withIntermediateDirectories:YES attributes:nil error:nil];
+    [fm createDirectoryAtPath:stikDirPath withIntermediateDirectories:YES attributes:nil error:nil];
+
+    NSMutableArray<NSString *> *tokens = [NSMutableArray array];
+    NSString *cachedKey = @"LCStikJITSandboxExtension";
+    NSString *ssToken = nil;
+
+    NSUserDefaults *sharedDefaults = LCSharedUserDefaults();
+    BOOL isPrimary = (!lcAppUrlScheme || lcAppUrlScheme.length == 0 || [lcAppUrlScheme isEqualToString:@"livecontainer"]);
+    if (isPrimary) {
+        char *rawSS = sandbox_extension_issue_file(APP_SANDBOX_READ_WRITE, ssDocsPath.fileSystemRepresentation, 0);
+        if (rawSS) {
+            ssToken = [NSString stringWithUTF8String:rawSS];
+            free(rawSS);
+            [sharedDefaults setObject:ssToken forKey:cachedKey];
+            [tokens addObject:ssToken];
+        }
+        char *rawStik = sandbox_extension_issue_file(APP_SANDBOX_READ_WRITE, stikDirPath.fileSystemRepresentation, 0);
+        if (rawStik) {
+            NSString *stikToken = [NSString stringWithUTF8String:rawStik];
+            free(rawStik);
+            [sharedDefaults setObject:stikToken forKey:@"LCStikJITDirSandboxExtension"];
+            [tokens addObject:stikToken];
+        }
+    } else {
+        NSString *savedSS = [sharedDefaults stringForKey:cachedKey];
+        if (savedSS.length > 0) {
+            ssToken = savedSS;
+            [tokens addObject:savedSS];
+        }
+        NSString *savedStik = [sharedDefaults stringForKey:@"LCStikJITDirSandboxExtension"];
+        if (savedStik.length > 0) {
+            [tokens addObject:savedStik];
+        }
+    }
+
+    if (tokens.count == 0) {
+        return @{
+            @"success": @NO,
+            @"error": @"Failed to issue sandbox token for pairing file / DDI directory. Launch primary LiveContainer once and retry.",
+            @"stage": @"sandbox_token_failed",
+        };
+    }
+
+    NSMutableDictionary *userInfo = [payload mutableCopy];
+    userInfo[@"customPayloadDylib"] = @"@rpath/StikJITHeadless.framework/StikJITHeadless";
+    userInfo[@"customPayloadEntry"] = @"StikJITHeadlessMain";
+    userInfo[@"sandboxExtensions"] = tokens;
+    if (ssToken) {
+        userInfo[@"sandboxExtension"] = ssToken;
+    }
+    userInfo[@"ddiPath"] = ddiDirPath;
+
+    NSExtensionItem *item = [NSExtensionItem new];
+    item.userInfo = userInfo;
+
+    __block NSDictionary *completedResult = nil;
+    __block NSError *completedError = nil;
+    __block BOOL finished = NO;
+    BOOL onMainThread = NSThread.isMainThread;
+    dispatch_semaphore_t sem = onMainThread ? nil : dispatch_semaphore_create(0);
+    NSLock *doneLock = [NSLock new];
+
+    void (^signalDone)(NSDictionary *, NSError *) = ^(NSDictionary *res, NSError *err) {
+        [doneLock lock];
+        if (finished) {
+            [doneLock unlock];
+            return;
+        }
+        finished = YES;
+        completedResult = res;
+        completedError = err;
+        [doneLock unlock];
+        if (onMainThread) {
+            CFRunLoopStop(CFRunLoopGetMain());
+        } else {
+            dispatch_semaphore_signal(sem);
+        }
+    };
+
+    ext.requestCompletionBlock = ^(NSUUID *uuid, NSArray *extensionItems) {
+        NSExtensionItem *first = [extensionItems.firstObject isKindOfClass:NSExtensionItem.class] ? extensionItems.firstObject : nil;
+        NSDictionary *res = [first.userInfo isKindOfClass:NSDictionary.class] ? first.userInfo : @{@"success": @YES};
+        signalDone(res, nil);
+    };
+    ext.requestCancellationBlock = ^(NSUUID *uuid, NSError *jitError) {
+        NSDictionary *res = [jitError.userInfo[@"stikjitResult"] isKindOfClass:NSDictionary.class] ? jitError.userInfo[@"stikjitResult"] : nil;
+        signalDone(res, jitError);
+    };
+    ext.requestInterruptionBlock = ^(NSUUID *uuid) {
+        NSError *interruptErr = [NSError errorWithDomain:@"StikJIT"
+                                                    code:2
+                                                userInfo:@{NSLocalizedDescriptionKey: @"LiveProcess helper hosting StikJIT exited unexpectedly."}];
+        signalDone(nil, interruptErr);
+    };
+
+    [ext beginExtensionRequestWithInputItems:@[item] completion:^(NSUUID *uuid) {
+        if (!uuid) {
+            NSError *startErr = [NSError errorWithDomain:@"StikJIT"
+                                                    code:3
+                                                userInfo:@{NSLocalizedDescriptionKey: @"Failed to start LiveProcess helper request."}];
+            signalDone(nil, startErr);
+        }
+    }];
+
+    // Pure event-driven wait: wakes immediately when requestCompletionBlock / Cancellation / Interruption fires (no fixed sleep!).
+    if (onMainThread) {
+        while (!finished) {
+            CFRunLoopRunInMode(kCFRunLoopDefaultMode, 30.0, false);
+        }
+    } else {
+        dispatch_semaphore_wait(sem, DISPATCH_TIME_FOREVER);
+    }
+
+    ext.requestCompletionBlock = nil;
+    ext.requestCancellationBlock = nil;
+    ext.requestInterruptionBlock = nil;
+
+    if (completedResult) {
+        return completedResult;
+    }
+    return @{
+        @"success": @NO,
+        @"error": completedError.localizedDescription ?: @"Built-in StikJIT failed with an unknown error.",
+        @"stage": @"helper_error",
+    };
+#endif
+}
+
++ (NSString *)spawnStikJITWithHostURLScheme:(NSString *)lcAppUrlScheme
+                                    docPath:(NSString *)docPath
+                                     script:(NSString *)script
+                                forceScript:(BOOL)forceScript
+                                  targetPID:(pid_t)targetPID {
+#if !LC_ENABLE_BUILTIN_STIKJIT
+    return @"Built-in StikJIT is not included in Performance Edition.";
+#else
+    if (![self hasGetTaskAllowEntitlement]) {
+        NSString *msg = @"This LiveContainer binary lacks the get-task-allow entitlement. Reinstall via SideStore or a development certificate before using Built-in StikJIT.";
+        LCRecordJITDiagnostic(@{@"engine": @"StikJIT (built-in)", @"success": @NO, @"stage": @"entitlement_check", @"error": msg});
+        return msg;
+    }
+
+    NSString *pairingSource = nil;
+    NSString *pairingPath = LCResolvePairingFilePath(docPath, &pairingSource);
+    if (!pairingPath) {
+        NSString *msg = @"Pairing file is missing. Open Settings -> Performance & JIT Center to import a pairing file, or complete pairing in built-in SideStore.";
+        LCRecordJITDiagnostic(@{@"engine": @"StikJIT (built-in)", @"success": @NO, @"stage": @"pairing_missing", @"error": msg});
+        return msg;
+    }
+
+    pid_t pid = targetPID > 0 ? targetPID : getpid();
+    NSDictionary *vpnInfo = LCDetectLocalDevVPNInterface();
+    NSDictionary *res = [self lc_invokeStikJITExtensionWithPayload:@{
+        @"operation": @"enableJIT",
+        @"pid": @(pid),
+        @"timeout": @(5.0),
+        @"pairingFilePath": pairingPath,
+        @"script": script ?: @"",
+        @"forceScript": @(forceScript),
+    } docPath:docPath hostURLScheme:lcAppUrlScheme];
+
+    NSMutableDictionary *diag = [res mutableCopy] ?: [NSMutableDictionary dictionary];
+    diag[@"engine"] = @"StikJIT (built-in)";
+    diag[@"pairingSource"] = pairingSource ?: @"unknown";
+    diag[@"localDevVPNActive"] = vpnInfo[@"localDevVPNActive"] ?: @NO;
+    LCRecordJITDiagnostic(diag);
+
+    if ([res[@"success"] boolValue]) {
+        return nil;
+    }
+    NSString *errText = res[@"error"] ?: @"Unknown error";
+    return [@"Built-in StikJIT failed: " stringByAppendingString:errText];
+#endif
+}
+
++ (NSString *)spawnStikJITWithHostURLScheme:(NSString *)lcAppUrlScheme
+                                    docPath:(NSString *)docPath
+                                     script:(NSString *)script {
+    return [self spawnStikJITWithHostURLScheme:lcAppUrlScheme
+                                       docPath:docPath
+                                        script:script
+                                   forceScript:NO
+                                     targetPID:getpid()];
+}
+
++ (NSDictionary *)runStikJITUtilityOperation:(NSString *)operation
+                                     docPath:(NSString *)docPath
+                                     timeout:(NSTimeInterval)timeout {
+    NSString *pairingSource = nil;
+    NSString *pairingPath = LCResolvePairingFilePath(docPath, &pairingSource);
+    NSMutableDictionary *payload = [NSMutableDictionary dictionary];
+    payload[@"operation"] = operation ?: @"prepareDevice";
+    payload[@"timeout"] = @(timeout > 0 ? timeout : 5.0);
+    if (pairingPath) {
+        payload[@"pairingFilePath"] = pairingPath;
+    }
+
+    NSDictionary *res = [self lc_invokeStikJITExtensionWithPayload:payload
+                                                           docPath:docPath
+                                                     hostURLScheme:@"livecontainer"];
+    NSMutableDictionary *mutable = [res mutableCopy] ?: [NSMutableDictionary dictionary];
+    mutable[@"pairingSource"] = pairingSource ?: @"none";
+    if ([operation isEqualToString:@"prepareDevice"] || [operation isEqualToString:@"checkDDI"]) {
+        mutable[@"engine"] = @"StikJIT (built-in)";
+        LCRecordJITDiagnostic(mutable);
+    }
+    return mutable;
+}
+
+@end

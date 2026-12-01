@@ -1,0 +1,138 @@
+#!/usr/bin/env python3
+"""Forensic automated verification of all 3 LiveContainer 3.8.14 Ultimate IPA editions."""
+
+import hashlib
+import os
+import plistlib
+import re
+import sys
+import zipfile
+
+EXPECTED_PLUGINS = {
+    "LaunchAppExtension.appex",
+    "LiveProcess.appex",
+    "LiveWidgetExtension.appex",
+    "ShareExtension.appex",
+}
+
+
+def sha256_file(path: str) -> str:
+    h = hashlib.sha256()
+    with open(path, "rb") as f:
+        for chunk in iter(lambda: f.read(1024 * 1024), b""):
+            h.update(chunk)
+    return h.hexdigest()
+
+
+def verify_ipa(path: str, edition: str) -> None:
+    print(f"\n=== Verifying {edition}: {os.path.basename(path)} ===")
+    if not os.path.isfile(path):
+        raise AssertionError(f"Missing IPA: {path}")
+
+    with zipfile.ZipFile(path, "r") as z:
+        bad = z.testzip()
+        assert bad is None, f"Corrupt zip member: {bad}"
+        names = set(z.namelist())
+
+        # 1. Verify main Info.plist (version 3.8.14, Bundle ID, Game Mode, ProMotion, URL schemes)
+        info = plistlib.loads(z.read("Payload/LiveContainer.app/Info.plist"))
+        assert info["CFBundleIdentifier"] == "com.kdt.livecontainer", f"Unexpected Bundle ID: {info['CFBundleIdentifier']}"
+        assert info["CFBundleShortVersionString"] == "3.8.14", f"Unexpected version: {info['CFBundleShortVersionString']}"
+        assert info.get("LSSupportsGameMode") is True, "Missing LSSupportsGameMode=true"
+        assert info.get("GCSupportsGameMode") is True, "Missing GCSupportsGameMode=true"
+        assert info.get("LSApplicationCategoryType") == "public.app-category.games", "Wrong LSApplicationCategoryType"
+        assert info.get("CADisableMinimumFrameDurationOnPhone") is True, "Missing ProMotion key"
+        queries = set(info.get("LSApplicationQueriesSchemes", []))
+        assert {"localdevvpn", "stikdebug", "stikjit", "sidestore"}.issubset(queries), f"Missing query schemes: {queries}"
+        print(f"  [OK] Main Info.plist: v{info['CFBundleShortVersionString']} ({info.get('LCVersionInfo')}), Game Mode + ProMotion verified")
+
+        # 2. Verify LiveProcess Info.plist Game Mode
+        lp_info = plistlib.loads(z.read("Payload/LiveContainer.app/PlugIns/LiveProcess.appex/Info.plist"))
+        assert lp_info.get("LSSupportsGameMode") is True, "Missing LiveProcess LSSupportsGameMode=true"
+        assert lp_info.get("GCSupportsGameMode") is True, "Missing LiveProcess GCSupportsGameMode=true"
+        print("  [OK] LiveProcess Info.plist Game Mode verified")
+
+        # 3. Verify PlugIns (EXACTLY 4 original extensions -> 0 extra App IDs!)
+        plugins = set()
+        prefix = "Payload/LiveContainer.app/PlugIns/"
+        for n in names:
+            if n.startswith(prefix):
+                rest = n[len(prefix):].split("/")[0]
+                if rest.endswith(".appex"):
+                    plugins.add(rest)
+        assert plugins == EXPECTED_PLUGINS, f"PlugIns mismatch! Expected {EXPECTED_PLUGINS}, got {plugins}"
+        print(f"  [OK] PlugIns exact match (0 extra App IDs): {sorted(plugins)}")
+
+        # 4. Verify embedded patched SideStore 0.7.0 + SideSign memory retention patch compiled in
+        ss_info = plistlib.loads(z.read("Payload/LiveContainer.app/Frameworks/SideStoreApp.framework/Info.plist"))
+        ss_ver = ss_info.get("CFBundleShortVersionString", "")
+        assert ss_ver.startswith("0.7.0") and "044bd72a" in ss_ver, f"Unexpected embedded SideStore version: {ss_ver}"
+
+        # Search SideStore Mach-O binaries/frameworks for our SideSign retention & fallback log markers
+        marker_found = False
+        fallback_found = False
+        for n in names:
+            if n.startswith("Payload/LiveContainer.app/Frameworks/SideStoreApp.framework/") and not n.endswith("/"):
+                info_entry = z.getinfo(n)
+                if info_entry.file_size < 16384 or info_entry.file_size > 80_000_000:
+                    continue
+                with z.open(n) as f:
+                    magic = f.read(4)
+                if magic not in (b"\xcf\xfa\xed\xfe", b"\xfe\xed\xfa\xcf", b"\xca\xfe\xba\xbe"):
+                    continue
+                blob = z.read(n)
+                if b"Preserved profile-authorized memory entitlement" in blob:
+                    marker_found = True
+                if b"Fallback updateAppID succeeded" in blob or b"Fallback succeeded without portal update" in blob:
+                    fallback_found = True
+        assert marker_found, "SideSign memory entitlement retention patch string NOT found in embedded SideStore!"
+        assert fallback_found, "SideStore tiered fallback patch string NOT found in embedded SideStore!"
+        print(f"  [OK] Embedded SideStore {ss_ver}: SideSign retention + tiered fallback verified in binary")
+
+        # 5. Verify StikJIT presence/absence per edition
+        has_stikjit = any(n.startswith("Payload/LiveContainer.app/Frameworks/StikJIT.framework/") for n in names)
+        has_headless = any(n.startswith("Payload/LiveContainer.app/Frameworks/StikJITHeadless.framework/") for n in names)
+        if edition == "performance":
+            assert not has_stikjit, "Performance edition must NOT contain StikJIT.framework"
+            assert not has_headless, "Performance edition must NOT contain StikJITHeadless.framework"
+            print("  [OK] Performance Edition cleanly excludes StikJIT frameworks")
+        else:
+            assert has_stikjit, f"{edition} edition MUST contain StikJIT.framework"
+            assert has_headless, f"{edition} edition MUST contain StikJITHeadless.framework"
+            stik_info = plistlib.loads(z.read("Payload/LiveContainer.app/Frameworks/StikJIT.framework/Info.plist"))
+            print(f"  [OK] {edition} includes StikJIT.framework ({stik_info.get('CFBundleShortVersionString')}) + StikJITHeadless.framework")
+
+        # 6. Verify LiveContainer main binary entitlements keep clean base entitlements (never forged)
+        lc_bin = z.read("Payload/LiveContainer.app/LiveContainer")
+        xmls = re.findall(rb"<\?xml.*?</plist>", lc_bin, re.S)
+        assert xmls, "No embedded entitlements XML found in LiveContainer binary"
+        ent_text = xmls[-1].decode("utf-8", "ignore")
+        assert "com.apple.developer.kernel.increased-memory-limit" in ent_text, "Missing increased-memory-limit in LiveContainer entitlements"
+        assert "get-task-allow" in ent_text, "Missing get-task-allow in LiveContainer entitlements"
+        assert "com.apple.developer.kernel.extended-virtual-addressing" not in ent_text, "Raw IPA should not hardcode extended-virtual-addressing"
+        assert "com.apple.developer.kernel.increased-debugging-memory-limit" not in ent_text, "Raw IPA should not hardcode increased-debugging-memory-limit"
+        print("  [OK] Base IPA entitlements clean (no fabricated/forced unauthorized entitlements)")
+
+        # 7. Verify Performance & JIT Center symbol exists in LiveContainerSwiftUI binary
+        ui_bin = z.read("Payload/LiveContainer.app/Frameworks/LiveContainerSwiftUI.framework/LiveContainerSwiftUI")
+        assert b"LCPerformanceJITCenterView" in ui_bin, "Missing LCPerformanceJITCenterView in LiveContainerSwiftUI"
+        print("  [OK] LCPerformanceJITCenterView compiled into LiveContainerSwiftUI")
+
+    size_mb = os.path.getsize(path) / (1024 * 1024)
+    digest = sha256_file(path)
+    print(f"  [PASS] {os.path.basename(path)} | {size_mb:.2f} MB | SHA-256: {digest}")
+
+
+def main() -> int:
+    if len(sys.argv) != 4:
+        print("Usage: verify_ipas.py <performance.ipa> <ultimate.ipa> <ultimate-debug.ipa>", file=sys.stderr)
+        return 2
+    verify_ipa(sys.argv[1], "performance")
+    verify_ipa(sys.argv[2], "ultimate")
+    verify_ipa(sys.argv[3], "ultimate-debug")
+    print("\nALL 3 EDITIONS PASSED FORENSIC VERIFICATION!")
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

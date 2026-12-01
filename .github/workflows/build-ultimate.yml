@@ -1,0 +1,254 @@
+name: Build LiveContainer 3.8.14 Ultimate (3 Editions)
+
+on:
+  workflow_dispatch:
+    inputs:
+      publish_release:
+        description: "Publish GitHub Release with all 3 IPAs"
+        type: boolean
+        default: false
+      release_tag:
+        description: "Release tag name (when publish_release is true)"
+        type: string
+        default: "v3.8.14-ultimate"
+  push:
+    branches: [main]
+    paths-ignore:
+      - 'docs/**'
+      - '**.md'
+
+permissions:
+  contents: write
+
+concurrency:
+  group: build-ultimate-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build-sidestore:
+    name: Build Patched SideStore 0.7.0 (044bd72a)
+    runs-on: xcode-27
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Check cached patched SideStore IPA
+        id: ss-ipa-cache
+        uses: actions/cache@v4
+        with:
+          path: dist/SideStore-044bd72a-patched.ipa
+          key: sidestore-patched-044bd72a-xcode272-${{ hashFiles('SideStorePatches/**') }}
+
+      - name: Setup Xcode 27.2
+        if: steps.ss-ipa-cache.outputs.cache-hit != 'true'
+        uses: maxim-lobanov/setup-xcode@v1.6.0
+        with:
+          xcode-version: '27.2'
+
+      - name: Install build tools (ldid)
+        if: steps.ss-ipa-cache.outputs.cache-hit != 'true'
+        run: brew install ldid
+
+      - name: Restore SideStore SPM / DerivedData cache
+        if: steps.ss-ipa-cache.outputs.cache-hit != 'true'
+        uses: actions/cache@v4
+        with:
+          path: |
+            ~/Library/Caches/org.swift.swiftpm
+          key: sidestore-spm-044bd72a-v1
+
+      - name: Clone & Patch SideStore 0.7.0 (044bd72a) + SideSign (752d1ef6)
+        if: steps.ss-ipa-cache.outputs.cache-hit != 'true'
+        run: |
+          chmod +x SideStorePatches/apply_sidestore_patches.sh
+          bash SideStorePatches/apply_sidestore_patches.sh SideStore-patched
+          # Stamp version clearly keeping 0.7.0 + 044bd72a provenance
+          sed -E -i '' 's/^MARKETING_VERSION = .*/MARKETING_VERSION = 0.7.0-ultimate+044bd72a/' SideStore-patched/Build.xcconfig
+
+      - name: Pre-populate SideStore SPM Binary Artifacts
+        if: steps.ss-ipa-cache.outputs.cache-hit != 'true'
+        run: |
+          ARTIFACTS_DIR="$HOME/Library/Caches/org.swift.swiftpm/artifacts"
+          mkdir -p "$ARTIFACTS_DIR"
+          OPENSSL_FILE="$ARTIFACTS_DIR/https___github_com_krzyzanowskim_OpenSSL_releases_download_3_6_2000_OpenSSL_xcframework_zip"
+          if [ ! -f "$OPENSSL_FILE" ]; then
+            curl -fsSL "https://github.com/krzyzanowskim/OpenSSL/releases/download/3.6.2000/OpenSSL.xcframework.zip" -o "$OPENSSL_FILE"
+          fi
+          UNICORN_FILE="$ARTIFACTS_DIR/https___github_com_mahee96_unicorn_releases_download_2_1_4_multiarch_Unicorn_xcframework_zip"
+          if [ ! -f "$UNICORN_FILE" ]; then
+            curl -fsSL "https://github.com/mahee96/unicorn/releases/download/2.1.4-multiarch/Unicorn.xcframework.zip" -o "$UNICORN_FILE"
+          fi
+
+      - name: Build Patched SideStore.ipa
+        if: steps.ss-ipa-cache.outputs.cache-hit != 'true'
+        working-directory: SideStore-patched
+        run: |
+          set -o pipefail
+          rm -rf AltStore/Resources/Icons.xcassets/Modern/*
+          NSUnbufferedIO=YES make -B build 2>&1 | tee ../sidestore-build.log | tail -n 120
+          make fakesign
+          make ipa
+          mkdir -p ../dist
+          cp SideStore.ipa ../dist/SideStore-044bd72a-patched.ipa
+
+      - name: Upload SideStore build log on failure
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: sidestore-build-log
+          path: sidestore-build.log
+          if-no-files-found: ignore
+
+      - name: Upload Patched SideStore IPA artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: SideStore-044bd72a-patched
+          path: dist/SideStore-044bd72a-patched.ipa
+
+  build-livecontainer-editions:
+    name: Build LiveContainer 3.8.14 (Performance / Ultimate / Ultimate-Debug)
+    needs: [build-sidestore]
+    runs-on: xcode-27
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Xcode 27.2
+        uses: maxim-lobanov/setup-xcode@v1.6.0
+        with:
+          xcode-version: '27.2'
+
+      - name: Install tools (ldid & dylibify)
+        run: |
+          brew install ldid
+          curl -fsSL -o dylibify https://github.com/LiveContainer/dylibify/releases/download/1.0/dylibify
+          chmod +x dylibify
+
+      - name: Download Patched SideStore IPA
+        uses: actions/download-artifact@v4
+        with:
+          name: SideStore-044bd72a-patched
+          path: dist
+
+      - name: Restore LiveContainer Dependencies cache (OpenSSL 3.6.5000 + StikJIT 2.0.1)
+        uses: actions/cache@v4
+        with:
+          path: LiveContainer/Dependencies
+          key: lc-deps-openssl-365000-stikjit-201-v1
+
+      - name: Prepare LiveContainer Dependencies
+        working-directory: LiveContainer
+        run: bash .github/prepare_dependencies.sh
+
+      - name: Archive Performance Edition (no Built-in StikJIT)
+        run: |
+          set -o pipefail
+          mkdir -p build/logs
+          xcodebuild archive \
+            -project LiveContainer/LiveContainer.xcodeproj \
+            -scheme LiveContainer \
+            -sdk iphoneos \
+            -arch arm64 \
+            -configuration Release \
+            -derivedDataPath "$PWD/build/dd-performance" \
+            -archivePath "$PWD/build/archive-performance" \
+            -xcconfig "$PWD/scripts/xcconfig/performance.xcconfig" \
+            2>&1 | tee build/logs/performance.log | tail -n 100
+
+      - name: Archive Ultimate Edition (Built-in StikJIT 2.0.1)
+        run: |
+          set -o pipefail
+          xcodebuild archive \
+            -project LiveContainer/LiveContainer.xcodeproj \
+            -scheme LiveContainer \
+            -sdk iphoneos \
+            -arch arm64 \
+            -configuration Release \
+            -derivedDataPath "$PWD/build/dd-ultimate" \
+            -archivePath "$PWD/build/archive-ultimate" \
+            -xcconfig "$PWD/scripts/xcconfig/ultimate.xcconfig" \
+            2>&1 | tee build/logs/ultimate.log | tail -n 100
+
+      - name: Archive Ultimate Debug Edition (Built-in StikJIT 2.0.1 + Debug Logs)
+        run: |
+          set -o pipefail
+          xcodebuild archive \
+            -project LiveContainer/LiveContainer.xcodeproj \
+            -scheme LiveContainer \
+            -sdk iphoneos \
+            -arch arm64 \
+            -configuration Release \
+            -derivedDataPath "$PWD/build/dd-ultimate-debug" \
+            -archivePath "$PWD/build/archive-ultimate-debug" \
+            -xcconfig "$PWD/scripts/xcconfig/ultimate-debug.xcconfig" \
+            2>&1 | tee build/logs/ultimate-debug.log | tail -n 100
+
+      - name: Package All 3 Editions with Patched SideStore
+        run: |
+          chmod +x scripts/package_edition.sh
+          mkdir -p dist/releases
+          bash scripts/package_edition.sh \
+            performance \
+            "$PWD/build/archive-performance.xcarchive" \
+            "$PWD/dist/SideStore-044bd72a-patched.ipa" \
+            "$PWD/dist/releases/LiveContainer-SideStore-3.8.14-Performance.ipa" \
+            "$PWD/dylibify" \
+            "$PWD/LiveContainer"
+
+          bash scripts/package_edition.sh \
+            ultimate \
+            "$PWD/build/archive-ultimate.xcarchive" \
+            "$PWD/dist/SideStore-044bd72a-patched.ipa" \
+            "$PWD/dist/releases/LiveContainer-SideStore-3.8.14-Ultimate.ipa" \
+            "$PWD/dylibify" \
+            "$PWD/LiveContainer"
+
+          bash scripts/package_edition.sh \
+            ultimate-debug \
+            "$PWD/build/archive-ultimate-debug.xcarchive" \
+            "$PWD/dist/SideStore-044bd72a-patched.ipa" \
+            "$PWD/dist/releases/LiveContainer-SideStore-3.8.14-Ultimate-Debug.ipa" \
+            "$PWD/dylibify" \
+            "$PWD/LiveContainer"
+
+      - name: Forensically Verify All 3 IPAs
+        run: |
+          python3 scripts/verify_ipas.py \
+            dist/releases/LiveContainer-SideStore-3.8.14-Performance.ipa \
+            dist/releases/LiveContainer-SideStore-3.8.14-Ultimate.ipa \
+            dist/releases/LiveContainer-SideStore-3.8.14-Ultimate-Debug.ipa
+          (cd dist/releases && shasum -a 256 *.ipa > SHA256SUMS.txt)
+          cat dist/releases/SHA256SUMS.txt
+
+      - name: Upload Build Logs on Failure
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: livecontainer-build-logs
+          path: build/logs/
+          if-no-files-found: ignore
+
+      - name: Upload All 3 IPA Editions
+        uses: actions/upload-artifact@v4
+        with:
+          name: LiveContainer-3.8.14-Ultimate-Editions
+          path: |
+            dist/releases/LiveContainer-SideStore-3.8.14-Performance.ipa
+            dist/releases/LiveContainer-SideStore-3.8.14-Ultimate.ipa
+            dist/releases/LiveContainer-SideStore-3.8.14-Ultimate-Debug.ipa
+            dist/releases/SHA256SUMS.txt
+
+      - name: Publish GitHub Release (Optional)
+        if: inputs.publish_release == true
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          TAG="${{ inputs.release_tag }}"
+          gh release delete "$TAG" --yes 2>/dev/null || true
+          gh release create "$TAG" \
+            dist/releases/LiveContainer-SideStore-3.8.14-Performance.ipa \
+            dist/releases/LiveContainer-SideStore-3.8.14-Ultimate.ipa \
+            dist/releases/LiveContainer-SideStore-3.8.14-Ultimate-Debug.ipa \
+            dist/releases/SHA256SUMS.txt \
+            --title "LiveContainer 3.8.14 Ultimate ($TAG)" \
+            --notes "LiveContainer 3.8.14 (f7965ef) + Patched SideStore 0.7.0 (044bd72a) + Built-in StikJIT 2.0.1 (Ultimate & Ultimate-Debug editions) + Game Mode + 3-Memory Entitlement Retention & Free-Account Fallback."
