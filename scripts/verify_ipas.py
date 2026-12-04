@@ -154,10 +154,11 @@ def verify_ipa(path: str, edition: str) -> None:
         assert "com.apple.developer.kernel.increased-debugging-memory-limit" not in ent_text, "Raw IPA should not hardcode increased-debugging-memory-limit"
         print("  [OK] Base IPA entitlements clean (no fabricated/forced unauthorized entitlements)")
 
-        # 7. Verify Performance & JIT Center, Loopback-First Guide, and iOS 27 On-Device Self-Pairing symbols
+        # 7. Verify Performance & JIT Center, Loopback-First Guide, Built-in Modules Manager, and iOS 27 Self-Pairing
         ui_bin = z.read("Payload/LiveContainer.app/Frameworks/LiveContainerSwiftUI.framework/LiveContainerSwiftUI")
         assert b"LCPerformanceJITCenterView" in ui_bin, "Missing LCPerformanceJITCenterView in LiveContainerSwiftUI"
         assert b"LCLoopbackProxyGuideView" in ui_bin, "Missing LCLoopbackProxyGuideView in LiveContainerSwiftUI"
+        assert b"LCBuiltInModulesManager" in ui_bin, "Missing LCBuiltInModulesManager in LiveContainerSwiftUI"
         assert b"sidestore://refreshall" in ui_bin, "Missing sidestore://refreshall trigger in LiveContainerSwiftUI"
         assert b"LCOnDevicePairingController" in ui_bin, "Missing LCOnDevicePairingController in LiveContainerSwiftUI"
         assert b"_remotepairing-pairable-host._tcp." in ui_bin, "Missing on-device self-pairing Bonjour type in LiveContainerSwiftUI"
@@ -166,6 +167,28 @@ def verify_ipa(path: str, edition: str) -> None:
         assert b"proxy_loopback" in shared_bin, "Missing proxy_loopback classification in LiveContainerShared"
         bg_ids = set(info.get("BGTaskSchedulerPermittedIdentifiers", []))
         assert "com.kdt.livecontainer.pairing" in bg_ids, f"Missing com.kdt.livecontainer.pairing in BGTaskSchedulerPermittedIdentifiers: {bg_ids}"
+
+        # 8. Verify Built-in LCAnimeTheme + LCModHub presence/absence per edition
+        theme_path = "Payload/LiveContainer.app/Frameworks/LCAnimeTheme.dylib"
+        modhub_path = "Payload/LiveContainer.app/Frameworks/LCModHub.dylib"
+        pack_path = "Payload/LiveContainer.app/KanameRana_Default.lctheme"
+        if edition == "ultimate-thememod":
+            assert theme_path in names, "ultimate-thememod MUST include Frameworks/LCAnimeTheme.dylib"
+            assert modhub_path in names, "ultimate-thememod MUST include Frameworks/LCModHub.dylib"
+            assert pack_path in names, "ultimate-thememod MUST include KanameRana_Default.lctheme"
+            theme_bin = z.read(theme_path)
+            modhub_bin = z.read(modhub_path)
+            assert theme_bin[:4] in (b"\xcf\xfa\xed\xfe", b"\xca\xfe\xba\xbe"), "Invalid Mach-O header in LCAnimeTheme.dylib"
+            assert modhub_bin[:4] in (b"\xcf\xfa\xed\xfe", b"\xca\xfe\xba\xbe"), "Invalid Mach-O header in LCModHub.dylib"
+            assert b"LCUltimateBuiltInHostManaged" in theme_bin, "LCAnimeTheme.dylib missing Frame-0 host-managed support!"
+            assert b"LCUltimateBuiltInModHubEnabled" in modhub_bin, "LCModHub.dylib missing host-managed toggle support!"
+            print("  [OK] Ultimate-ThemeMod built-in LCAnimeTheme + LCModHub + KanameRana_Default.lctheme verified")
+        else:
+            assert theme_path not in names, f"{edition} must NOT include LCAnimeTheme.dylib"
+            assert modhub_path not in names, f"{edition} must NOT include LCModHub.dylib"
+            assert pack_path not in names, f"{edition} must NOT include KanameRana_Default.lctheme"
+            print(f"  [OK] {edition} cleanly excludes built-in theme/mod modules")
+
         print("  [OK] LCPerformanceJITCenterView + Loopback-First Guide + iOS 27 Self-Pairing verified")
 
     size_mb = os.path.getsize(path) / (1024 * 1024)
@@ -174,13 +197,12 @@ def verify_ipa(path: str, edition: str) -> None:
 
 
 def main() -> int:
-    if len(sys.argv) != 4:
-        print("Usage: verify_ipas.py <performance.ipa> <ultimate.ipa> <ultimate-debug.ipa>", file=sys.stderr)
+    if len(sys.argv) != 3:
+        print("Usage: verify_ipas.py <ultimate.ipa> <ultimate-thememod.ipa>", file=sys.stderr)
         return 2
-    verify_ipa(sys.argv[1], "performance")
-    verify_ipa(sys.argv[2], "ultimate")
-    verify_ipa(sys.argv[3], "ultimate-debug")
-    print("\nALL 3 EDITIONS PASSED FORENSIC VERIFICATION!")
+    verify_ipa(sys.argv[1], "ultimate")
+    verify_ipa(sys.argv[2], "ultimate-thememod")
+    print("\nBOTH EDITIONS PASSED FORENSIC VERIFICATION!")
     return 0
 
 

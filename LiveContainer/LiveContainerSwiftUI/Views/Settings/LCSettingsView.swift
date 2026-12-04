@@ -85,6 +85,8 @@ struct LCSettingsView: View {
     @State var store : Store = .Unknown
     
     @AppStorage("LCLoadTweaksToSelf") var injectToLCItelf = false
+    @AppStorage(LCBuiltInModulesManager.animeThemeEnabledKey) var builtInAnimeThemeEnabled = true
+    @AppStorage(LCBuiltInModulesManager.modHubEnabledKey) var builtInModHubEnabled = true
     @AppStorage("LCIgnoreJITOnLaunch") var ignoreJITOnLaunch = false
     @AppStorage("LCSelected32BitEmulator", store: LCUtils.appGroupUserDefault) var selected32BitEmulator : String = ""
     @AppStorage("LCKeepSelectedWhenQuit") var keepSelectedWhenQuit = false
@@ -141,6 +143,31 @@ struct LCSettingsView: View {
                     }
                 } header: {
                     Text("Ultimate 性能增强")
+                }
+
+                if LCBuiltInModulesManager.hasAnyBuiltInModule {
+                    Section {
+                        if LCBuiltInModulesManager.isAnimeThemeBundled {
+                            Toggle(isOn: $builtInAnimeThemeEnabled) {
+                                Label("启用二次元美化界面（关掉即切回原版）", systemImage: "sparkles")
+                            }
+                            .onChange(of: builtInAnimeThemeEnabled) { newVal in
+                                LCBuiltInModulesManager.isAnimeThemeEnabled = newVal
+                            }
+                        }
+                        if LCBuiltInModulesManager.isModHubBundled {
+                            Toggle(isOn: $builtInModHubEnabled) {
+                                Label("启用 Mod 工坊悬浮球（LCModHub）", systemImage: "puzzlepiece.extension.fill")
+                            }
+                            .onChange(of: builtInModHubEnabled) { newVal in
+                                LCBuiltInModulesManager.isModHubEnabled = newVal
+                            }
+                        }
+                    } header: {
+                        Text("内置主题与 Mod 模块")
+                    } footer: {
+                        Text("本版本已原生内嵌 LCAnimeTheme 美化模块与 LCModHub Mod 工坊模块，启动第 1 帧直接进入二次元界面（无原版闪烁）。随时可关闭开关无损切回纯原版界面，或再切回二次元主题。")
+                    }
                 }
 
                 if sharedModel.multiLCStatus != 2 {

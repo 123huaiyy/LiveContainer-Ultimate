@@ -12,6 +12,7 @@ struct LiveContainerSwiftUIApp : SwiftUI.App {
     
     init() {
         LCEditionInfo.ensureDefaultJITEnablerConfigured()
+        LCBuiltInModulesManager.bootstrapIfBundled()
         let fm = FileManager()
         var tempApps: [LCAppModel] = []
         var tempArm32EmuApps: [LCAppModel] = []

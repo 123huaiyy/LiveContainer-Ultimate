@@ -1,10 +1,10 @@
-name: Build LiveContainer 3.8.14 Ultimate (3 Editions)
+name: Build LiveContainer 3.8.14 Ultimate (Ultimate & Ultimate-ThemeMod)
 
 on:
   workflow_dispatch:
     inputs:
       publish_release:
-        description: "Publish GitHub Release with all 3 IPAs"
+        description: "Publish GitHub Release with Ultimate & Ultimate-ThemeMod IPAs"
         type: boolean
         default: false
       release_tag:
@@ -16,6 +16,7 @@ on:
     paths-ignore:
       - 'docs/**'
       - '**.md'
+      - 'loopback-overrides/**'
 
 permissions:
   contents: write
@@ -26,7 +27,7 @@ concurrency:
 
 jobs:
   build-ultimate:
-    name: Build SideStore + StikPairFFI + LiveContainer 3.8.14 (3 Editions)
+    name: Build SideStore + StikPairFFI + LiveContainer 3.8.14 (Ultimate + ThemeMod)
     runs-on: xcode-27
     steps:
       - name: Checkout repository
@@ -151,24 +152,29 @@ jobs:
           ls -la LiveContainer/Dependencies
           ls -la LiveContainer/Dependencies/StikPairFFI.xcframework
 
-      - name: Archive Performance Edition (no Built-in StikJIT)
+      - name: Cache Built-in LCAnimeTheme v1.3.6 & LCModHub v1.5.1
+        id: modules-cache
+        uses: actions/cache@v4
+        with:
+          path: dist/builtin-modules
+          key: builtin-modules-lcat-136-lcmh-151-v1
+
+      - name: Fetch LCAnimeTheme v1.3.6 & LCModHub v1.5.1 Release Artifacts
+        if: steps.modules-cache.outputs.cache-hit != 'true'
+        run: |
+          mkdir -p dist/builtin-modules
+          curl -fsSL -o dist/builtin-modules/LCAnimeTheme.dylib \
+            "https://github.com/123huaiyy/LCAnimeTheme/releases/download/v1.3.6/LCAnimeTheme.dylib"
+          curl -fsSL -o dist/builtin-modules/KanameRana_Default.lctheme \
+            "https://github.com/123huaiyy/LCAnimeTheme/releases/download/v1.3.6/KanameRana_Default.lctheme"
+          curl -fsSL -o dist/builtin-modules/LCModHub.dylib \
+            "https://github.com/123huaiyy/LCModHub/releases/download/v1.5.1/LCModHub.dylib"
+          ls -lh dist/builtin-modules
+
+      - name: Archive Ultimate Edition (Built-in StikJIT 2.0.1 + StikDebug 3.2.2)
         run: |
           set -o pipefail
           mkdir -p build/logs
-          xcodebuild archive \
-            -project LiveContainer/LiveContainer.xcodeproj \
-            -scheme LiveContainer \
-            -sdk iphoneos \
-            -arch arm64 \
-            -configuration Release \
-            -derivedDataPath "$PWD/build/dd-performance" \
-            -archivePath "$PWD/build/archive-performance" \
-            -xcconfig "$PWD/scripts/xcconfig/performance.xcconfig" \
-            2>&1 | tee build/logs/performance.log | tail -n 100
-
-      - name: Archive Ultimate Edition (Built-in StikJIT 2.0.1)
-        run: |
-          set -o pipefail
           xcodebuild archive \
             -project LiveContainer/LiveContainer.xcodeproj \
             -scheme LiveContainer \
@@ -180,32 +186,10 @@ jobs:
             -xcconfig "$PWD/scripts/xcconfig/ultimate.xcconfig" \
             2>&1 | tee build/logs/ultimate.log | tail -n 100
 
-      - name: Archive Ultimate Debug Edition (Built-in StikJIT 2.0.1 + Debug Logs)
-        run: |
-          set -o pipefail
-          xcodebuild archive \
-            -project LiveContainer/LiveContainer.xcodeproj \
-            -scheme LiveContainer \
-            -sdk iphoneos \
-            -arch arm64 \
-            -configuration Release \
-            -derivedDataPath "$PWD/build/dd-ultimate-debug" \
-            -archivePath "$PWD/build/archive-ultimate-debug" \
-            -xcconfig "$PWD/scripts/xcconfig/ultimate-debug.xcconfig" \
-            2>&1 | tee build/logs/ultimate-debug.log | tail -n 100
-
-      - name: Package All 3 Editions with Patched SideStore
+      - name: Package Ultimate & Ultimate-ThemeMod Editions
         run: |
           chmod +x scripts/package_edition.sh
           mkdir -p dist/releases
-          bash scripts/package_edition.sh \
-            performance \
-            "$PWD/build/archive-performance.xcarchive" \
-            "$PWD/dist/SideStore-044bd72a-patched.ipa" \
-            "$PWD/dist/releases/LiveContainer-SideStore-3.8.14-Performance.ipa" \
-            "$PWD/dylibify" \
-            "$PWD/LiveContainer"
-
           bash scripts/package_edition.sh \
             ultimate \
             "$PWD/build/archive-ultimate.xcarchive" \
@@ -215,21 +199,23 @@ jobs:
             "$PWD/LiveContainer" \
             "$PWD/dist/StikDebug-3.2.2.ipa"
 
+          BUILTIN_ANIME_THEME_DYLIB="$PWD/dist/builtin-modules/LCAnimeTheme.dylib" \
+          BUILTIN_THEME_PACK="$PWD/dist/builtin-modules/KanameRana_Default.lctheme" \
+          BUILTIN_MODHUB_DYLIB="$PWD/dist/builtin-modules/LCModHub.dylib" \
           bash scripts/package_edition.sh \
-            ultimate-debug \
-            "$PWD/build/archive-ultimate-debug.xcarchive" \
+            ultimate-thememod \
+            "$PWD/build/archive-ultimate.xcarchive" \
             "$PWD/dist/SideStore-044bd72a-patched.ipa" \
-            "$PWD/dist/releases/LiveContainer-SideStore-3.8.14-Ultimate-Debug.ipa" \
+            "$PWD/dist/releases/LiveContainer-SideStore-3.8.14-Ultimate-ThemeMod.ipa" \
             "$PWD/dylibify" \
             "$PWD/LiveContainer" \
             "$PWD/dist/StikDebug-3.2.2.ipa"
 
-      - name: Forensically Verify All 3 IPAs
+      - name: Forensically Verify Both Editions
         run: |
           python3 scripts/verify_ipas.py \
-            dist/releases/LiveContainer-SideStore-3.8.14-Performance.ipa \
             dist/releases/LiveContainer-SideStore-3.8.14-Ultimate.ipa \
-            dist/releases/LiveContainer-SideStore-3.8.14-Ultimate-Debug.ipa
+            dist/releases/LiveContainer-SideStore-3.8.14-Ultimate-ThemeMod.ipa
           (cd dist/releases && shasum -a 256 *.ipa > SHA256SUMS.txt)
           cat dist/releases/SHA256SUMS.txt
 
@@ -243,14 +229,13 @@ jobs:
             sidestore-build.log
           if-no-files-found: ignore
 
-      - name: Upload All 3 IPA Editions
+      - name: Upload Ultimate & Ultimate-ThemeMod IPAs
         uses: actions/upload-artifact@v4
         with:
           name: LiveContainer-3.8.14-Ultimate-Editions
           path: |
-            dist/releases/LiveContainer-SideStore-3.8.14-Performance.ipa
             dist/releases/LiveContainer-SideStore-3.8.14-Ultimate.ipa
-            dist/releases/LiveContainer-SideStore-3.8.14-Ultimate-Debug.ipa
+            dist/releases/LiveContainer-SideStore-3.8.14-Ultimate-ThemeMod.ipa
             dist/releases/SHA256SUMS.txt
 
       - name: Publish GitHub Release (Optional)
@@ -261,9 +246,8 @@ jobs:
           TAG="${{ inputs.release_tag }}"
           gh release delete "$TAG" --yes 2>/dev/null || true
           gh release create "$TAG" \
-            dist/releases/LiveContainer-SideStore-3.8.14-Performance.ipa \
             dist/releases/LiveContainer-SideStore-3.8.14-Ultimate.ipa \
-            dist/releases/LiveContainer-SideStore-3.8.14-Ultimate-Debug.ipa \
+            dist/releases/LiveContainer-SideStore-3.8.14-Ultimate-ThemeMod.ipa \
             dist/releases/SHA256SUMS.txt \
             --title "LiveContainer 3.8.14 Ultimate ($TAG)" \
-            --notes "LiveContainer 3.8.14 (f7965ef) + Patched SideStore 0.7.0 (044bd72a) + Built-in StikJIT 2.0.1 (Ultimate & Ultimate-Debug editions) + Game Mode + 3-Memory Entitlement Retention & Free-Account Fallback."
+            --notes "LiveContainer 3.8.14 Ultimate (Pure + Built-in LCAnimeTheme & LCModHub Editions) + Patched & zh-Hans Localized SideStore 0.7.0 + Built-in StikDebug 3.2.2 / StikJIT 2.0.1 + Loopback-First Proxy Detection & One-Tap Overrides."

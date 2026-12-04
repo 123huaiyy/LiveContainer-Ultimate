@@ -142,6 +142,26 @@ if [ "$EDITION" != "performance" ] && [ -n "$STIKDEBUG_IPA" ] && [ -f "$STIKDEBU
   cp "$LC_REPO_DIR/.github/stikdebug/LCAppInfo.plist" "$APP_DIR/Frameworks/StikDebugApp.framework/"
 fi
 
+# Embed Built-in LCAnimeTheme + LCModHub + default theme pack on Ultimate-ThemeMod edition (0 extra App IDs)
+if [ "$EDITION" = "ultimate-thememod" ]; then
+  echo "==> Embedding Built-in LCAnimeTheme + LCModHub + KanameRana_Default.lctheme"
+  if [ -z "${BUILTIN_ANIME_THEME_DYLIB:-}" ] || [ ! -f "$BUILTIN_ANIME_THEME_DYLIB" ]; then
+    echo "ERROR: Missing BUILTIN_ANIME_THEME_DYLIB for ultimate-thememod edition!" >&2
+    exit 1
+  fi
+  if [ -z "${BUILTIN_MODHUB_DYLIB:-}" ] || [ ! -f "$BUILTIN_MODHUB_DYLIB" ]; then
+    echo "ERROR: Missing BUILTIN_MODHUB_DYLIB for ultimate-thememod edition!" >&2
+    exit 1
+  fi
+  cp "$BUILTIN_ANIME_THEME_DYLIB" "$APP_DIR/Frameworks/LCAnimeTheme.dylib"
+  ldid -S"" "$APP_DIR/Frameworks/LCAnimeTheme.dylib"
+  cp "$BUILTIN_MODHUB_DYLIB" "$APP_DIR/Frameworks/LCModHub.dylib"
+  ldid -S"" "$APP_DIR/Frameworks/LCModHub.dylib"
+  if [ -n "${BUILTIN_THEME_PACK:-}" ] && [ -f "$BUILTIN_THEME_PACK" ]; then
+    cp "$BUILTIN_THEME_PACK" "$APP_DIR/KanameRana_Default.lctheme"
+  fi
+fi
+
 # Package final IPA
 mkdir -p "$(dirname "$OUTPUT_IPA")"
 ABS_OUT="$(cd "$(dirname "$OUTPUT_IPA")" && pwd)/$(basename "$OUTPUT_IPA")"

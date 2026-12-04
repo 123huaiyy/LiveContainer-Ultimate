@@ -10,9 +10,122 @@
 //  - Event-driven LocalDevVPN detection & instant resume coordinator (zero fixed waits)
 //
 
+import Darwin
 import Foundation
 import SwiftUI
 import UIKit
+
+// MARK: - Built-in Theme & ModHub Modules Manager (Zero-Flash Frame-0 Native Host)
+
+enum LCBuiltInModulesManager {
+    static let hostManagedKey = "LCUltimateBuiltInHostManaged"
+    static let animeThemeEnabledKey = "LCUltimateBuiltInAnimeThemeEnabled"
+    static let modHubEnabledKey = "LCUltimateBuiltInModHubEnabled"
+    static let themeModeDidChangeNotification = Notification.Name("LCUltimateBuiltInThemeModeDidChange")
+    static let modHubDidChangeNotification = Notification.Name("LCUltimateBuiltInModHubDidChange")
+
+    static var animeThemeDylibURL: URL? {
+        let url = Bundle.main.bundleURL.appendingPathComponent("Frameworks/LCAnimeTheme.dylib")
+        return FileManager.default.fileExists(atPath: url.path) ? url : nil
+    }
+
+    static var modHubDylibURL: URL? {
+        let url = Bundle.main.bundleURL.appendingPathComponent("Frameworks/LCModHub.dylib")
+        return FileManager.default.fileExists(atPath: url.path) ? url : nil
+    }
+
+    static var isAnimeThemeBundled: Bool { animeThemeDylibURL != nil }
+    static var isModHubBundled: Bool { modHubDylibURL != nil }
+    static var hasAnyBuiltInModule: Bool { isAnimeThemeBundled || isModHubBundled }
+
+    static var isAnimeThemeLoaded: Bool {
+        NSClassFromString("LCATLauncherViewController") != nil
+    }
+
+    static var isModHubLoaded: Bool {
+        NSClassFromString("LCMHHubViewController") != nil
+    }
+
+    static var isAnimeThemeEnabled: Bool {
+        get {
+            guard isAnimeThemeBundled else { return false }
+            let ud = UserDefaults.standard
+            if ud.object(forKey: animeThemeEnabledKey) == nil { return true }
+            return ud.bool(forKey: animeThemeEnabledKey)
+        }
+        set {
+            UserDefaults.standard.set(newValue, forKey: animeThemeEnabledKey)
+            if newValue {
+                loadAnimeThemeIfNeeded()
+            }
+            NotificationCenter.default.post(name: Notification.Name("com.lcanimetheme.settingsDidChange"), object: nil)
+            NotificationCenter.default.post(name: themeModeDidChangeNotification, object: nil)
+        }
+    }
+
+    static var isModHubEnabled: Bool {
+        get {
+            guard isModHubBundled else { return false }
+            let ud = UserDefaults.standard
+            if ud.object(forKey: modHubEnabledKey) == nil { return true }
+            return ud.bool(forKey: modHubEnabledKey)
+        }
+        set {
+            UserDefaults.standard.set(newValue, forKey: modHubEnabledKey)
+            if newValue {
+                loadModHubIfNeeded()
+            }
+            NotificationCenter.default.post(name: modHubDidChangeNotification, object: nil)
+        }
+    }
+
+    /// Synchronously loads bundled modules inside LiveContainerSwiftUIApp.init() BEFORE Frame 0 is rendered.
+    static func bootstrapIfBundled() {
+        guard hasAnyBuiltInModule else { return }
+        let ud = UserDefaults.standard
+        if isAnimeThemeBundled {
+            ud.set(true, forKey: hostManagedKey)
+            if ud.object(forKey: animeThemeEnabledKey) == nil {
+                ud.set(true, forKey: animeThemeEnabledKey)
+            }
+            if isAnimeThemeEnabled {
+                loadAnimeThemeIfNeeded()
+            }
+        }
+        if isModHubBundled {
+            if ud.object(forKey: modHubEnabledKey) == nil {
+                ud.set(true, forKey: modHubEnabledKey)
+            }
+            if isModHubEnabled {
+                loadModHubIfNeeded()
+            }
+        }
+    }
+
+    @discardableResult
+    static func loadAnimeThemeIfNeeded() -> Bool {
+        if isAnimeThemeLoaded { return true }
+        guard let url = animeThemeDylibURL else { return false }
+        let handle = dlopen(url.path, RTLD_NOW | RTLD_GLOBAL)
+        if handle == nil, let err = dlerror() {
+            NSLog("[LCUltimate] Failed to dlopen LCAnimeTheme.dylib: %s", err)
+            return false
+        }
+        return isAnimeThemeLoaded
+    }
+
+    @discardableResult
+    static func loadModHubIfNeeded() -> Bool {
+        if isModHubLoaded { return true }
+        guard let url = modHubDylibURL else { return false }
+        let handle = dlopen(url.path, RTLD_NOW | RTLD_GLOBAL)
+        if handle == nil, let err = dlerror() {
+            NSLog("[LCUltimate] Failed to dlopen LCModHub.dylib: %s", err)
+            return false
+        }
+        return isModHubLoaded
+    }
+}
 
 enum LCEditionInfo {
 #if LC_ENABLE_BUILTIN_STIKJIT
