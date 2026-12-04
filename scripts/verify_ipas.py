@@ -43,7 +43,7 @@ def verify_ipa(path: str, edition: str) -> None:
         assert info.get("LSApplicationCategoryType") == "public.app-category.games", "Wrong LSApplicationCategoryType"
         assert info.get("CADisableMinimumFrameDurationOnPhone") is True, "Missing ProMotion key"
         queries = set(info.get("LSApplicationQueriesSchemes", []))
-        assert {"localdevvpn", "stikdebug", "stikjit", "sidestore"}.issubset(queries), f"Missing query schemes: {queries}"
+        assert {"localdevvpn", "stikdebug", "stikjit", "sidestore", "stash", "loon", "clash", "clashmi", "shadowrocket", "karing"}.issubset(queries), f"Missing query schemes: {queries}"
         print(f"  [OK] Main Info.plist: v{info['CFBundleShortVersionString']} ({info.get('LCVersionInfo')}), Game Mode + ProMotion verified")
 
         # 2. Verify LiveProcess Info.plist Game Mode
@@ -92,24 +92,38 @@ def verify_ipa(path: str, edition: str) -> None:
         assert fallback_found, "SideStore tiered fallback patch string NOT found in embedded SideStore!"
         assert refreshall_found, "SideStore one-tap refreshall deeplink patch string NOT found in embedded SideStore!"
 
-        # Verify SideStore Simplified Chinese (zh-Hans) localization bundle & Base.lproj layout
+        # Verify SideStore natively ibtool-compiled Simplified Chinese (zh-Hans) localization + en.lproj fallback
         ss_locs = set(ss_info.get("CFBundleLocalizations", []))
         assert "zh-Hans" in ss_locs, f"Missing zh-Hans in SideStoreApp CFBundleLocalizations: {ss_locs}"
-        for req_l10n in (
-            "Payload/LiveContainer.app/Frameworks/SideStoreApp.framework/zh-Hans.lproj/Localizable.strings",
-            "Payload/LiveContainer.app/Frameworks/SideStoreApp.framework/zh-Hans.lproj/Main.strings",
-            "Payload/LiveContainer.app/Frameworks/SideStoreApp.framework/zh-Hans.lproj/Settings.strings",
-            "Payload/LiveContainer.app/Frameworks/SideStoreApp.framework/zh-Hans.lproj/Authentication.strings",
-            "Payload/LiveContainer.app/Frameworks/SideStoreApp.framework/zh-Hans.lproj/Sources.strings",
-            "Payload/LiveContainer.app/Frameworks/SideStoreApp.framework/zh-Hans.lproj/InstalledAppsCollectionHeaderView.strings",
-            "Payload/LiveContainer.app/Frameworks/SideStoreApp.framework/zh-Hans.lproj/UpdateCollectionViewCell.strings",
+        assert "Payload/LiveContainer.app/Frameworks/SideStoreApp.framework/zh-Hans.lproj/Localizable.strings" in names, "Missing SideStore zh-Hans Localizable.strings"
+
+        ss_zh_prefix = "Payload/LiveContainer.app/Frameworks/SideStoreApp.framework/zh-Hans.lproj/"
+        ss_en_prefix = "Payload/LiveContainer.app/Frameworks/SideStoreApp.framework/en.lproj/"
+        for sb_name in ("Main.storyboardc", "Settings.storyboardc", "Authentication.storyboardc", "Sources.storyboardc"):
+            assert any(n.startswith(ss_zh_prefix + sb_name + "/") for n in names), f"Missing compiled zh-Hans {sb_name}"
+            assert any(n.startswith(ss_en_prefix + sb_name + "/") for n in names), f"Missing English fallback {sb_name}"
+            assert not any(n.startswith(f"Payload/LiveContainer.app/Frameworks/SideStoreApp.framework/{sb_name}/") for n in names), f"Unlocalized root {sb_name} must be moved out of root!"
+        for nib_name in (
+            "InstalledAppsCollectionHeaderView.nib",
+            "UpdateCollectionViewCell.nib",
+            "AboutPatreonHeaderView.nib",
+            "SettingsHeaderFooterView.nib",
         ):
-            assert req_l10n in names, f"Missing SideStore zh-Hans file: {req_l10n}"
-        assert any(
-            n.startswith("Payload/LiveContainer.app/Frameworks/SideStoreApp.framework/Base.lproj/Main.storyboardc/")
-            for n in names
-        ), "Missing Base.lproj/Main.storyboardc in SideStoreApp.framework"
-        print(f"  [OK] Embedded SideStore {ss_ver}: retention + fallback + refreshall deeplink + zh-Hans localization verified")
+            assert any(n == ss_zh_prefix + nib_name or n.startswith(ss_zh_prefix + nib_name + "/") for n in names), f"Missing compiled zh-Hans {nib_name}"
+
+        # Forensically assert compiled binary nibs actually contain Chinese strings (UTF-8 / UTF-16BE / UTF-16LE)
+        def has_localized_text(blob: bytes, text: str) -> bool:
+            return any(text.encode(enc) in blob for enc in ("utf-8", "utf-16-be", "utf-16-le"))
+
+        settings_zh_blob = b"".join(z.read(n) for n in names if n.startswith(ss_zh_prefix + "Settings.storyboardc/") and not n.endswith("/"))
+        main_zh_blob = b"".join(z.read(n) for n in names if n.startswith(ss_zh_prefix + "Main.storyboardc/") and not n.endswith("/"))
+        header_zh_blob = b"".join(z.read(n) for n in names if (n == ss_zh_prefix + "InstalledAppsCollectionHeaderView.nib" or n.startswith(ss_zh_prefix + "InstalledAppsCollectionHeaderView.nib/")) and not n.endswith("/"))
+        for expected_zh in ("后台自动刷新", "支持开发团队", "更改应用图标", "设置"):
+            assert has_localized_text(settings_zh_blob, expected_zh), f"Compiled Settings.storyboardc missing '{expected_zh}'!"
+        for expected_zh in ("我的应用", "浏览", "资讯"):
+            assert has_localized_text(main_zh_blob, expected_zh), f"Compiled Main.storyboardc missing '{expected_zh}'!"
+        assert has_localized_text(header_zh_blob, "全部刷新"), "Compiled InstalledAppsCollectionHeaderView.nib missing '全部刷新'!"
+        print(f"  [OK] Embedded SideStore {ss_ver}: retention + fallback + refreshall + native ibtool zh-Hans storyboards verified")
 
         # 5. Verify StikJIT & Built-in StikDebug presence/absence per edition
         has_stikjit = any(n.startswith("Payload/LiveContainer.app/Frameworks/StikJIT.framework/") for n in names)

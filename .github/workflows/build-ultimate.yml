@@ -87,6 +87,11 @@ jobs:
           rm -rf AltStore/Resources/Icons.xcassets/Modern/*
           NSUnbufferedIO=YES make -B build 2>&1 | tee ../sidestore-build.log | tail -n 120
           make fakesign
+          chmod +x ../SideStorePatches/compile_zh_hans_storyboards.sh
+          bash ../SideStorePatches/compile_zh_hans_storyboards.sh \
+            "$PWD" \
+            "$PWD/SideStore.xcarchive/Products/Applications/SideStore.app" \
+            "$PWD/../SideStorePatches/zh-Hans"
           make ipa
           mkdir -p ../dist
           cp SideStore.ipa ../dist/SideStore-044bd72a-patched.ipa

@@ -1,0 +1,5 @@
+# LiveContainer Ultimate - SideStore / StikJIT 10.7.0.1 本地回环最小覆写
+# 仅追加 tun.loopback-address，完全不改动原有节点订阅、代理组与翻墙分流规则
+tun:
+  loopback-address:
+    - 10.7.0.1

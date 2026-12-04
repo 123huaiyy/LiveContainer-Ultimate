@@ -1,0 +1,6 @@
+name: SideStore / LiveContainer 本地回环 (10.7.0.1)
+desc: 仅追加 TUN 10.7.0.1 本地回环地址，供 SideStore 刷新与 StikJIT 使用，完全不影响原有节点订阅与翻墙分流规则。
+
+tun:
+  loopback-address:
+    - 10.7.0.1

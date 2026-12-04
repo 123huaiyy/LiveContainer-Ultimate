@@ -84,6 +84,13 @@
 		<string>stikdebug</string>
 		<string>stikjit</string>
 		<string>localdevvpn</string>
+		<string>stash</string>
+		<string>loon</string>
+		<string>clash</string>
+		<string>clashmi</string>
+		<string>shadowrocket</string>
+		<string>egern</string>
+		<string>karing</string>
 	</array>
 	<key>LSSupportsOpeningDocumentsInPlace</key>
 	<true/>

@@ -96,35 +96,13 @@ mv "$APP_DIR/Frameworks/SideStoreApp.framework/SideStore.dylib" \
 ldid -S"" "$APP_DIR/Frameworks/SideStoreApp.framework/SideStore"
 cp "$LC_REPO_DIR/.github/sidelc/LCAppInfo.plist" "$APP_DIR/Frameworks/SideStoreApp.framework/"
 
-# Inject Simplified Chinese (zh-Hans) localization into embedded SideStoreApp.framework
-if [ -d "$SIDESTORE_ZH_DIR" ]; then
-  echo "==> Installing SideStore Simplified Chinese (zh-Hans) localization"
-  SS_DIR="$APP_DIR/Frameworks/SideStoreApp.framework"
-  SS_PLIST="$SS_DIR/Info.plist"
-  mkdir -p "$SS_DIR/Base.lproj" "$SS_DIR/zh-Hans.lproj"
-
-  for ui_res in \
-    Main.storyboardc \
-    Settings.storyboardc \
-    Authentication.storyboardc \
-    Sources.storyboardc \
-    InstalledAppsCollectionHeaderView.nib \
-    UpdateCollectionViewCell.nib; do
-    if [ -e "$SS_DIR/$ui_res" ]; then
-      mv "$SS_DIR/$ui_res" "$SS_DIR/Base.lproj/$ui_res"
-    fi
-  done
-
-  cp "$SIDESTORE_ZH_DIR"/*.strings "$SS_DIR/zh-Hans.lproj/"
-  for sfile in "$SS_DIR/zh-Hans.lproj"/*.strings; do
-    plutil -lint "$sfile"
-  done
-
-  /usr/libexec/PlistBuddy -c 'Delete :CFBundleLocalizations' "$SS_PLIST" 2>/dev/null || true
-  /usr/libexec/PlistBuddy -c 'Add :CFBundleLocalizations array' "$SS_PLIST"
-  /usr/libexec/PlistBuddy -c 'Add :CFBundleLocalizations:0 string en' "$SS_PLIST"
-  /usr/libexec/PlistBuddy -c 'Add :CFBundleLocalizations:1 string zh-Hans' "$SS_PLIST"
+# Verify natively ibtool-compiled zh-Hans localization is present inside embedded SideStoreApp.framework
+SS_DIR="$APP_DIR/Frameworks/SideStoreApp.framework"
+if [ ! -f "$SS_DIR/zh-Hans.lproj/Localizable.strings" ] || [ ! -d "$SS_DIR/zh-Hans.lproj/Settings.storyboardc" ]; then
+  echo "ERROR: Missing compiled zh-Hans.lproj resources inside SideStoreApp.framework!" >&2
+  exit 1
 fi
+echo "==> Verified compiled zh-Hans.lproj inside SideStoreApp.framework"
 
 # Copy SideStore Intents & AppIntents metadata
 cp "$APP_DIR/Frameworks/SideStoreApp.framework/Intents.intentdefinition" "$APP_DIR/"
