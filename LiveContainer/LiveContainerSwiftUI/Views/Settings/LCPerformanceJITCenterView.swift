@@ -938,11 +938,12 @@ struct LCLoopbackProxyGuideView: View {
     private let clashRawURL = "https://raw.githubusercontent.com/123huaiyy/LiveContainer-Ultimate/main/loopback-overrides/clashmi-mihomo-loopback.yaml"
     private let stashRawURL = "https://raw.githubusercontent.com/123huaiyy/LiveContainer-Ultimate/main/loopback-overrides/stash-loopback.stoverride"
     private let loonRawURL = "https://raw.githubusercontent.com/123huaiyy/LiveContainer-Ultimate/main/loopback-overrides/loon-loopback.plugin"
-    private let shadowrocketRawURL = "https://raw.githubusercontent.com/123huaiyy/LiveContainer-Ultimate/main/loopback-overrides/shadowrocket-loopback.module"
+    private let surgeRawURL = "https://raw.githubusercontent.com/123huaiyy/LiveContainer-Ultimate/main/loopback-overrides/surge-loopback.sgmodule"
 
     private let clashSnippet = """
-    # 仅追加 TUN 10.7.0.1 回环，绝不影响原节点与翻墙分流
+    # 仅开启 TUN 并追加 10.7.0.1 回环，绝不影响原节点与翻墙分流
     tun:
+      enable: true
       loopback-address:
         - 10.7.0.1
     """
@@ -969,12 +970,17 @@ struct LCLoopbackProxyGuideView: View {
     10.7.0.1 = reflect
     """
 
-    private let shadowrocketSnippet = """
-    #!name=SideStore / LiveContainer 本地回环路由 (10.7.0.1)
-    #!desc=仅增量追加 10.7.0.1/32 包含路由，不修改原节点与翻墙规则。
+    private let surgeSnippet = """
+    #!name=SideStore / LiveContainer 本地回环 (10.7.0.1)
+    #!desc=仅启用 10.7.0.1 本地回环反射，绝不影响原有节点与翻墙分流规则。
+    #!system=ios
 
     [General]
-    tun-included-routes = %APPEND% 10.7.0.1/32
+    ipv6-vif = disabled
+    tun-included-routes = %INSERT% 10.7.0.1/32
+
+    [IP Rewrite]
+    10.7.0.1 = reflect
     """
 
     private func isAppInstalled(scheme: String) -> Bool {
@@ -1089,15 +1095,27 @@ struct LCLoopbackProxyGuideView: View {
 
             // MARK: One-Tap Non-Destructive Proxy Loopback Overrides
             Section {
-                Text("以下全部为「纯增量覆写 / 插件 / 模块」，只追加 10.7.0.1 本地回环，完全不改动你的节点订阅、代理组与翻墙分流规则。导入后请断开并重连一次代理，再回本页点击「立即重新检测」。")
+                Text("以下全部为「纯增量覆写 / 插件 / 模块」，只追加 10.7.0.1 本地回环反射，完全不改动你的节点订阅、代理组与翻墙分流规则。导入后请断开并重连一次代理，再回本页点击「立即重新检测」。")
                     .font(.caption)
                     .foregroundColor(.secondary)
+
+                oneTapOverrideCard(
+                    tag: "clashmi",
+                    appName: "ClashMi / Mihomo（最小覆写 .yaml）",
+                    installed: isAppInstalled(scheme: "clashmi") || isAppInstalled(scheme: "clash"),
+                    actionTitle: "导入 Clash 系覆写",
+                    rawURL: clashRawURL,
+                    exportFilename: "clashmi-mihomo-loopback.yaml",
+                    exportContent: clashSnippet
+                ) {
+                    openOverrideScheme(schemePrefix: "clash://install-override?url=", rawURL: clashRawURL, fallbackAppName: "ClashMi / Clash")
+                }
 
                 oneTapOverrideCard(
                     tag: "stash",
                     appName: "Stash（一键覆写 .stoverride）",
                     installed: isAppInstalled(scheme: "stash"),
-                    actionTitle: "一键导入 Stash 覆写",
+                    actionTitle: "导入 Stash 覆写",
                     rawURL: stashRawURL,
                     exportFilename: "stash-loopback.stoverride",
                     exportContent: stashSnippet
@@ -1109,7 +1127,7 @@ struct LCLoopbackProxyGuideView: View {
                     tag: "loon",
                     appName: "Loon（一键安装插件 .plugin）",
                     installed: isAppInstalled(scheme: "loon"),
-                    actionTitle: "一键安装 Loon 插件",
+                    actionTitle: "安装 Loon 插件",
                     rawURL: loonRawURL,
                     exportFilename: "loon-loopback.plugin",
                     exportContent: loonSnippet
@@ -1118,27 +1136,15 @@ struct LCLoopbackProxyGuideView: View {
                 }
 
                 oneTapOverrideCard(
-                    tag: "clashmi",
-                    appName: "ClashMi / Mihomo（最小覆写 .yaml）",
-                    installed: isAppInstalled(scheme: "clashmi") || isAppInstalled(scheme: "clash"),
-                    actionTitle: "一键导入 Clash 系覆写",
-                    rawURL: clashRawURL,
-                    exportFilename: "clashmi-mihomo-loopback.yaml",
-                    exportContent: clashSnippet
+                    tag: "surge",
+                    appName: "Surge（增量反射模块 .sgmodule）",
+                    installed: isAppInstalled(scheme: "surge"),
+                    actionTitle: "安装 Surge 模块",
+                    rawURL: surgeRawURL,
+                    exportFilename: "surge-loopback.sgmodule",
+                    exportContent: surgeSnippet
                 ) {
-                    openOverrideScheme(schemePrefix: "clash://install-override?url=", rawURL: clashRawURL, fallbackAppName: "ClashMi / Clash")
-                }
-
-                oneTapOverrideCard(
-                    tag: "shadowrocket",
-                    appName: "Shadowrocket 小火箭（增量模块 .module）",
-                    installed: isAppInstalled(scheme: "shadowrocket"),
-                    actionTitle: "一键安装小火箭模块",
-                    rawURL: shadowrocketRawURL,
-                    exportFilename: "shadowrocket-loopback.module",
-                    exportContent: shadowrocketSnippet
-                ) {
-                    openOverrideScheme(schemePrefix: "shadowrocket://install?module=", rawURL: shadowrocketRawURL, fallbackAppName: "Shadowrocket")
+                    openOverrideScheme(schemePrefix: "surge:///install-module?url=", rawURL: surgeRawURL, fallbackAppName: "Surge")
                 }
 
                 VStack(alignment: .leading, spacing: 6) {
@@ -1159,8 +1165,9 @@ struct LCLoopbackProxyGuideView: View {
                             UIPasteboard.general.string = "10.7.0.1"
                             copiedTag = "karing_ip"
                         }
-                        .font(.caption)
+                        .font(.caption.weight(.medium))
                         .buttonStyle(.bordered)
+                        .controlSize(.small)
                     }
                     Text("在 Karing 的 TUN 设置中关闭精简模式，填入 Loopback Address：10.7.0.1（Stack 推荐 gvisor），重连代理即可。")
                         .font(.caption)
@@ -1171,45 +1178,64 @@ struct LCLoopbackProxyGuideView: View {
                                 UIApplication.shared.open(u)
                             }
                         } label: {
-                            Label("打开 Karing 配置", systemImage: "arrow.up.forward.app")
-                                .font(.caption.bold())
+                            HStack(spacing: 5) {
+                                Image(systemName: "arrow.up.forward.app")
+                                    .font(.caption2.bold())
+                                Text("打开 Karing 配置")
+                                    .font(.caption.bold())
+                                    .lineLimit(1)
+                            }
+                            .foregroundStyle(.white)
                         }
                         .buttonStyle(.borderedProminent)
+                        .controlSize(.small)
+                        .fixedSize(horizontal: true, vertical: false)
                     }
                 }
                 .padding(.vertical, 4)
             } header: {
                 Text("一键覆写回环配置（不影响原代理翻墙）")
             } footer: {
-                Text("说明：ClashMi 若未响应 clash:// 协议，请点「复制链接」后在 ClashMi「核心设置 -> 覆写 -> 添加 URL」中粘贴，或点「分享文件」直接离线导入 .yaml。若代理内核本身不支持反射，保持默认兜底策略即可自动调用 LocalDevVPN。")
+                Text("说明：ClashMi 若未响应 clash:// 协议，请点「复制链接」后在 ClashMi「核心设置 -> 覆写 -> 添加 URL」中粘贴并启用，或点右侧分享图标直接离线导入 .yaml。导入启用后请重连一次代理。")
             }
 
             // MARK: Proxy Loopback Guides
             Section {
+                VStack(alignment: .leading, spacing: 6) {
+                    HStack {
+                        Text("Shadowrocket（小火箭）/ Quantumult X 兼容说明")
+                            .font(.subheadline.bold())
+                        if isAppInstalled(scheme: "shadowrocket") {
+                            Text("已安装")
+                                .font(.caption2.bold())
+                                .padding(.horizontal, 6)
+                                .padding(.vertical, 2)
+                                .background(Color.orange.opacity(0.18))
+                                .foregroundColor(.orange)
+                                .cornerRadius(4)
+                        }
+                    }
+                    Text("小火箭与 Quantumult X 的 TUN 内核目前不支持通过模块对 10.7.0.1 做三层数据包反射（单写 tun-included-routes 或 IP-CIDR,10.7.0.1/32,DIRECT 无法让 lockdownd 握手成功）。\n建议二选一：\n① 使用支持原生回环反射的代理（ClashMi / Stash / Loon / Surge / Karing）并导入上方覆写；\n② 继续使用小火箭并保持默认「自动：本地回环优先，LocalDevVPN 兜底」，平时挂小火箭，仅在续签或开 JIT 时自动用 LocalDevVPN 兜底几秒（已开 JIT 的游戏切回小火箭不会掉 JIT）。")
+                        .font(.caption)
+                        .foregroundColor(.secondary)
+                }
+                .padding(.vertical, 4)
+
                 snippetCard(
                     tag: "clash",
                     title: "ClashMi / Mihomo / Stash 手动覆写片段",
-                    desc: "若你习惯手动编辑覆写 YAML，只需追加以下 3 行即可：",
+                    desc: "若你习惯手动编辑覆写 YAML，只需追加以下内容即可：",
                     code: clashSnippet
                 )
 
                 snippetCard(
                     tag: "loon",
-                    title: "Loon 手动插件片段",
-                    desc: "若你习惯手动添加本地插件，粘贴以下片段即可：",
+                    title: "Loon / Surge 手动反射片段",
+                    desc: "若你习惯手动添加本地插件/模块，粘贴以下片段即可：",
                     code: loonSnippet
                 )
-
-                VStack(alignment: .leading, spacing: 6) {
-                    Text("Surge / Quantumult X / 仅支持分流的加速器")
-                        .font(.subheadline.bold())
-                    Text("注意：单纯写 IP-CIDR,10.7.0.1/32,DIRECT 只是直连，不会把 10.7.0.1 反射回本机。如果代理内核本身不支持本地回环反射，保持默认「自动：本地回环优先，LocalDevVPN 兜底」即可；需要续签或开 JIT 时短暂切 LocalDevVPN，完成后立刻切回原加速器（已开启 JIT 的游戏切回加速器不会掉 JIT）。")
-                        .font(.caption)
-                        .foregroundColor(.secondary)
-                }
-                .padding(.vertical, 4)
             } header: {
-                Text("手动配置片段与兼容说明")
+                Text("小火箭说明与手动配置片段")
             } footer: {
                 Text("通过代理回环刷新 SideStore 时，请确保苹果认证域名（gsa.apple.com、developerservices2.apple.com）和所选 Anisette 服务器在你的代理分流中可正常访问。")
             }
@@ -1309,24 +1335,38 @@ struct LCLoopbackProxyGuideView: View {
                 Button {
                     onImportTap()
                 } label: {
-                    Label(actionTitle, systemImage: "bolt.fill")
-                        .font(.caption.bold())
+                    HStack(spacing: 5) {
+                        Image(systemName: "bolt.fill")
+                            .font(.caption2.bold())
+                        Text(actionTitle)
+                            .font(.caption.bold())
+                            .lineLimit(1)
+                    }
+                    .foregroundStyle(.white)
                 }
                 .buttonStyle(.borderedProminent)
+                .controlSize(.small)
+                .fixedSize(horizontal: true, vertical: false)
 
-                Button(copiedTag == "url_\(tag)" ? "已复制链接" : "复制链接") {
+                Button {
                     UIPasteboard.general.string = rawURL
                     copiedTag = "url_\(tag)"
+                } label: {
+                    Text(copiedTag == "url_\(tag)" ? "已复制" : "复制链接")
+                        .font(.caption.weight(.medium))
+                        .lineLimit(1)
                 }
-                .font(.caption)
                 .buttonStyle(.bordered)
+                .controlSize(.small)
+                .fixedSize(horizontal: true, vertical: false)
 
                 if #available(iOS 16.0, *) {
                     ShareLink(item: localOverrideFileURL(filename: exportFilename, content: exportContent)) {
                         Image(systemName: "square.and.arrow.up")
-                            .font(.caption)
+                            .font(.caption.weight(.medium))
                     }
                     .buttonStyle(.bordered)
+                    .controlSize(.small)
                 }
             }
         }
@@ -1344,8 +1384,9 @@ struct LCLoopbackProxyGuideView: View {
                     UIPasteboard.general.string = code
                     copiedTag = tag
                 }
-                .font(.caption)
+                .font(.caption.weight(.medium))
                 .buttonStyle(.bordered)
+                .controlSize(.small)
             }
             Text(desc)
                 .font(.caption)

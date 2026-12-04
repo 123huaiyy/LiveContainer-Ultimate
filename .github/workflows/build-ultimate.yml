@@ -157,16 +157,16 @@ jobs:
         uses: actions/cache@v4
         with:
           path: dist/builtin-modules
-          key: builtin-modules-lcat-136-lcmh-151-v1
+          key: builtin-modules-lcat-137-lcmh-151-v1
 
-      - name: Fetch LCAnimeTheme v1.3.6 & LCModHub v1.5.1 Release Artifacts
+      - name: Fetch LCAnimeTheme v1.3.7 & LCModHub v1.5.1 Release Artifacts
         if: steps.modules-cache.outputs.cache-hit != 'true'
         run: |
           mkdir -p dist/builtin-modules
           curl -fsSL -o dist/builtin-modules/LCAnimeTheme.dylib \
-            "https://github.com/123huaiyy/LCAnimeTheme/releases/download/v1.3.6/LCAnimeTheme.dylib"
+            "https://github.com/123huaiyy/LCAnimeTheme/releases/download/v1.3.7/LCAnimeTheme.dylib"
           curl -fsSL -o dist/builtin-modules/KanameRana_Default.lctheme \
-            "https://github.com/123huaiyy/LCAnimeTheme/releases/download/v1.3.6/KanameRana_Default.lctheme"
+            "https://github.com/123huaiyy/LCAnimeTheme/releases/download/v1.3.7/KanameRana_Default.lctheme"
           curl -fsSL -o dist/builtin-modules/LCModHub.dylib \
             "https://github.com/123huaiyy/LCModHub/releases/download/v1.5.1/LCModHub.dylib"
           ls -lh dist/builtin-modules

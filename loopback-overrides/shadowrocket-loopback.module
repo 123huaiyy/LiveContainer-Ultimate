@@ -1,5 +1,0 @@
-#!name=SideStore / LiveContainer 本地回环路由 (10.7.0.1)
-#!desc=仅以增量方式追加 10.7.0.1/32 包含路由，不修改原有节点订阅与翻墙分流规则。
-
-[General]
-tun-included-routes = %APPEND% 10.7.0.1/32

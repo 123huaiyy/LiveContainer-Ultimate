@@ -45,6 +45,20 @@ private struct LCBuiltInAnimeLauncherView: UIViewControllerRepresentable {
     }
 
     func updateUIViewController(_ uiViewController: UIViewController, context: Context) {}
+
+    static func dismantleUIViewController(_ uiViewController: UIViewController, coordinator: ()) {
+        let suspendSel = NSSelectorFromString("suspendForBackgroundOrMultitask:")
+        if uiViewController.responds(to: suspendSel) {
+            let imp = uiViewController.method(for: suspendSel)
+            typealias SuspendFunc = @convention(c) (AnyObject, Selector, Bool) -> Void
+            let fn = unsafeBitCast(imp, to: SuspendFunc.self)
+            fn(uiViewController, suspendSel, false)
+        }
+        let restoreSel = NSSelectorFromString("restoreHostBarsIfNeeded")
+        if uiViewController.responds(to: restoreSel) {
+            uiViewController.perform(restoreSel)
+        }
+    }
 }
 
 struct LCAppListView : View, LCAppBannerDelegate, LCAppModelDelegate {
@@ -237,6 +251,16 @@ struct LCAppListView : View, LCAppBannerDelegate, LCAppModelDelegate {
 
                     }
                     .coordinateSpace(name: "scroll")
+                    .onAppear {
+                        onAppear()
+                        if sharedAppSortManager.sortedApps.isEmpty && !sharedModel.apps.isEmpty {
+                            sharedAppSortManager.sortedApps = sharedAppSortManager.getSortedApps(
+                                sharedModel.apps,
+                                sortType: sharedAppSortManager.appSortType,
+                                customSortOrder: sharedAppSortManager.customSortOrder
+                            )
+                        }
+                    }
                 }
             }
             .navigationBarProgressBar(show:$installprogressVisible, progress: $installProgressPercentage)
@@ -246,6 +270,7 @@ struct LCAppListView : View, LCAppBannerDelegate, LCAppModelDelegate {
                 }
             }
             .onReceive(NotificationCenter.default.publisher(for: LCBuiltInModulesManager.themeModeDidChangeNotification)) { _ in
+                builtInAnimeThemeEnabled = LCBuiltInModulesManager.isAnimeThemeEnabled
                 builtInThemeRevision += 1
             }
             
