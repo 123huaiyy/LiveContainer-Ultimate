@@ -158,7 +158,8 @@ def verify_ipa(path: str, edition: str) -> None:
         ui_bin = z.read("Payload/LiveContainer.app/Frameworks/LiveContainerSwiftUI.framework/LiveContainerSwiftUI")
         assert b"LCPerformanceJITCenterView" in ui_bin, "Missing LCPerformanceJITCenterView in LiveContainerSwiftUI"
         assert b"LCLoopbackProxyGuideView" in ui_bin, "Missing LCLoopbackProxyGuideView in LiveContainerSwiftUI"
-        assert b"LCBuiltInModulesManager" in ui_bin, "Missing LCBuiltInModulesManager in LiveContainerSwiftUI"
+        assert b"LCUltimateBuiltInAnimeThemeEnabled" in ui_bin, "Missing LCUltimateBuiltInAnimeThemeEnabled in LiveContainerSwiftUI"
+        assert b"LCATLauncherViewController" in ui_bin, "Missing native LCATLauncherViewController bridge in LiveContainerSwiftUI"
         assert b"sidestore://refreshall" in ui_bin, "Missing sidestore://refreshall trigger in LiveContainerSwiftUI"
         assert b"LCOnDevicePairingController" in ui_bin, "Missing LCOnDevicePairingController in LiveContainerSwiftUI"
         assert b"_remotepairing-pairable-host._tcp." in ui_bin, "Missing on-device self-pairing Bonjour type in LiveContainerSwiftUI"
