@@ -27,8 +27,8 @@
 
 | 版本 | 文件大小 | 定位与适用场景 | 直接下载 |
 | :--- | :---: | :--- | :---: |
-| **Ultimate 主力版（纯净三合一）** | `42.45 MB` | **原版界面全功能主力版**：LiveContainer 3.8.14 + 完整原生 `ibtool` 编译简体中文 SideStore 0.7.0 + 完整内置 StikDebug 3.2.2 & 无头 StikJIT 2.0.1 + 代理回环优先 / 一键无损覆写配置 / LocalDevVPN 兜底 + 一键刷新 SideStore + 本机无线自配对 + 游戏模式 + 三项内存权限保留 | [下载 Ultimate.ipa](https://github.com/123huaiyy/LiveContainer-Ultimate/releases/download/v3.8.14-ultimate/LiveContainer-SideStore-3.8.14-Ultimate.ipa) |
-| **Ultimate-ThemeMod（内置主题 + Mod 零闪烁版）** | `45.13 MB` | **在 Ultimate 主力版基础上原生内嵌美化与 Mod 模块**：内置 [`LCAnimeTheme v1.3.6`](https://github.com/123huaiyy/LCAnimeTheme/releases/tag/v1.3.6)（自带默认要乐奈主题包 `KanameRana_Default.lctheme`）与 [`LCModHub v1.5.1`](https://github.com/123huaiyy/LCModHub/releases/tag/v1.5.1)。**启动第 1 帧直接进入二次元主题界面、零原版闪烁过渡**；在设置页及主题设置左上角均提供一键开关，随时无损切回纯原版界面或隐藏 Mod 悬浮球 | [下载 Ultimate-ThemeMod.ipa](https://github.com/123huaiyy/LiveContainer-Ultimate/releases/download/v3.8.14-ultimate/LiveContainer-SideStore-3.8.14-Ultimate-ThemeMod.ipa) |
+| **Ultimate 主力版（纯净三合一）** | `42.46 MB` | **原版界面全功能主力版**：LiveContainer 3.8.14 + 完整原生 `ibtool` 编译简体中文 SideStore 0.7.0 + 完整内置 StikDebug 3.2.2 & 无头 StikJIT 2.0.1 + 代理回环优先 / 一键无损覆写配置 / LocalDevVPN 兜底 + 一键刷新 SideStore + 本机无线自配对 + 游戏模式 + 三项内存权限保留 | [下载 Ultimate.ipa](https://github.com/123huaiyy/LiveContainer-Ultimate/releases/download/v3.8.14-ultimate/LiveContainer-SideStore-3.8.14-Ultimate.ipa) |
+| **Ultimate-ThemeMod（内置主题 + Mod 零闪烁版）** | `45.13 MB` | **在 Ultimate 主力版基础上原生内嵌美化与 Mod 模块**：内置 [`LCAnimeTheme v1.3.7`](https://github.com/123huaiyy/LCAnimeTheme/releases/tag/v1.3.7)（自带默认要乐奈主题包 `KanameRana_Default.lctheme`）与 [`LCModHub v1.5.1`](https://github.com/123huaiyy/LCModHub/releases/tag/v1.5.1)。**启动第 1 帧直接进入二次元主题界面、零原版闪烁过渡**；在设置页及主题设置左上角均提供一键开关，随时无损切回纯原版界面或隐藏 Mod 悬浮球 | [下载 Ultimate-ThemeMod.ipa](https://github.com/123huaiyy/LiveContainer-Ultimate/releases/download/v3.8.14-ultimate/LiveContainer-SideStore-3.8.14-Ultimate-ThemeMod.ipa) |
 | **SHA-256 校验清单** | `229 B` | 两个正式版 IPA 的 SHA-256 完整性校验文件 | [下载 SHA256SUMS.txt](https://github.com/123huaiyy/LiveContainer-Ultimate/releases/download/v3.8.14-ultimate/SHA256SUMS.txt) |
 
 ---
@@ -52,11 +52,13 @@
 
 ### 4. 代理本地回环优先 + 一键无损覆写配置 + LocalDevVPN 兜底
 - **真实握手检测（零误报）**：采用 **UDP 回环 + TCP `10.7.0.1:62078` 真实 `lockdownd` 握手**双重检测。代理软件已配通 `10.7.0.1` 回环时，直接开启 JIT 或执行「一键刷新全部应用（`sidestore://refreshall`）」，**完全不打断正在运行的加速器 / 翻墙节点**；仅当回环未通时才自动调用 LocalDevVPN 兜底，连接返回后零延迟继续。
-- **纯增量一键覆写配置（绝不影响翻墙能力）**：仓库 [`loopback-overrides/`](./loopback-overrides/) 与 App 内 **「本地回环检测与代理共存指南」** 提供 Stash / Loon / ClashMi (Mihomo) / Shadowrocket / Karing 专属纯增量覆写/插件/模块（**仅向 TUN 追加 `10.7.0.1`，绝不修改你的订阅节点、代理组与分流规则**），支持一键唤起代理软件导入、复制直链或离线文件导出：
+- **纯增量一键覆写配置（绝不影响翻墙能力）**：仓库 [`loopback-overrides/`](./loopback-overrides/) 与 App 内 **「本地回环检测与代理共存指南」** 提供支持原生 L3 回环反射的代理专属纯增量覆写/插件/模块（**仅追加 `10.7.0.1` 回环反射，绝不修改你的订阅节点、代理组与分流规则**），支持一键唤起代理软件导入、复制直链或离线文件导出：
   - **ClashMi / Mihomo**：[`clashmi-mihomo-loopback.yaml`](./loopback-overrides/clashmi-mihomo-loopback.yaml)
   - **Stash**：[`stash-loopback.stoverride`](./loopback-overrides/stash-loopback.stoverride)
   - **Loon**：[`loon-loopback.plugin`](./loopback-overrides/loon-loopback.plugin)
-  - **Shadowrocket**：[`shadowrocket-loopback.module`](./loopback-overrides/shadowrocket-loopback.module)
+  - **Surge**：[`surge-loopback.sgmodule`](./loopback-overrides/surge-loopback.sgmodule)
+  - **Karing**：原生 TUN 填入 `Loopback Address: 10.7.0.1`
+  - *注：Shadowrocket（小火箭）与 Quantumult X 的 TUN 内核目前不支持通过模块对 `10.7.0.1` 做三层包反射，继续使用小火箭时保持默认「本地回环优先 + LocalDevVPN 兜底」策略即可（已开 JIT 的游戏切回小火箭不会掉 JIT）。*
 - **纯蜂窝流量使用指引**：内置纯流量下开启「蜂窝网络刷新」/ 飞行模式 / 个人热点的完整说明。
 
 ### 5. 双引擎内置 JIT + 本机无线自配对 + 三项内存权限保留 + 游戏模式
