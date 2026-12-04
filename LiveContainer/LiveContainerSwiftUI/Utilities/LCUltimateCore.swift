@@ -424,13 +424,136 @@ enum LCPerformanceOptimizer {
     }
 }
 
-// MARK: - Event-Driven LocalDevVPN Coordinator (Zero Fixed Delays)
+// MARK: - Loopback-First Policy & Event-Driven LocalDevVPN Fallback Coordinator (Zero Fixed Delays)
+
+enum LCLoopbackPolicy: Int, CaseIterable, Identifiable {
+    case autoLoopbackFirst = 0
+    case proxyLoopbackOnly = 1
+    case localDevVPNOnly = 2
+
+    var id: Int { rawValue }
+
+    var displayName: String {
+        switch self {
+        case .autoLoopbackFirst:
+            return "自动：本地回环优先，LocalDevVPN 兜底（推荐）"
+        case .proxyLoopbackOnly:
+            return "仅代理本地回环（绝不切换 LocalDevVPN）"
+        case .localDevVPNOnly:
+            return "仅 LocalDevVPN（经典模式）"
+        }
+    }
+
+    var shortName: String {
+        switch self {
+        case .autoLoopbackFirst: return "本地回环优先 + LocalDevVPN 兜底"
+        case .proxyLoopbackOnly: return "仅代理本地回环（不切 VPN）"
+        case .localDevVPNOnly: return "仅 LocalDevVPN"
+        }
+    }
+
+    static let storageKey = "LCUltimateLoopbackPolicy"
+    static let sideStoreAutoCheckKey = "LCUltimateSideStoreAutoCheckLoopback"
+
+    static var current: LCLoopbackPolicy {
+        get {
+            let defaults = LCUtils.appGroupUserDefault
+            guard defaults.object(forKey: storageKey) != nil else {
+                return .autoLoopbackFirst
+            }
+            return LCLoopbackPolicy(rawValue: defaults.integer(forKey: storageKey)) ?? .autoLoopbackFirst
+        }
+        set {
+            LCUtils.appGroupUserDefault.set(newValue.rawValue, forKey: storageKey)
+        }
+    }
+
+    static var isSideStoreAutoCheckEnabled: Bool {
+        get {
+            let defaults = LCUtils.appGroupUserDefault
+            if defaults.object(forKey: sideStoreAutoCheckKey) == nil {
+                return true
+            }
+            return defaults.bool(forKey: sideStoreAutoCheckKey)
+        }
+        set {
+            LCUtils.appGroupUserDefault.set(newValue, forKey: sideStoreAutoCheckKey)
+        }
+    }
+}
+
+struct LCLoopbackProbeResult {
+    let isReachable: Bool
+    let udpOK: Bool
+    let tcpLockdownOK: Bool
+    let source: String // "localdevvpn" | "proxy_loopback" | "other_vpn_no_loopback" | "none"
+    let interfaceName: String
+    let localIP: String
+    let anyUtunActive: Bool
+
+    var isProxyLoopback: Bool {
+        isReachable && source == "proxy_loopback"
+    }
+
+    var isLocalDevVPN: Bool {
+        isReachable && source == "localdevvpn"
+    }
+
+    var protocolSummary: String {
+        if udpOK && tcpLockdownOK { return "UDP + TCP lockdownd 均已通" }
+        if tcpLockdownOK { return "TCP lockdownd 已通" }
+        if udpOK { return "UDP 回环已通" }
+        return "UDP / TCP 均未通"
+    }
+
+    var summaryText: String {
+        let ifacePart = interfaceName.isEmpty ? "" : interfaceName
+        let ipPart: String
+        if !ifacePart.isEmpty && !localIP.isEmpty {
+            ipPart = "\(ifacePart) / \(localIP)"
+        } else {
+            ipPart = !ifacePart.isEmpty ? ifacePart : localIP
+        }
+
+        switch source {
+        case "proxy_loopback":
+            return ipPart.isEmpty ? "代理本地回环已通（\(protocolSummary)）" : "代理本地回环已通（\(ipPart)，\(protocolSummary)）"
+        case "localdevvpn":
+            return ipPart.isEmpty ? "LocalDevVPN 已连接（\(protocolSummary)）" : "LocalDevVPN 已连接（\(ipPart)，\(protocolSummary)）"
+        case "other_vpn_no_loopback":
+            return ipPart.isEmpty ? "检测到代理/VPN，但 10.7.0.1 回环未通" : "检测到代理/VPN（\(ipPart)），但 10.7.0.1 回环未通"
+        default:
+            return "未检测到 10.7.0.1 本地回环"
+        }
+    }
+
+    static func from(vpnDict: [String: Any]) -> LCLoopbackProbeResult {
+        let reachable = (vpnDict["loopbackVerified"] as? Bool) ?? (vpnDict["localDevVPNActive"] as? Bool) ?? false
+        let udpOK = (vpnDict["udpLoopbackVerified"] as? Bool) ?? false
+        let tcpOK = (vpnDict["tcpLockdownVerified"] as? Bool) ?? false
+        let source = (vpnDict["loopbackSource"] as? String) ?? (reachable ? "localdevvpn" : "none")
+        let iface = (vpnDict["interfaceName"] as? String) ?? ""
+        let routeIP = (vpnDict["routeLocalIP"] as? String) ?? ""
+        let matchedIP = (vpnDict["matchedLocalIP"] as? String) ?? ""
+        let anyUtun = (vpnDict["anyUtunActive"] as? Bool) ?? false
+        return LCLoopbackProbeResult(
+            isReachable: reachable,
+            udpOK: udpOK,
+            tcpLockdownOK: tcpOK,
+            source: source,
+            interfaceName: iface,
+            localIP: routeIP.isEmpty ? matchedIP : routeIP,
+            anyUtunActive: anyUtun
+        )
+    }
+}
 
 @MainActor
 final class LCLocalDevVPNCoordinator: ObservableObject {
     static let shared = LCLocalDevVPNCoordinator()
 
     @Published var pendingClassicMode: UInt?
+    @Published var pendingSideStoreURL: String?
     @Published var pendingResumeMessage: String?
 
     var isLocalDevVPNInstalled: Bool {
@@ -446,29 +569,34 @@ final class LCLocalDevVPNCoordinator: ObservableObject {
         }
     }
 
-    nonisolated static func checkTunnelActiveAsync() async -> Bool {
+    nonisolated static func probeLoopbackAsync() async -> LCLoopbackProbeResult {
         await withCheckedContinuation { continuation in
             DispatchQueue.global(qos: .userInitiated).async {
                 let info = NSExtension.inspectHostEntitlementsAndMemory() as? [String: Any]
-                let vpn = info?["vpn"] as? [String: Any]
-                let active = (vpn?["localDevVPNActive"] as? Bool) ?? false
-                continuation.resume(returning: active)
+                let vpn = (info?["vpn"] as? [String: Any]) ?? [:]
+                continuation.resume(returning: LCLoopbackProbeResult.from(vpnDict: vpn))
             }
         }
     }
 
+    nonisolated static func checkTunnelActiveAsync() async -> Bool {
+        let probe = await probeLoopbackAsync()
+        return probe.isReachable
+    }
+
     func isLocalDevVPNTunnelActive() -> Bool {
         let info = NSExtension.inspectHostEntitlementsAndMemory() as? [String: Any]
-        let vpn = info?["vpn"] as? [String: Any]
-        return (vpn?["localDevVPNActive"] as? Bool) ?? false
+        let vpn = (info?["vpn"] as? [String: Any]) ?? [:]
+        return LCLoopbackProbeResult.from(vpnDict: vpn).isReachable
     }
 
     func clearPendingLaunch() {
         pendingClassicMode = nil
+        pendingSideStoreURL = nil
         pendingResumeMessage = nil
     }
 
-    /// Invokes LocalDevVPN's official URL scheme with callback back to LiveContainer.
+    /// Invokes LocalDevVPN's official URL scheme with callback back to LiveContainer (for JIT game launch).
     /// Does not add any fixed sleep; resumes immediately when iOS returns control to LiveContainer.
     func requestConnectLocalDevVPN(resumeClassicMode: UInt? = nil) -> Bool {
         let scheme = LCUtils.appUrlScheme() ?? "livecontainer"
@@ -478,6 +606,7 @@ final class LCLocalDevVPNCoordinator: ObservableObject {
         guard UIApplication.shared.canOpenURL(url) else {
             return false
         }
+        pendingSideStoreURL = nil
         if let resumeClassicMode {
             pendingClassicMode = resumeClassicMode
             pendingResumeMessage = "等待 LocalDevVPN 连接完成后立即启动游戏..."
@@ -486,21 +615,53 @@ final class LCLocalDevVPNCoordinator: ObservableObject {
         return true
     }
 
+    /// Invokes LocalDevVPN as fallback before launching Built-in SideStore (e.g. one-tap refreshAll).
+    /// Immediately opens Built-in SideStore once LocalDevVPN redirects back to LiveContainer.
+    func requestConnectLocalDevVPN(resumeSideStoreURL: String) -> Bool {
+        let scheme = LCUtils.appUrlScheme() ?? "livecontainer"
+        guard let url = URL(string: "localdevvpn://enable?scheme=\(scheme)") else {
+            return false
+        }
+        guard UIApplication.shared.canOpenURL(url) else {
+            return false
+        }
+        pendingClassicMode = nil
+        pendingSideStoreURL = resumeSideStoreURL
+        pendingResumeMessage = resumeSideStoreURL.isEmpty
+            ? "等待 LocalDevVPN 连接完成后立即打开内置 SideStore..."
+            : "等待 LocalDevVPN 连接完成后自动进入 SideStore 并一键刷新..."
+        UIApplication.shared.open(url)
+        return true
+    }
+
     /// Called immediately on scene activation / callback URL; zero fixed delay.
     func resumePendingLaunchIfReady(requireActiveTunnel: Bool = false) {
+        if let sideStoreURL = pendingSideStoreURL {
+            if !requireActiveTunnel {
+                clearPendingLaunch()
+                LCUtils.openSideStore(urlStr: sideStoreURL.isEmpty ? nil : sideStoreURL)
+                return
+            }
+            Task { @MainActor in
+                let probe = await Self.probeLoopbackAsync()
+                guard probe.isReachable, let url = self.pendingSideStoreURL else { return }
+                self.clearPendingLaunch()
+                LCUtils.openSideStore(urlStr: url.isEmpty ? nil : url)
+            }
+            return
+        }
+
         guard let classicMode = pendingClassicMode else { return }
         if !requireActiveTunnel {
-            pendingClassicMode = nil
-            pendingResumeMessage = nil
+            clearPendingLaunch()
             LCPerformanceOptimizer.prepareForGuestLaunchIfEnabled()
             LCSharedUtils.launchToGuestApp(withClassicMode: classicMode)
             return
         }
         Task { @MainActor in
-            let active = await Self.checkTunnelActiveAsync()
-            guard active, let mode = self.pendingClassicMode else { return }
-            self.pendingClassicMode = nil
-            self.pendingResumeMessage = nil
+            let probe = await Self.probeLoopbackAsync()
+            guard probe.isReachable, let mode = self.pendingClassicMode else { return }
+            self.clearPendingLaunch()
             LCPerformanceOptimizer.prepareForGuestLaunchIfEnabled()
             LCSharedUtils.launchToGuestApp(withClassicMode: mode)
         }
@@ -551,6 +712,8 @@ struct LCUltimateDiagnosticSnapshot {
     let vpnTunnelActive: Bool
     let vpnAnyUtunActive: Bool
     let vpnInterfaceName: String
+    let loopbackProbe: LCLoopbackProbeResult
+    let loopbackPolicy: LCLoopbackPolicy
     let localDevVPNInstalled: Bool
     let stikDebugInstalled: Bool
     let pairingStatus: LCPairingFileStatus
@@ -603,6 +766,9 @@ struct LCUltimateDiagnosticSnapshot {
         let thermalRaw = (raw["thermalState"] as? Int) ?? ProcessInfo.processInfo.thermalState.rawValue
         let thermal = ProcessInfo.ThermalState(rawValue: thermalRaw) ?? .nominal
 
+        let probe = LCLoopbackProbeResult.from(vpnDict: vpn)
+        let loopbackPolicy = LCLoopbackPolicy.current
+
         return LCUltimateDiagnosticSnapshot(
             editionName: LCEditionInfo.editionName,
             appVersion: (info["CFBundleShortVersionString"] as? String) ?? "3.8.14",
@@ -634,9 +800,11 @@ struct LCUltimateDiagnosticSnapshot {
             csDebugged: (raw["csDebugged"] as? Bool) ?? false,
             helperAvailable: (raw["helperAvailable"] as? Bool) ?? false,
             helperBundleID: (raw["helperBundleID"] as? String) ?? "",
-            vpnTunnelActive: (vpn["localDevVPNActive"] as? Bool) ?? false,
-            vpnAnyUtunActive: (vpn["anyUtunActive"] as? Bool) ?? false,
-            vpnInterfaceName: (vpn["interfaceName"] as? String) ?? "",
+            vpnTunnelActive: probe.isReachable,
+            vpnAnyUtunActive: probe.anyUtunActive,
+            vpnInterfaceName: probe.interfaceName,
+            loopbackProbe: probe,
+            loopbackPolicy: loopbackPolicy,
             localDevVPNInstalled: localDevInstalled,
             stikDebugInstalled: stikDebugInstalled,
             pairingStatus: LCPairingFileManager.inspectStatus(),
@@ -723,7 +891,8 @@ struct LCUltimateDiagnosticSnapshot {
             "内置 StikJIT 支持: \(builtInStikJITCompiled) (版本: \(stikJITVersion))",
             "当前进程 CS_DEBUGGED: \(csDebugged)",
             "TXM/SPTM: \(txmLabel)",
-            "LocalDevVPN 隧道 (10.7.0.1 环回): \(vpnTunnelActive ? "已连接(\(vpnInterfaceName))" : "未检测到") | App已安装=\(localDevVPNInstalled)",
+            "本地回环策略: \(loopbackPolicy.shortName) | SideStore 自动检测=\(LCLoopbackPolicy.isSideStoreAutoCheckEnabled)",
+            "10.7.0.1 本地回环检测: \(loopbackProbe.summaryText) | source=\(loopbackProbe.source) | UDP=\(loopbackProbe.udpOK) | TCP_lockdownd=\(loopbackProbe.tcpLockdownOK) | LocalDevVPN已安装=\(localDevVPNInstalled)",
             "外置 StikDebug 已安装: \(stikDebugInstalled)",
             "配对文件状态: \(pairingStatus.summaryText) (内容已脱敏，未导出)",
             "DDI 本地缓存文件数: \(ddiCachedFilesCount) | 最近挂载状态: \(lastJITDDIMounted.map { $0 ? "已挂载" : "未挂载/未知" } ?? "未知")",

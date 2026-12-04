@@ -27,6 +27,8 @@ struct LCPerformanceJITCenterView: View {
     @AppStorage("LCJITEnablerType", store: LCUtils.appGroupUserDefault) var jitEnabler: JITEnablerType = LCEditionInfo.defaultJITEnabler
     @AppStorage("LCStikJITForceScript", store: LCUtils.appGroupUserDefault) var globalForceScript = false
     @AppStorage("LCSwitchAppWithoutAsking") var silentSwitchApp = false
+    @AppStorage(LCLoopbackPolicy.storageKey, store: LCUtils.appGroupUserDefault) var loopbackPolicy: LCLoopbackPolicy = .autoLoopbackFirst
+    @AppStorage(LCLoopbackPolicy.sideStoreAutoCheckKey, store: LCUtils.appGroupUserDefault) var sideStoreAutoCheckLoopback = true
     @State private var autoReleaseBeforeLaunch = LCPerformanceOptimizer.isAutoReleaseBeforeLaunchEnabled
 
     var body: some View {
@@ -95,7 +97,8 @@ struct LCPerformanceJITCenterView: View {
                 row("StikJIT 版本", snapshot.stikJITVersion)
                 row("当前进程 CS_DEBUGGED", snapshot.csDebugged ? "已激活" : "未激活（启动 JIT 游戏时按需激活）")
                 row("TXM / SPTM 状态", snapshot.txmLabel)
-                row("LocalDevVPN 状态", vpnSummary)
+                row("10.7.0.1 本地回环", vpnSummary)
+                row("回环与 VPN 策略", loopbackPolicy.shortName)
                 row("配对文件状态", snapshot.pairingStatus.summaryText)
                 row("DDI 状态", ddiSummary)
                 row("辅助进程 (LiveProcess)", snapshot.helperAvailable ? "可用（无需额外 App ID）" : "缺失（请保留扩展重新安装）")
@@ -125,6 +128,32 @@ struct LCPerformanceJITCenterView: View {
                     }
                 }
 
+                if UserDefaults.sideStoreExist() {
+                    Button {
+                        triggerOneTapSideStoreRefresh()
+                    } label: {
+                        Label("一键检测回环并刷新内置 SideStore", systemImage: "arrow.triangle.2.circlepath.circle.fill")
+                            .font(.headline)
+                    }
+                    .disabled(isBusy)
+                }
+
+                NavigationLink {
+                    LCLoopbackProxyGuideView()
+                } label: {
+                    Label("本地回环检测与代理共存 / 流量指南", systemImage: "network.badge.shield.half.filled")
+                }
+
+                Picker("本地回环与 VPN 策略", selection: $loopbackPolicy) {
+                    ForEach(LCLoopbackPolicy.allCases) { policy in
+                        Text(policy.displayName).tag(policy)
+                    }
+                }
+
+                if UserDefaults.sideStoreExist() {
+                    Toggle("打开 SideStore 前自动检测回环（不通则用 LocalDevVPN 兜底）", isOn: $sideStoreAutoCheckLoopback)
+                }
+
                 if UserDefaults.stikDebugExist() {
                     Button("打开内置 StikDebug 3.2.2（多任务浮窗）") {
                         LCUtils.openStikDebug(multitask: true)
@@ -136,7 +165,7 @@ struct LCPerformanceJITCenterView: View {
 
                 if LCEditionInfo.hasBuiltInStikJIT {
                     Button("测试内置 JIT / 检查并准备 DDI") {
-                        runHelperUtility(operation: "prepareDevice", label: "正在通过 LiveProcess 检测 VPN / 配对 / DDI 与 TXM...")
+                        runHelperUtility(operation: "prepareDevice", label: "正在通过 LiveProcess 检测回环 / 配对 / DDI 与 TXM...")
                     }
                     .disabled(isBusy)
 
@@ -152,7 +181,7 @@ struct LCPerformanceJITCenterView: View {
                 }
 
                 if snapshot.localDevVPNInstalled {
-                    Button(snapshot.vpnTunnelActive ? "重新触发 LocalDevVPN 连接" : "连接 LocalDevVPN") {
+                    Button(snapshot.loopbackProbe.isLocalDevVPN ? "重新触发 LocalDevVPN 连接" : "手动连接 LocalDevVPN（兜底）") {
                         _ = LCLocalDevVPNCoordinator.shared.requestConnectLocalDevVPN(resumeClassicMode: nil)
                     }
                 }
@@ -305,13 +334,33 @@ struct LCPerformanceJITCenterView: View {
     }
 
     private var vpnSummary: String {
-        if snapshot.vpnTunnelActive {
-            return "已连接 (\(snapshot.vpnInterfaceName), 10.7.0.1 环回实测通过)"
+        let probe = snapshot.loopbackProbe
+        if probe.isReachable {
+            return probe.summaryText
         }
         if snapshot.localDevVPNInstalled {
-            return snapshot.vpnAnyUtunActive ? "环回未通（检测到其他 utun，请开启 LocalDevVPN）" : "未连接（已安装 LocalDevVPN）"
+            return "\(probe.summaryText)（LocalDevVPN 已安装可兜底）"
         }
-        return "未检测到隧道（未安装 LocalDevVPN）"
+        return "\(probe.summaryText)（未安装 LocalDevVPN）"
+    }
+
+    private func triggerOneTapSideStoreRefresh() {
+        isBusy = true
+        busyStatus = "正在实测 10.7.0.1 本地回环（UDP + TCP lockdownd）..."
+        LCUtils.openSideStoreWithLoopbackCheck(autoRefreshAll: true) { msg in
+            self.isBusy = false
+            self.busyStatus = ""
+            self.snapshot = LCUltimateDiagnosticSnapshot.capture()
+            if msg.contains("未安装 LocalDevVPN") || msg.contains("仅代理本地回环") {
+                self.presentInfo(title: "本地回环与 SideStore", message: msg)
+            }
+        }
+        DispatchQueue.main.asyncAfter(deadline: .now() + 1.5) {
+            if self.isBusy {
+                self.isBusy = false
+                self.busyStatus = ""
+            }
+        }
     }
 
     private var ddiSummary: String {
@@ -399,12 +448,12 @@ struct LCPerformanceJITCenterView: View {
                     if readiness == "ready" || ok {
                         self.presentInfo(
                             title: "内置 StikJIT 环境就绪",
-                            message: "LocalDevVPN 连通正常，DDI 已挂载。\nTXM/SPTM 状态：\(txm)\nStikJIT 版本：\(LCEditionInfo.stikJITVersion)"
+                            message: "10.7.0.1 本地回环连通正常（\(self.snapshot.loopbackProbe.summaryText)），DDI 已挂载。\nTXM/SPTM 状态：\(txm)\nStikJIT 版本：\(LCEditionInfo.stikJITVersion)"
                         )
                     } else if readiness == "unreachable" {
                         self.presentInfo(
                             title: "设备暂不可达 (Unreachable)",
-                            message: "未能连接到 10.7.0.1 RSD 隧道：\n\(reason)\n\n请确认已打开 LocalDevVPN 并开启开发者模式。"
+                            message: "未能连接到 10.7.0.1 RSD 隧道：\n\(reason)\n\n请确认代理本地回环（10.7.0.1）或 LocalDevVPN 已开启，且系统已开启开发者模式。"
                         )
                     } else {
                         self.presentInfo(
@@ -868,5 +917,263 @@ struct LCSanitizedReportSheet: View {
                 }
             }
         }
+    }
+}
+
+// MARK: - Local Loopback Probe, Proxy Coexistence & Cellular Data Guide
+
+struct LCLoopbackProxyGuideView: View {
+    @AppStorage(LCLoopbackPolicy.storageKey, store: LCUtils.appGroupUserDefault)
+    private var loopbackPolicy: LCLoopbackPolicy = .autoLoopbackFirst
+
+    @AppStorage(LCLoopbackPolicy.sideStoreAutoCheckKey, store: LCUtils.appGroupUserDefault)
+    private var sideStoreAutoCheckLoopback = true
+
+    @State private var probe: LCLoopbackProbeResult?
+    @State private var isProbing = false
+    @State private var copiedTag: String?
+    @State private var alertMessage = ""
+    @State private var showAlert = false
+
+    private let clashSnippet = """
+    tun:
+      loopback-address:
+        - 10.7.0.1
+    """
+
+    private let loonSnippet = """
+    [General]
+    include-tun = 10.7.0.1/32
+    ipv6-vif = off
+
+    [IP Rewrite]
+    10.7.0.1 = reflect
+    """
+
+    var body: some View {
+        Form {
+            // MARK: Live 4-Item Probe
+            Section {
+                if isProbing {
+                    HStack(spacing: 10) {
+                        ProgressView()
+                        Text("正在实测 10.7.0.1 本地回环（UDP + TCP lockdownd）...")
+                            .font(.subheadline)
+                            .foregroundColor(.secondary)
+                    }
+                } else if let probe {
+                    probeRow(
+                        title: "活动隧道网卡 / 路由 IP",
+                        value: probe.interfaceName.isEmpty && probe.localIP.isEmpty
+                            ? "未检测到 utun"
+                            : "\(probe.interfaceName.isEmpty ? "utun" : probe.interfaceName) / \(probe.localIP.isEmpty ? "未知" : probe.localIP)",
+                        ok: probe.anyUtunActive || probe.isReachable
+                    )
+                    probeRow(
+                        title: "UDP 10.7.0.1 源目交换回环",
+                        value: probe.udpOK ? "实测通过" : "未响应",
+                        ok: probe.udpOK
+                    )
+                    probeRow(
+                        title: "TCP 10.7.0.1:62078 lockdownd",
+                        value: probe.tcpLockdownOK ? "握手成功 (零误报)" : "未响应",
+                        ok: probe.tcpLockdownOK
+                    )
+                    probeRow(
+                        title: "综合判定",
+                        value: probe.summaryText,
+                        ok: probe.isReachable
+                    )
+                }
+
+                Button {
+                    runProbe()
+                } label: {
+                    Label("立即重新检测本地回环", systemImage: "waveform.path.ecg")
+                }
+                .disabled(isProbing)
+
+                if UserDefaults.sideStoreExist() {
+                    Button {
+                        LCUtils.openSideStoreWithLoopbackCheck(autoRefreshAll: true) { msg in
+                            if msg.contains("未安装 LocalDevVPN") || msg.contains("仅代理本地回环") {
+                                alertMessage = msg
+                                showAlert = true
+                            }
+                        }
+                    } label: {
+                        Label("一键检测回环并刷新内置 SideStore", systemImage: "arrow.triangle.2.circlepath.circle.fill")
+                            .font(.headline)
+                    }
+                    .disabled(isProbing)
+                }
+
+                if LCLocalDevVPNCoordinator.shared.isLocalDevVPNInstalled {
+                    Button {
+                        _ = LCLocalDevVPNCoordinator.shared.requestConnectLocalDevVPN(resumeClassicMode: nil)
+                    } label: {
+                        Label("手动连接 LocalDevVPN（兜底）", systemImage: "shield.lefthalf.filled")
+                    }
+                }
+            } header: {
+                Text("实时本地回环检测（10.7.0.1）")
+            } footer: {
+                Text("同时探测 UDP 回环与 TCP 10.7.0.1:62078 真实 lockdownd 握手，避免普通代理 TUN 假建连误报。只要代理本地回环或 LocalDevVPN 任一实测通过，都会直接刷新 SideStore 或激活 JIT，无需切换 VPN。")
+            }
+
+            // MARK: Policy Selection
+            Section {
+                Picker("工作策略", selection: $loopbackPolicy) {
+                    ForEach(LCLoopbackPolicy.allCases) { policy in
+                        Text(policy.displayName).tag(policy)
+                    }
+                }
+                if UserDefaults.sideStoreExist() {
+                    Toggle("进入 SideStore 前自动检测回环", isOn: $sideStoreAutoCheckLoopback)
+                }
+            } header: {
+                Text("回环与 LocalDevVPN 策略")
+            } footer: {
+                Text("推荐保持默认「自动：本地回环优先，LocalDevVPN 兜底」：代理软件已配好 10.7.0.1 回环时完全不打扰加速器，直接刷新或开 JIT；仅在回环不通时才自动拉起 LocalDevVPN 兜底。")
+            }
+
+            // MARK: Proxy Loopback Guides
+            Section {
+                snippetCard(
+                    tag: "clash",
+                    title: "ClashMi / Mihomo / Stash（推荐 · 原生支持）",
+                    desc: "在配置文件或覆写（Override）中添加以下 TUN 回环地址，开启 TUN 模式即可直接替代 LocalDevVPN，不中断代理加速：",
+                    code: clashSnippet
+                )
+
+                VStack(alignment: .leading, spacing: 6) {
+                    Text("Karing（原生支持）")
+                        .font(.subheadline.bold())
+                    Text("在 Karing 的 TUN 设置中关闭精简模式，开启并填入 Loopback Address：10.7.0.1（栈类型 Stack 建议选择 gvisor），重连代理后返回本页点击检测即可。")
+                        .font(.caption)
+                        .foregroundColor(.secondary)
+                }
+                .padding(.vertical, 4)
+
+                snippetCard(
+                    tag: "loon",
+                    title: "Loon（IP Rewrite 反射）",
+                    desc: "在 Loon 配置或本地插件中加入以下片段，将 10.7.0.1 纳入 TUN 并反射回本机：",
+                    code: loonSnippet
+                )
+
+                VStack(alignment: .leading, spacing: 6) {
+                    Text("Shadowrocket（小火箭）")
+                        .font(.subheadline.bold())
+                    Text("在「设置 -> 其它 / 隧道」中查看并开启包含 10.7.0.1/32 的本地回环路由开关（不同版本位置略有差异）。重连小火箭后回到本页点「立即重新检测」确认 TCP lockdownd 为绿勾即可；若所用版本不支持回环反射，保持默认兜底策略即可。")
+                        .font(.caption)
+                        .foregroundColor(.secondary)
+                }
+                .padding(.vertical, 4)
+
+                VStack(alignment: .leading, spacing: 6) {
+                    Text("Surge / Quantumult X / 仅支持分流的加速器")
+                        .font(.subheadline.bold())
+                    Text("注意：单纯写 IP-CIDR,10.7.0.1/32,DIRECT 只是直连，不会把 10.7.0.1 反射回本机。如果代理内核本身不支持本地回环反射，保持默认「自动：本地回环优先，LocalDevVPN 兜底」即可；需要续签或开 JIT 时短暂切 LocalDevVPN，完成后立刻切回原加速器（已开启 JIT 的游戏切回加速器不会掉 JIT）。")
+                        .font(.caption)
+                        .foregroundColor(.secondary)
+                }
+                .padding(.vertical, 4)
+            } header: {
+                Text("代理软件开启 10.7.0.1 本地回环指南")
+            } footer: {
+                Text("通过代理回环刷新 SideStore 时，请确保苹果认证域名（gsa.apple.com、developerservices2.apple.com）和所选 Anisette 服务器在你的代理分流中可正常访问。")
+            }
+
+            // MARK: Cellular Data (No Wi-Fi) Guide
+            Section {
+                VStack(alignment: .leading, spacing: 8) {
+                    Text("为什么纯蜂窝流量（无 Wi-Fi）下 LocalDevVPN / SideStore 常失败？")
+                        .font(.subheadline.bold())
+                    Text("苹果 iOS 的无线调试服务（lockdownd / remoted）与 SideStore 底层 minimuxer 默认要求存在活跃 Wi-Fi 接口；纯流量状态下蜂窝路由还会抢占本地虚拟隧道，导致提示「无 Wi-Fi」或连接超时。")
+                        .font(.caption)
+                        .foregroundColor(.secondary)
+
+                    Text("3 种实测可用方案：")
+                        .font(.subheadline.bold())
+                        .padding(.top, 4)
+                    Text("1. 内置 SideStore「蜂窝网络刷新」：打开内置 SideStore -> 设置 -> 高级设置 -> 用户自定义 (User Customizations) -> 蜂窝网络刷新 (Cellular Refresh)，按提示配置两个系统「快捷指令」（握手前自动关流量、完成后自动开流量），即可在无 Wi-Fi 时完成刷新。")
+                        .font(.caption)
+                        .foregroundColor(.secondary)
+                    Text("2. 仅需开 JIT（无需登录 Apple ID 续签）：开启「飞行模式」临时切断蜂窝接口，再连接 LocalDevVPN 激活 JIT，进入游戏后再关闭飞行模式恢复流量。")
+                        .font(.caption)
+                        .foregroundColor(.secondary)
+                    Text("3. 借用热点（最稳定）：连接另一台手机或随身 Wi-Fi 的热点，即可 100% 满足 iOS 的 Wi-Fi 接口校验（即使热点本身走的是蜂窝流量）。")
+                        .font(.caption)
+                        .foregroundColor(.secondary)
+                }
+                .padding(.vertical, 4)
+            } header: {
+                Text("纯流量（无 Wi-Fi）使用说明")
+            }
+        }
+        .navigationTitle("本地回环与代理指南")
+        .navigationBarTitleDisplayMode(.inline)
+        .onAppear {
+            runProbe()
+        }
+        .alert("提示", isPresented: $showAlert) {
+            Button("确定", role: .cancel) {}
+        } message: {
+            Text(alertMessage)
+        }
+    }
+
+    private func runProbe() {
+        isProbing = true
+        Task {
+            let result = await LCLocalDevVPNCoordinator.probeLoopbackAsync()
+            await MainActor.run {
+                self.probe = result
+                self.isProbing = false
+            }
+        }
+    }
+
+    @ViewBuilder
+    private func probeRow(title: String, value: String, ok: Bool) -> some View {
+        HStack(alignment: .top, spacing: 8) {
+            Image(systemName: ok ? "checkmark.circle.fill" : "xmark.circle")
+                .foregroundColor(ok ? .green : .orange)
+            Text(title)
+            Spacer()
+            Text(value)
+                .font(.caption)
+                .foregroundColor(ok ? .green : .secondary)
+                .multilineTextAlignment(.trailing)
+        }
+    }
+
+    @ViewBuilder
+    private func snippetCard(tag: String, title: String, desc: String, code: String) -> some View {
+        VStack(alignment: .leading, spacing: 6) {
+            HStack {
+                Text(title)
+                    .font(.subheadline.bold())
+                Spacer()
+                Button(copiedTag == tag ? "已复制" : "复制配置") {
+                    UIPasteboard.general.string = code
+                    copiedTag = tag
+                }
+                .font(.caption)
+                .buttonStyle(.bordered)
+            }
+            Text(desc)
+                .font(.caption)
+                .foregroundColor(.secondary)
+            Text(code)
+                .font(.system(.caption2, design: .monospaced))
+                .padding(8)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .background(Color(UIColor.secondarySystemBackground))
+                .cornerRadius(6)
+                .textSelection(.enabled)
+        }
+        .padding(.vertical, 4)
     }
 }

@@ -248,17 +248,30 @@ extension LCUtils {
                 }
                 return false
             }
-            let vpnActive = await LCLocalDevVPNCoordinator.checkTunnelActiveAsync()
-            if !vpnActive {
+            let policy = LCLoopbackPolicy.current
+            let probe = await LCLocalDevVPNCoordinator.probeLoopbackAsync()
+            let needLocalDevVPN: Bool
+            switch policy {
+            case .autoLoopbackFirst:
+                needLocalDevVPN = !probe.isReachable
+            case .proxyLoopbackOnly:
+                needLocalDevVPN = false
+            case .localDevVPNOnly:
+                needLocalDevVPN = !probe.isLocalDevVPN
+            }
+            if needLocalDevVPN {
                 let openedVPN = await MainActor.run {
                     LCLocalDevVPNCoordinator.shared.requestConnectLocalDevVPN(resumeClassicMode: classicMode)
                 }
                 if openedVPN {
-                    onServerMessage?("正在调用 LocalDevVPN 连接隧道，连接返回后将立即启动游戏（无固定等待）...")
+                    onServerMessage?("未检测到可用的 10.7.0.1 本地回环，正在调用 LocalDevVPN 兜底连接，返回后将立即启动游戏（无固定等待）...")
                     return true
                 }
-                onServerMessage?("未检测到 LocalDevVPN 活动隧道（10.7.0.1 环回未通），且未检测到已安装 LocalDevVPN。请先打开并连接 LocalDevVPN 后重试。")
+                onServerMessage?("未检测到可用的 10.7.0.1 本地回环（\(probe.summaryText)），且未安装 LocalDevVPN。请在代理软件中开启 10.7.0.1 本地回环，或安装并连接 LocalDevVPN 后重试。")
                 return false
+            }
+            if policy == .proxyLoopbackOnly && !probe.isReachable {
+                onServerMessage?("当前为「仅代理本地回环」模式，实测 \(probe.summaryText)，仍按策略直接尝试连接（未切换 VPN）...")
             }
             // Preflight DDI / RSD reachability in foreground UI before restarting LiveContainer into the game.
             let docPath = LCPath.docPath.path
@@ -271,7 +284,7 @@ extension LCUtils {
             let ready = (preflight["success"] as? Bool) ?? false
             if !ready {
                 let reason = (preflight["reason"] as? String) ?? (preflight["error"] as? String) ?? "未知原因"
-                onServerMessage?("内置 StikJIT 启动前准备失败：\(reason)\n\n请确认 LocalDevVPN 已开启、已在「iOS 27 本机无线自配对」完成配对、且系统已开启「开发者模式」。")
+                onServerMessage?("内置 StikJIT 启动前准备失败：\(reason)\n\n当前回环检测：\(probe.summaryText)\n请确认代理本地回环（10.7.0.1）或 LocalDevVPN 已连通、已完成「iOS 27 本机无线自配对」、且系统已开启「开发者模式」。")
                 return false
             }
             await MainActor.run {
@@ -582,6 +595,59 @@ extension LCUtils {
         
         Task {
             try await sideStoreApp.runApp(bundleIdOverride: "builtinSideStore", urlStr: urlStr)
+        }
+    }
+
+    static func openSideStoreWithLoopbackCheck(
+        delegate: LCAppModelDelegate? = nil,
+        autoRefreshAll: Bool = false,
+        onStatusMessage: ((String) -> Void)? = nil
+    ) {
+        let targetURL = autoRefreshAll ? "sidestore://refreshall" : nil
+        Task {
+            let policy = LCLoopbackPolicy.current
+            let probe = await LCLocalDevVPNCoordinator.probeLoopbackAsync()
+
+            let canProceedDirectly: Bool
+            switch policy {
+            case .autoLoopbackFirst:
+                canProceedDirectly = probe.isReachable
+            case .proxyLoopbackOnly:
+                canProceedDirectly = true
+            case .localDevVPNOnly:
+                canProceedDirectly = probe.isLocalDevVPN
+            }
+
+            if canProceedDirectly {
+                await MainActor.run {
+                    if policy == .proxyLoopbackOnly && !probe.isReachable {
+                        onStatusMessage?("当前为「仅代理本地回环」模式（未切换 LocalDevVPN），检测到 \(probe.summaryText)，正直接进入内置 SideStore...")
+                    } else if autoRefreshAll {
+                        onStatusMessage?("\(probe.summaryText)，免切换 LocalDevVPN，正在一键刷新 SideStore...")
+                    }
+                    openSideStore(delegate: delegate, urlStr: targetURL)
+                }
+                return
+            }
+
+            let openedFallback = await MainActor.run {
+                LCLocalDevVPNCoordinator.shared.requestConnectLocalDevVPN(resumeSideStoreURL: targetURL ?? "")
+            }
+            if openedFallback {
+                await MainActor.run {
+                    onStatusMessage?(autoRefreshAll
+                        ? "未检测到 10.7.0.1 本地回环，正在调用 LocalDevVPN 兜底连接，返回后自动一键刷新内置 SideStore..."
+                        : "未检测到 10.7.0.1 本地回环，正在调用 LocalDevVPN 兜底连接，返回后自动打开内置 SideStore...")
+                }
+                return
+            }
+
+            await MainActor.run {
+                if autoRefreshAll {
+                    onStatusMessage?("未检测到 10.7.0.1 本地回环，且未安装 LocalDevVPN，仍为你打开内置 SideStore。如需自动刷新，请在代理软件开启 10.7.0.1 回环或安装 LocalDevVPN。")
+                }
+                openSideStore(delegate: delegate, urlStr: targetURL)
+            }
         }
     }
 

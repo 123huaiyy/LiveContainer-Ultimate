@@ -68,9 +68,10 @@ def verify_ipa(path: str, edition: str) -> None:
         ss_ver = ss_info.get("CFBundleShortVersionString", "")
         assert ss_ver.startswith("0.7.0") and "044bd72a" in ss_ver, f"Unexpected embedded SideStore version: {ss_ver}"
 
-        # Search SideStore Mach-O binaries/frameworks for our SideSign retention & fallback log markers
+        # Search SideStore Mach-O binaries/frameworks for our SideSign retention, fallback & refreshall markers
         marker_found = False
         fallback_found = False
+        refreshall_found = False
         for n in names:
             if n.startswith("Payload/LiveContainer.app/Frameworks/SideStoreApp.framework/") and not n.endswith("/"):
                 info_entry = z.getinfo(n)
@@ -85,9 +86,30 @@ def verify_ipa(path: str, edition: str) -> None:
                     marker_found = True
                 if b"Fallback updateAppID succeeded" in blob or b"Fallback succeeded without portal update" in blob:
                     fallback_found = True
+                if b"LCUltimatePendingRefreshAll" in blob:
+                    refreshall_found = True
         assert marker_found, "SideSign memory entitlement retention patch string NOT found in embedded SideStore!"
         assert fallback_found, "SideStore tiered fallback patch string NOT found in embedded SideStore!"
-        print(f"  [OK] Embedded SideStore {ss_ver}: SideSign retention + tiered fallback verified in binary")
+        assert refreshall_found, "SideStore one-tap refreshall deeplink patch string NOT found in embedded SideStore!"
+
+        # Verify SideStore Simplified Chinese (zh-Hans) localization bundle & Base.lproj layout
+        ss_locs = set(ss_info.get("CFBundleLocalizations", []))
+        assert "zh-Hans" in ss_locs, f"Missing zh-Hans in SideStoreApp CFBundleLocalizations: {ss_locs}"
+        for req_l10n in (
+            "Payload/LiveContainer.app/Frameworks/SideStoreApp.framework/zh-Hans.lproj/Localizable.strings",
+            "Payload/LiveContainer.app/Frameworks/SideStoreApp.framework/zh-Hans.lproj/Main.strings",
+            "Payload/LiveContainer.app/Frameworks/SideStoreApp.framework/zh-Hans.lproj/Settings.strings",
+            "Payload/LiveContainer.app/Frameworks/SideStoreApp.framework/zh-Hans.lproj/Authentication.strings",
+            "Payload/LiveContainer.app/Frameworks/SideStoreApp.framework/zh-Hans.lproj/Sources.strings",
+            "Payload/LiveContainer.app/Frameworks/SideStoreApp.framework/zh-Hans.lproj/InstalledAppsCollectionHeaderView.strings",
+            "Payload/LiveContainer.app/Frameworks/SideStoreApp.framework/zh-Hans.lproj/UpdateCollectionViewCell.strings",
+        ):
+            assert req_l10n in names, f"Missing SideStore zh-Hans file: {req_l10n}"
+        assert any(
+            n.startswith("Payload/LiveContainer.app/Frameworks/SideStoreApp.framework/Base.lproj/Main.storyboardc/")
+            for n in names
+        ), "Missing Base.lproj/Main.storyboardc in SideStoreApp.framework"
+        print(f"  [OK] Embedded SideStore {ss_ver}: retention + fallback + refreshall deeplink + zh-Hans localization verified")
 
         # 5. Verify StikJIT & Built-in StikDebug presence/absence per edition
         has_stikjit = any(n.startswith("Payload/LiveContainer.app/Frameworks/StikJIT.framework/") for n in names)
@@ -118,14 +140,19 @@ def verify_ipa(path: str, edition: str) -> None:
         assert "com.apple.developer.kernel.increased-debugging-memory-limit" not in ent_text, "Raw IPA should not hardcode increased-debugging-memory-limit"
         print("  [OK] Base IPA entitlements clean (no fabricated/forced unauthorized entitlements)")
 
-        # 7. Verify Performance & JIT Center and iOS 27 On-Device Self-Pairing symbols exist in LiveContainerSwiftUI
+        # 7. Verify Performance & JIT Center, Loopback-First Guide, and iOS 27 On-Device Self-Pairing symbols
         ui_bin = z.read("Payload/LiveContainer.app/Frameworks/LiveContainerSwiftUI.framework/LiveContainerSwiftUI")
         assert b"LCPerformanceJITCenterView" in ui_bin, "Missing LCPerformanceJITCenterView in LiveContainerSwiftUI"
+        assert b"LCLoopbackProxyGuideView" in ui_bin, "Missing LCLoopbackProxyGuideView in LiveContainerSwiftUI"
+        assert b"sidestore://refreshall" in ui_bin, "Missing sidestore://refreshall trigger in LiveContainerSwiftUI"
         assert b"LCOnDevicePairingController" in ui_bin, "Missing LCOnDevicePairingController in LiveContainerSwiftUI"
         assert b"_remotepairing-pairable-host._tcp." in ui_bin, "Missing on-device self-pairing Bonjour type in LiveContainerSwiftUI"
+        shared_bin = z.read("Payload/LiveContainer.app/Frameworks/LiveContainerShared.framework/LiveContainerShared")
+        assert b"com.apple.mobile.lockdown" in shared_bin, "Missing TCP lockdownd loopback probe in LiveContainerShared"
+        assert b"proxy_loopback" in shared_bin, "Missing proxy_loopback classification in LiveContainerShared"
         bg_ids = set(info.get("BGTaskSchedulerPermittedIdentifiers", []))
         assert "com.kdt.livecontainer.pairing" in bg_ids, f"Missing com.kdt.livecontainer.pairing in BGTaskSchedulerPermittedIdentifiers: {bg_ids}"
-        print("  [OK] LCPerformanceJITCenterView + iOS 27 On-Device Self-Pairing (StikPairFFI) verified")
+        print("  [OK] LCPerformanceJITCenterView + Loopback-First Guide + iOS 27 Self-Pairing verified")
 
     size_mb = os.path.getsize(path) / (1024 * 1024)
     digest = sha256_file(path)

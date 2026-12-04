@@ -12,6 +12,10 @@ DYLIBIFY_BIN="$5"
 LC_REPO_DIR="$6"
 STIKDEBUG_IPA="${7:-}"
 
+SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+REPO_ROOT="$(cd "$SCRIPT_DIR/.." && pwd)"
+SIDESTORE_ZH_DIR="$REPO_ROOT/SideStorePatches/zh-Hans"
+
 WORK_DIR="$(mktemp -d)"
 trap 'rm -rf "$WORK_DIR"' EXIT
 
@@ -91,6 +95,36 @@ mv "$APP_DIR/Frameworks/SideStoreApp.framework/SideStore.dylib" \
    "$APP_DIR/Frameworks/SideStoreApp.framework/SideStore"
 ldid -S"" "$APP_DIR/Frameworks/SideStoreApp.framework/SideStore"
 cp "$LC_REPO_DIR/.github/sidelc/LCAppInfo.plist" "$APP_DIR/Frameworks/SideStoreApp.framework/"
+
+# Inject Simplified Chinese (zh-Hans) localization into embedded SideStoreApp.framework
+if [ -d "$SIDESTORE_ZH_DIR" ]; then
+  echo "==> Installing SideStore Simplified Chinese (zh-Hans) localization"
+  SS_DIR="$APP_DIR/Frameworks/SideStoreApp.framework"
+  SS_PLIST="$SS_DIR/Info.plist"
+  mkdir -p "$SS_DIR/Base.lproj" "$SS_DIR/zh-Hans.lproj"
+
+  for ui_res in \
+    Main.storyboardc \
+    Settings.storyboardc \
+    Authentication.storyboardc \
+    Sources.storyboardc \
+    InstalledAppsCollectionHeaderView.nib \
+    UpdateCollectionViewCell.nib; do
+    if [ -e "$SS_DIR/$ui_res" ]; then
+      mv "$SS_DIR/$ui_res" "$SS_DIR/Base.lproj/$ui_res"
+    fi
+  done
+
+  cp "$SIDESTORE_ZH_DIR"/*.strings "$SS_DIR/zh-Hans.lproj/"
+  for sfile in "$SS_DIR/zh-Hans.lproj"/*.strings; do
+    plutil -lint "$sfile"
+  done
+
+  /usr/libexec/PlistBuddy -c 'Delete :CFBundleLocalizations' "$SS_PLIST" 2>/dev/null || true
+  /usr/libexec/PlistBuddy -c 'Add :CFBundleLocalizations array' "$SS_PLIST"
+  /usr/libexec/PlistBuddy -c 'Add :CFBundleLocalizations:0 string en' "$SS_PLIST"
+  /usr/libexec/PlistBuddy -c 'Add :CFBundleLocalizations:1 string zh-Hans' "$SS_PLIST"
+fi
 
 # Copy SideStore Intents & AppIntents metadata
 cp "$APP_DIR/Frameworks/SideStoreApp.framework/Intents.intentdefinition" "$APP_DIR/"

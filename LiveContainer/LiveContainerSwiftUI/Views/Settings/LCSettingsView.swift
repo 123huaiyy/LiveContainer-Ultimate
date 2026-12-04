@@ -119,6 +119,26 @@ struct LCSettingsView: View {
                         }
                         .padding(.vertical, 2)
                     }
+
+                    if UserDefaults.sideStoreExist() {
+                        Button {
+                            LCUtils.openSideStoreWithLoopbackCheck(autoRefreshAll: true)
+                        } label: {
+                            VStack(alignment: .leading, spacing: 2) {
+                                Label("一键检测回环并刷新 SideStore", systemImage: "arrow.triangle.2.circlepath.circle.fill")
+                                Text("代理本地回环已通直接刷新，不通时自动用 LocalDevVPN 兜底")
+                                    .font(.caption)
+                                    .foregroundColor(.secondary)
+                            }
+                            .padding(.vertical, 2)
+                        }
+                    }
+
+                    NavigationLink {
+                        LCLoopbackProxyGuideView()
+                    } label: {
+                        Label("本地回环检测与代理共存 / 流量指南", systemImage: "network.badge.shield.half.filled")
+                    }
                 } header: {
                     Text("Ultimate 性能增强")
                 }

@@ -238,10 +238,26 @@ struct LCAppListView : View, LCAppBannerDelegate, LCAppModelDelegate {
                         HStack(spacing: 12) {
                             if UserDefaults.sideStoreExist() {
                                 Button {
-                                    LCUtils.openSideStore(delegate: self)
+                                    if LCLoopbackPolicy.isSideStoreAutoCheckEnabled {
+                                        LCUtils.openSideStoreWithLoopbackCheck(delegate: self, autoRefreshAll: false)
+                                    } else {
+                                        LCUtils.openSideStore(delegate: self)
+                                    }
                                 } label: {
                                     IconImageView(icon: BuiltInSideStoreAppInfo.shared.iconIsDarkIcon(darkModeIcon))
                                         .frame(width: UIFont.preferredFont(forTextStyle: .body).lineHeight, height: UIFont.preferredFont(forTextStyle: .body).lineHeight)
+                                }
+                                .contextMenu {
+                                    Button {
+                                        LCUtils.openSideStoreWithLoopbackCheck(delegate: self, autoRefreshAll: true)
+                                    } label: {
+                                        Label("一键检测回环并刷新全部应用", systemImage: "arrow.triangle.2.circlepath")
+                                    }
+                                    Button {
+                                        LCUtils.openSideStore(delegate: self)
+                                    } label: {
+                                        Label("直接打开内置 SideStore（跳过检测）", systemImage: "arrow.up.forward.app")
+                                    }
                                 }
                             }
                             if UserDefaults.stikDebugExist() {

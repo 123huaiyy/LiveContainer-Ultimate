@@ -19,6 +19,9 @@
 #import <net/if.h>
 #import <sys/socket.h>
 #import <poll.h>
+#import <fcntl.h>
+#import <errno.h>
+#import <string.h>
 #import <stdlib.h>
 
 static NSString *const kLastJITDiagKey = @"LCUltimateLastJITDiagnostic";
@@ -91,7 +94,7 @@ static NSDictionary *LCReadProvisioningProfileEntitlements(NSString **profileSta
     return @{};
 }
 
-static BOOL LCTestLocalDevVPNLoopback(const uint32_t *utunAddrs, size_t addrCount, int timeoutMs) {
+static BOOL LCTestLocalDevVPNLoopback(const uint32_t *utunAddrs, size_t addrCount, int timeoutMs, NSString **routeLocalIPOut) {
     if (!utunAddrs || addrCount == 0) return NO;
 
     int fd = socket(AF_INET, SOCK_DGRAM, IPPROTO_UDP);
@@ -107,7 +110,7 @@ static BOOL LCTestLocalDevVPNLoopback(const uint32_t *utunAddrs, size_t addrCoun
         socklen_t len = sizeof(local);
         if (getsockname(fd, (struct sockaddr *)&local, &len) != 0) break;
 
-        // LocalDevVPN swaps src/dst IPv4 addresses without changing ports; matching src=dest ports echoes back.
+        // LocalDevVPN and L3 proxy loopbacks swap src/dst IPv4 addresses without changing ports.
         struct sockaddr_in peer = {0};
         peer.sin_len = sizeof(struct sockaddr_in);
         peer.sin_family = AF_INET;
@@ -118,6 +121,11 @@ static BOOL LCTestLocalDevVPNLoopback(const uint32_t *utunAddrs, size_t addrCoun
 
         len = sizeof(local);
         if (getsockname(fd, (struct sockaddr *)&local, &len) != 0) break;
+
+        char routeBuf[INET_ADDRSTRLEN] = {0};
+        if (inet_ntop(AF_INET, &local.sin_addr, routeBuf, sizeof(routeBuf)) && routeLocalIPOut) {
+            *routeLocalIPOut = [NSString stringWithUTF8String:routeBuf];
+        }
 
         BOOL routedThroughUtun = NO;
         for (size_t i = 0; i < addrCount; i++) {
@@ -148,6 +156,103 @@ static BOOL LCTestLocalDevVPNLoopback(const uint32_t *utunAddrs, size_t addrCoun
     return ok;
 }
 
+// Verifies TCP-level local loopback (e.g. proxy clients forwarding 10.7.0.1 TCP to the local device)
+// by performing an unencrypted lockdownd QueryType handshake on 10.7.0.1:62078.
+// Prevents false positives from proxy TUNs that accept TCP locally without actually looping back.
+static BOOL LCTestTCPRealLockdownLoopback(int timeoutMs, NSString **routeLocalIPOut) {
+    int fd = socket(AF_INET, SOCK_STREAM, IPPROTO_TCP);
+    if (fd < 0) return NO;
+
+    int flags = fcntl(fd, F_GETFL, 0);
+    if (flags >= 0) {
+        fcntl(fd, F_SETFL, flags | O_NONBLOCK);
+    }
+
+    BOOL ok = NO;
+    do {
+        struct sockaddr_in peer = {0};
+        peer.sin_len = sizeof(struct sockaddr_in);
+        peer.sin_family = AF_INET;
+        peer.sin_port = htons(62078);
+        if (inet_pton(AF_INET, "10.7.0.1", &peer.sin_addr) != 1) break;
+
+        int cres = connect(fd, (struct sockaddr *)&peer, sizeof(peer));
+        if (cres != 0) {
+            if (errno != EINPROGRESS) break;
+            struct pollfd wpfd = { .fd = fd, .events = POLLOUT, .revents = 0 };
+            if (poll(&wpfd, 1, timeoutMs) <= 0 || !(wpfd.revents & POLLOUT)) break;
+            int soErr = 0;
+            socklen_t soLen = sizeof(soErr);
+            if (getsockopt(fd, SOL_SOCKET, SO_ERROR, &soErr, &soLen) != 0 || soErr != 0) break;
+        }
+
+        struct sockaddr_in local = {0};
+        socklen_t localLen = sizeof(local);
+        if (getsockname(fd, (struct sockaddr *)&local, &localLen) == 0) {
+            char routeBuf[INET_ADDRSTRLEN] = {0};
+            if (inet_ntop(AF_INET, &local.sin_addr, routeBuf, sizeof(routeBuf)) && routeLocalIPOut) {
+                *routeLocalIPOut = [NSString stringWithUTF8String:routeBuf];
+            }
+        }
+
+        static const char kQueryPlist[] =
+            "<?xml version=\"1.0\" encoding=\"UTF-8\"?>"
+            "<!DOCTYPE plist PUBLIC \"-//Apple//DTD PLIST 1.0//EN\" \"http://www.apple.com/DTDs/PropertyList-1.0.dtd\">"
+            "<plist version=\"1.0\"><dict><key>Request</key><string>QueryType</string></dict></plist>";
+        uint32_t bodyLen = (uint32_t)(sizeof(kQueryPlist) - 1);
+        uint32_t beLen = htonl(bodyLen);
+        uint8_t packet[4 + sizeof(kQueryPlist)];
+        memcpy(packet, &beLen, 4);
+        memcpy(packet + 4, kQueryPlist, bodyLen);
+        size_t totalToSend = 4 + (size_t)bodyLen;
+        size_t totalSent = 0;
+        while (totalSent < totalToSend) {
+            ssize_t n = send(fd, packet + totalSent, totalToSend - totalSent, MSG_DONTWAIT);
+            if (n > 0) {
+                totalSent += (size_t)n;
+            } else if (n < 0 && (errno == EAGAIN || errno == EWOULDBLOCK)) {
+                struct pollfd spfd = { .fd = fd, .events = POLLOUT, .revents = 0 };
+                if (poll(&spfd, 1, timeoutMs) <= 0) break;
+            } else {
+                break;
+            }
+        }
+        if (totalSent != totalToSend) break;
+
+        uint8_t resp[1024];
+        size_t totalRead = 0;
+        uint32_t expectedTotal = 0;
+        int remainingMs = timeoutMs;
+        while (totalRead < sizeof(resp) - 1 && remainingMs > 0) {
+            struct pollfd rpfd = { .fd = fd, .events = POLLIN, .revents = 0 };
+            int pres = poll(&rpfd, 1, remainingMs);
+            if (pres <= 0 || !(rpfd.revents & POLLIN)) break;
+            ssize_t n = recv(fd, resp + totalRead, sizeof(resp) - 1 - totalRead, MSG_DONTWAIT);
+            if (n <= 0) break;
+            totalRead += (size_t)n;
+            if (expectedTotal == 0 && totalRead >= 4) {
+                uint32_t respBeLen = 0;
+                memcpy(&respBeLen, resp, 4);
+                uint32_t respLen = ntohl(respBeLen);
+                if (respLen > 0 && respLen <= 4096) {
+                    expectedTotal = 4 + respLen;
+                }
+            }
+            if (expectedTotal > 0 && totalRead >= expectedTotal) break;
+            remainingMs -= 40;
+        }
+        if (totalRead > 4) {
+            resp[totalRead] = '\0';
+            if (strstr((const char *)(resp + 4), "com.apple.mobile.lockdown") != NULL) {
+                ok = YES;
+            }
+        }
+    } while (0);
+
+    close(fd);
+    return ok;
+}
+
 static NSDictionary *LCDetectLocalDevVPNInterface(void) {
     struct ifaddrs *ifaddr = NULL;
     BOOL hasAnyUtunUp = NO;
@@ -155,6 +260,7 @@ static NSDictionary *LCDetectLocalDevVPNInterface(void) {
     NSString *matchedLocalIP = @"";
     uint32_t utunAddrs[32];
     size_t utunAddrCount = 0;
+    NSMutableDictionary<NSString *, NSString *> *ipToIfName = [NSMutableDictionary dictionary];
 
     if (getifaddrs(&ifaddr) == 0 && ifaddr != NULL) {
         for (struct ifaddrs *ifa = ifaddr; ifa != NULL; ifa = ifa->ifa_next) {
@@ -174,6 +280,9 @@ static NSDictionary *LCDetectLocalDevVPNInterface(void) {
                 }
                 if (inet_ntop(AF_INET, &sin->sin_addr, addrBuf, sizeof(addrBuf))) {
                     NSString *ip = [NSString stringWithUTF8String:addrBuf];
+                    if (ip.length > 0) {
+                        ipToIfName[ip] = name;
+                    }
                     // LocalDevVPN assigns 10.7.1.1 (local) -> 10.7.0.1 (peer); also accept 10.7.0.x variants.
                     if ([ip hasPrefix:@"10.7.1."] || [ip hasPrefix:@"10.7.0."]) {
                         matchedIfName = name;
@@ -188,15 +297,46 @@ static NSDictionary *LCDetectLocalDevVPNInterface(void) {
         freeifaddrs(ifaddr);
     }
 
-    // Event-driven UDP loopback test (returns in <1ms if LocalDevVPN is active, up to 250ms if inactive).
-    BOOL loopbackOK = LCTestLocalDevVPNLoopback(utunAddrs, utunAddrCount, 250);
+    // 1. Fast UDP src/dst-swap loopback probe (<1ms on LocalDevVPN & L3 proxy loopbacks).
+    NSString *routeLocalIP = nil;
+    BOOL udpOK = LCTestLocalDevVPNLoopback(utunAddrs, utunAddrCount, 140, &routeLocalIP);
+
+    // 2. TCP lockdownd QueryType handshake probe (catches TCP-only proxy loopbacks with zero false positives,
+    //    and confirms real lockdownd responsiveness even when UDP loopback already succeeded).
+    NSString *tcpRouteIP = nil;
+    BOOL tcpOK = LCTestTCPRealLockdownLoopback(udpOK ? 180 : 220, &tcpRouteIP);
+    if (routeLocalIP.length == 0 && tcpRouteIP.length > 0) {
+        routeLocalIP = tcpRouteIP;
+    }
+
+    BOOL loopbackOK = udpOK || tcpOK;
+    if (routeLocalIP.length > 0 && ipToIfName[routeLocalIP].length > 0) {
+        matchedIfName = ipToIfName[routeLocalIP];
+        matchedLocalIP = routeLocalIP;
+    }
+
+    NSString *source = @"none";
+    if (loopbackOK) {
+        NSString *checkIP = routeLocalIP.length > 0 ? routeLocalIP : matchedLocalIP;
+        if ([checkIP hasPrefix:@"10.7."]) {
+            source = @"localdevvpn";
+        } else {
+            source = @"proxy_loopback";
+        }
+    } else if (hasAnyUtunUp) {
+        source = @"other_vpn_no_loopback";
+    }
 
     return @{
         @"localDevVPNActive": @(loopbackOK),
         @"loopbackVerified": @(loopbackOK),
+        @"udpLoopbackVerified": @(udpOK),
+        @"tcpLockdownVerified": @(tcpOK),
+        @"loopbackSource": source,
         @"anyUtunActive": @(hasAnyUtunUp),
         @"interfaceName": matchedIfName ?: @"",
         @"matchedLocalIP": matchedLocalIP ?: @"",
+        @"routeLocalIP": routeLocalIP ?: @"",
     };
 }
 
