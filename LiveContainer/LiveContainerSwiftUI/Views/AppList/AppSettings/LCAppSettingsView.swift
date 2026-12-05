@@ -382,6 +382,14 @@ struct LCAppSettingsView: View {
                 Text("lc.appSettings.fspoofSDKVersionDesc".loc)
             }
 
+            Section {
+                Toggle(isOn: $model.uiFixWindowSceneBlackScreen) {
+                    Text("lc.appSettings.fixWindowSceneBlackScreen".loc)
+                }
+            } footer: {
+                Text("lc.appSettings.fixWindowSceneBlackScreenDesc".loc)
+            }
+
             
             Section {
                 Toggle(isOn: $model.uiDoSymlinkInbox) {

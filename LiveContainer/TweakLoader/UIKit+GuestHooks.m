@@ -3,6 +3,7 @@
 #import "UIKitPrivate.h"
 #import "../LiveContainer/utils.h"
 #import <LocalAuthentication/LocalAuthentication.h>
+#import <stdarg.h>
 #import <unistd.h>
 #import "Localization.h"
 
@@ -20,9 +21,339 @@ UIInterfaceOrientation LCOrientationLock = UIInterfaceOrientationUnknown;
 NSMutableArray<NSString*>* LCSupportedUrlSchemes = nil;
 BOOL launchURLProcessed = NO;
 
+static BOOL gFixWindowSceneBlackScreen = NO;
+static BOOL gLegacyWindowHooksInstalled = NO;
+static BOOL gWindowSceneFixObserversInstalled = NO;
+static NSHashTable<UIWindow *> *gTrackedGuestWindows = nil;
+static BOOL gDiagLogInitialized = NO;
+static NSUInteger gDiagDumpCount = 0;
+
+@interface UIWindow (LCHookDeclarations)
+- (void)hook_makeKeyAndVisible;
+- (void)hook_makeKeyWindow;
+- (void)hook_setHidden:(BOOL)hidden;
+- (void)hook_setRootViewController:(UIViewController *)rootViewController;
+- (void)updateWindowScene;
+@end
+
+static void LCWindowFixLog(NSString *format, ...) {
+    if (!gFixWindowSceneBlackScreen) return;
+    va_list args;
+    va_start(args, format);
+    NSString *msg = [[NSString alloc] initWithFormat:format arguments:args];
+    va_end(args);
+
+    static NSObject *logLock = nil;
+    static dispatch_once_t onceToken;
+    dispatch_once(&onceToken, ^{
+        logLock = [NSObject new];
+    });
+
+    @synchronized (logLock) {
+        const char *home = getenv("HOME");
+        if (!home || !home[0]) return;
+        NSString *docsDir = [[NSString stringWithUTF8String:home] stringByAppendingPathComponent:@"Documents"];
+        [[NSFileManager defaultManager] createDirectoryAtPath:docsDir withIntermediateDirectories:YES attributes:nil error:nil];
+        NSString *logPath = [docsDir stringByAppendingPathComponent:@"lc_window_fix.log"];
+
+        NSString *line = [NSString stringWithFormat:@"[%.3f] %@\n", CFAbsoluteTimeGetCurrent(), msg];
+        NSData *data = [line dataUsingEncoding:NSUTF8StringEncoding];
+        if (!data) return;
+
+        if (!gDiagLogInitialized) {
+            gDiagLogInitialized = YES;
+            [data writeToFile:logPath atomically:YES];
+            return;
+        }
+
+        NSFileHandle *fh = [NSFileHandle fileHandleForWritingAtPath:logPath];
+        if (!fh) {
+            [data writeToFile:logPath atomically:YES];
+            return;
+        }
+        unsigned long long size = 0;
+        if ([fh seekToEndReturningOffset:&size error:nil] && size < 65536) {
+            [fh writeData:data error:nil];
+        }
+        [fh closeAndReturnError:nil];
+    }
+}
+
+static BOOL LCIsSystemInternalWindow(UIWindow *window) {
+    if (!window) return YES;
+    NSString *cls = NSStringFromClass(window.class);
+    return [cls hasPrefix:@"UITextEffects"] ||
+           [cls hasPrefix:@"UIRemoteKeyboard"] ||
+           [cls hasPrefix:@"_UI"] ||
+           [cls containsString:@"Keyboard"];
+}
+
+static void LCTrackGuestWindow(UIWindow *window) {
+    if (!gFixWindowSceneBlackScreen || !window || LCIsSystemInternalWindow(window)) return;
+    if (!gTrackedGuestWindows) {
+        gTrackedGuestWindows = [NSHashTable weakObjectsHashTable];
+    }
+    if (![gTrackedGuestWindows containsObject:window]) {
+        [gTrackedGuestWindows addObject:window];
+    }
+}
+
+static UIWindowScene *LCPreferredWindowSceneForWindow(UIWindow *window, UIWindowScene *hintScene) {
+    UIWindowScene *bestScene = nil;
+    NSInteger bestScore = NSIntegerMin;
+
+    NSMutableArray<UIWindowScene *> *candidates = [NSMutableArray array];
+    if (hintScene && [hintScene isKindOfClass:UIWindowScene.class]) {
+        [candidates addObject:hintScene];
+    }
+    for (UIScene *scene in UIApplication.sharedApplication.connectedScenes) {
+        if ([scene isKindOfClass:UIWindowScene.class]) {
+            UIWindowScene *ws = (UIWindowScene *)scene;
+            if (![candidates containsObject:ws]) {
+                [candidates addObject:ws];
+            }
+        }
+    }
+
+    for (UIWindowScene *ws in candidates) {
+        NSInteger score = 0;
+        switch (ws.activationState) {
+            case UISceneActivationStateForegroundActive:
+                score += 100;
+                break;
+            case UISceneActivationStateForegroundInactive:
+                score += 60;
+                break;
+            case UISceneActivationStateBackground:
+                score += 20;
+                break;
+            case UISceneActivationStateUnattached:
+            default:
+                score += 5;
+                break;
+        }
+        if (window && window.screen && ws.screen == window.screen) {
+            score += 25;
+        }
+        if (ws == hintScene) {
+            score += 15;
+        }
+        if (score > bestScore) {
+            bestScore = score;
+            bestScene = ws;
+        }
+    }
+    return bestScene;
+}
+
+static void LCRefreshLayerTreeForMetal(CALayer *layer, int depth, BOOL shouldFixEmptyBounds, NSMutableString *metalSummary) {
+    if (!layer || depth > 16) return;
+    Class metalLayerCls = NSClassFromString(@"CAMetalLayer");
+    if (metalLayerCls && [layer isKindOfClass:metalLayerCls]) {
+        if (shouldFixEmptyBounds && CGRectIsEmpty(layer.bounds) && layer.superlayer && !CGRectIsEmpty(layer.superlayer.bounds)) {
+            layer.frame = layer.superlayer.bounds;
+        }
+        if (shouldFixEmptyBounds) {
+            [layer setNeedsDisplay];
+        }
+        if (metalSummary) {
+            CGSize drawableSize = CGSizeZero;
+            @try {
+                id val = [layer valueForKey:@"drawableSize"];
+                if ([val isKindOfClass:NSValue.class]) {
+                    drawableSize = [(NSValue *)val CGSizeValue];
+                }
+            } @catch (__unused NSException *e) {}
+            [metalSummary appendFormat:@"    CAMetalLayer<%p> frame=%@ bounds=%@ drawable=%@ scale=%.1f hidden=%d opacity=%.2f\n",
+             layer, NSStringFromCGRect(layer.frame), NSStringFromCGRect(layer.bounds),
+             NSStringFromCGSize(drawableSize), layer.contentsScale, layer.hidden, layer.opacity];
+        }
+    }
+    NSArray<CALayer *> *sublayers = [layer.sublayers copy];
+    for (CALayer *sub in sublayers) {
+        LCRefreshLayerTreeForMetal(sub, depth + 1, shouldFixEmptyBounds, metalSummary);
+    }
+}
+
+static void LCRefreshWindowLayout(UIWindow *window, UIWindowScene *scene) {
+    if (!window) return;
+    CGRect targetBounds = scene ? scene.coordinateSpace.bounds : CGRectZero;
+    if (!CGRectIsEmpty(targetBounds) && (CGRectIsEmpty(window.frame) || CGRectIsEmpty(window.bounds))) {
+        window.frame = targetBounds;
+    }
+    [window setNeedsLayout];
+    [window layoutIfNeeded];
+    UIView *rootView = window.rootViewController.view;
+    if (rootView) {
+        if (CGRectIsEmpty(rootView.frame) && !CGRectIsEmpty(window.bounds)) {
+            rootView.frame = window.bounds;
+        }
+        [rootView setNeedsLayout];
+        [rootView layoutIfNeeded];
+    }
+    LCRefreshLayerTreeForMetal(window.layer, 0, YES, nil);
+}
+
+static void LCAttachWindowToSceneIfNeeded(UIWindow *window, UIWindowScene *hintScene, const char *reason, BOOL makeVisibleIfAttached) {
+    if (!gFixWindowSceneBlackScreen || !window || LCIsSystemInternalWindow(window)) return;
+    static BOOL sInAttach = NO;
+    if (sInAttach) return;
+    sInAttach = YES;
+
+    if (!window.windowScene) {
+        UIWindowScene *targetScene = LCPreferredWindowSceneForWindow(window, hintScene);
+        if (targetScene) {
+            window.windowScene = targetScene;
+            CGRect targetBounds = targetScene.coordinateSpace.bounds;
+            if (!CGRectIsEmpty(targetBounds)) {
+                window.frame = targetBounds;
+            }
+            LCWindowFixLog(@"attach(%s): window=%@<%p> -> scene=%@<%p> state=%ld bounds=%@",
+                           reason, NSStringFromClass(window.class), window,
+                           NSStringFromClass(targetScene.class), targetScene,
+                           (long)targetScene.activationState, NSStringFromCGRect(targetBounds));
+            LCRefreshWindowLayout(window, targetScene);
+            if (makeVisibleIfAttached && !window.isKeyWindow) {
+                [window hook_makeKeyAndVisible];
+            }
+        } else {
+            LCWindowFixLog(@"defer(%s): window=%@<%p> has no connected UIWindowScene yet (connected=%lu)",
+                           reason, NSStringFromClass(window.class), window,
+                           (unsigned long)UIApplication.sharedApplication.connectedScenes.count);
+        }
+    } else if (makeVisibleIfAttached) {
+        LCRefreshWindowLayout(window, window.windowScene);
+    }
+
+    sInAttach = NO;
+}
+
+static void LCReattachAllTrackedWindows(UIWindowScene *hintScene, const char *reason) {
+    if (!gFixWindowSceneBlackScreen) return;
+    void (^work)(void) = ^{
+        NSMutableArray<UIWindow *> *windowsToCheck = [NSMutableArray array];
+        if (gTrackedGuestWindows) {
+            for (UIWindow *w in gTrackedGuestWindows.allObjects) {
+                if (w && ![windowsToCheck containsObject:w]) {
+                    [windowsToCheck addObject:w];
+                }
+            }
+        }
+        id<UIApplicationDelegate> appDelegate = UIApplication.sharedApplication.delegate;
+        if (appDelegate && [appDelegate respondsToSelector:@selector(window)]) {
+            UIWindow *dw = [appDelegate window];
+            if (dw && !dw.hidden && ![windowsToCheck containsObject:dw]) {
+                [windowsToCheck addObject:dw];
+            }
+        }
+        for (UIWindow *w in windowsToCheck) {
+            LCAttachWindowToSceneIfNeeded(w, hintScene, reason, YES);
+        }
+    };
+    if ([NSThread isMainThread]) {
+        work();
+    } else {
+        dispatch_async(dispatch_get_main_queue(), work);
+    }
+}
+
+static void LCDumpWindowDiagnostics(const char *tag) {
+    if (!gFixWindowSceneBlackScreen) return;
+    dispatch_async(dispatch_get_main_queue(), ^{
+        if (gDiagDumpCount >= 4) return;
+        gDiagDumpCount++;
+        id<UIApplicationDelegate> appDelegate = UIApplication.sharedApplication.delegate;
+        BOOL respondsSceneCfg = appDelegate && [appDelegate respondsToSelector:@selector(application:configurationForConnectingSceneSession:options:)];
+        UIWindow *delegateWindow = (appDelegate && [appDelegate respondsToSelector:@selector(window)]) ? [appDelegate window] : nil;
+
+        NSMutableString *report = [NSMutableString stringWithFormat:
+            @"=== SNAPSHOT(%s #%lu) delegate=%@ respondsSceneCfg=%d delegateWindow=%@<%p> isLiveProcess=%d connectedScenes=%lu ===\n",
+            tag, (unsigned long)gDiagDumpCount,
+            appDelegate ? NSStringFromClass(appDelegate.class) : @"nil",
+            respondsSceneCfg,
+            delegateWindow ? NSStringFromClass(delegateWindow.class) : @"nil",
+            delegateWindow,
+            NSUserDefaults.isLiveProcess,
+            (unsigned long)UIApplication.sharedApplication.connectedScenes.count];
+
+        for (UIScene *scene in UIApplication.sharedApplication.connectedScenes) {
+            if ([scene isKindOfClass:UIWindowScene.class]) {
+                UIWindowScene *ws = (UIWindowScene *)scene;
+                [report appendFormat:@"  Scene %@<%p> state=%ld bounds=%@ screen=%@ windows=%lu\n",
+                 NSStringFromClass(ws.class), ws, (long)ws.activationState,
+                 NSStringFromCGRect(ws.coordinateSpace.bounds),
+                 ws.screen ? NSStringFromCGRect(ws.screen.bounds) : @"nil",
+                 (unsigned long)ws.windows.count];
+                for (UIWindow *w in ws.windows) {
+                    [report appendFormat:@"   Window %@<%p> frame=%@ hidden=%d alpha=%.2f level=%.0f key=%d rootVC=%@\n",
+                     NSStringFromClass(w.class), w, NSStringFromCGRect(w.frame),
+                     w.hidden, w.alpha, w.windowLevel, w.isKeyWindow,
+                     w.rootViewController ? NSStringFromClass(w.rootViewController.class) : @"nil"];
+                    LCRefreshLayerTreeForMetal(w.layer, 0, NO, report);
+                }
+            } else {
+                [report appendFormat:@"  Scene %@<%p> state=%ld (non-UIWindowScene)\n",
+                 NSStringFromClass(scene.class), scene, (long)scene.activationState];
+            }
+        }
+        if (gTrackedGuestWindows.count > 0) {
+            for (UIWindow *w in gTrackedGuestWindows.allObjects) {
+                if (!w.windowScene) {
+                    [report appendFormat:@"  DETACHED tracked window %@<%p> frame=%@ hidden=%d rootVC=%@\n",
+                     NSStringFromClass(w.class), w, NSStringFromCGRect(w.frame),
+                     w.hidden, w.rootViewController ? NSStringFromClass(w.rootViewController.class) : @"nil"];
+                    LCRefreshLayerTreeForMetal(w.layer, 0, NO, report);
+                }
+            }
+        }
+        LCWindowFixLog(@"%@", report);
+    });
+}
+
+static void LCInstallLegacyWindowSceneHooks(void) {
+    if (gLegacyWindowHooksInstalled) return;
+    gLegacyWindowHooksInstalled = YES;
+    // Fix old apps black screen when UIApplicationSupportsMultipleScenes is YES
+    swizzle(UIWindow.class, @selector(makeKeyAndVisible), @selector(hook_makeKeyAndVisible));
+    swizzle(UIWindow.class, @selector(makeKeyWindow), @selector(hook_makeKeyWindow));
+    swizzle(UIWindow.class, @selector(setHidden:), @selector(hook_setHidden:));
+    if (gFixWindowSceneBlackScreen) {
+        swizzle(UIWindow.class, @selector(setRootViewController:), @selector(hook_setRootViewController:));
+    }
+    // Fix apps that do not support UISceneDelegate getting 0 status bar frame
+    swizzle(UIApplication.class, @selector(statusBarFrame), @selector(hook_statusBarFrame));
+}
+
+static void LCInstallWindowSceneFixObservers(void) {
+    if (!gFixWindowSceneBlackScreen || gWindowSceneFixObserversInstalled) return;
+    gWindowSceneFixObserversInstalled = YES;
+    NSNotificationCenter *nc = NSNotificationCenter.defaultCenter;
+    [nc addObserverForName:UISceneWillConnectNotification object:nil queue:NSOperationQueue.mainQueue usingBlock:^(NSNotification *note) {
+        UIWindowScene *ws = [note.object isKindOfClass:UIWindowScene.class] ? (UIWindowScene *)note.object : nil;
+        LCWindowFixLog(@"notif: UISceneWillConnect scene=%@<%p>", ws ? NSStringFromClass(ws.class) : @"nil", ws);
+        LCReattachAllTrackedWindows(ws, "UISceneWillConnect");
+        dispatch_async(dispatch_get_main_queue(), ^{
+            LCReattachAllTrackedWindows(ws, "UISceneWillConnect.nextRunLoop");
+        });
+    }];
+    [nc addObserverForName:UISceneDidActivateNotification object:nil queue:NSOperationQueue.mainQueue usingBlock:^(NSNotification *note) {
+        UIWindowScene *ws = [note.object isKindOfClass:UIWindowScene.class] ? (UIWindowScene *)note.object : nil;
+        LCWindowFixLog(@"notif: UISceneDidActivate scene=%@<%p>", ws ? NSStringFromClass(ws.class) : @"nil", ws);
+        LCReattachAllTrackedWindows(ws, "UISceneDidActivate");
+        dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(1.5 * NSEC_PER_SEC)), dispatch_get_main_queue(), ^{
+            LCReattachAllTrackedWindows(ws, "UISceneDidActivate+1.5s");
+            LCDumpWindowDiagnostics("DidActivate+1.5s");
+        });
+    }];
+    [nc addObserverForName:UIApplicationDidBecomeActiveNotification object:nil queue:NSOperationQueue.mainQueue usingBlock:^(__unused NSNotification *note) {
+        LCReattachAllTrackedWindows(nil, "AppDidBecomeActive");
+    }];
+}
+
 __attribute__((constructor))
 static void UIKitGuestHooksInit() {
     if(!NSUserDefaults.lcGuestAppId) return;
+    gFixWindowSceneBlackScreen = [NSUserDefaults.guestAppInfo[@"fixWindowSceneBlackScreen"] boolValue];
     swizzle(UIApplication.class, @selector(_applicationOpenURLAction:payload:origin:), @selector(hook__applicationOpenURLAction:payload:origin:));
     swizzle(UIApplication.class, @selector(_connectUISceneFromFBSScene:transitionContext:), @selector(hook__connectUISceneFromFBSScene:transitionContext:));
     swizzle(UIApplication.class, @selector(openURL:options:completionHandler:), @selector(hook_openURL:options:completionHandler:));
@@ -30,6 +361,15 @@ static void UIKitGuestHooksInit() {
     swizzle(UIApplication.class, @selector(setDelegate:), @selector(hook_setDelegate:));
     swizzle(UIScene.class, @selector(scene:didReceiveActions:fromTransitionContext:), @selector(hook_scene:didReceiveActions:fromTransitionContext:));
     swizzle(UIScene.class, @selector(openURL:options:completionHandler:), @selector(hook_openURL:options:completionHandler:));
+    if (gFixWindowSceneBlackScreen) {
+        LCWindowFixLog(@"init: guestApp=%@ isLiveProcess=%d spoofSDK=0x%x classicMode=%d",
+                       NSUserDefaults.lcGuestAppId,
+                       NSUserDefaults.isLiveProcess,
+                       [NSUserDefaults.guestAppInfo[@"spoofSDKVersion"] unsignedIntValue],
+                       [NSUserDefaults.guestAppInfo[@"classicMode"] boolValue]);
+        LCInstallLegacyWindowSceneHooks();
+        LCInstallWindowSceneFixObservers();
+    }
     NSInteger LCOrientationLockDirection = [NSUserDefaults.guestAppInfo[@"LCOrientationLock"] integerValue];
     if(LCOrientationLockDirection != 0 && [UIDevice.currentDevice userInterfaceIdiom] == UIUserInterfaceIdiomPhone) {
         switch (LCOrientationLockDirection) {
@@ -771,13 +1111,12 @@ static BOOL LCHandleBuiltInStikDebugOpenURL(NSURL *url, void (^completion)(BOOL 
 }
 
 - (void)hook_setDelegate:(id<UIApplicationDelegate>)delegate {
-    if(![delegate respondsToSelector:@selector(application:configurationForConnectingSceneSession:options:)]) {
-        // Fix old apps black screen when UIApplicationSupportsMultipleScenes is YES
-        swizzle(UIWindow.class, @selector(makeKeyAndVisible), @selector(hook_makeKeyAndVisible));
-        swizzle(UIWindow.class, @selector(makeKeyWindow), @selector(hook_makeKeyWindow));
-        swizzle(UIWindow.class, @selector(setHidden:), @selector(hook_setHidden:));
-        // Fix apps that do not support UISceneDelegate getting 0 status bar frame
-        swizzle(UIApplication.class, @selector(statusBarFrame), @selector(hook_statusBarFrame));
+    if (gFixWindowSceneBlackScreen) {
+        BOOL respondsSceneCfg = delegate && [delegate respondsToSelector:@selector(application:configurationForConnectingSceneSession:options:)];
+        LCWindowFixLog(@"setDelegate: %@ respondsSceneCfg=%d", delegate ? NSStringFromClass(delegate.class) : @"nil", respondsSceneCfg);
+        LCInstallLegacyWindowSceneHooks();
+    } else if (![delegate respondsToSelector:@selector(application:configurationForConnectingSceneSession:options:)]) {
+        LCInstallLegacyWindowSceneHooks();
     }
     [self hook_setDelegate:delegate];
 }
@@ -891,11 +1230,21 @@ static BOOL LCHandleBuiltInStikDebugOpenURL(NSURL *url, void (^completion)(BOOL 
 }
 
 - (void)hook_makeKeyAndVisible {
-    [self updateWindowScene];
+    if (gFixWindowSceneBlackScreen) {
+        LCTrackGuestWindow(self);
+        LCAttachWindowToSceneIfNeeded(self, nil, "makeKeyAndVisible", NO);
+    } else {
+        [self updateWindowScene];
+    }
     [self hook_makeKeyAndVisible];
 }
 - (void)hook_makeKeyWindow {
-    [self updateWindowScene];
+    if (gFixWindowSceneBlackScreen) {
+        LCTrackGuestWindow(self);
+        LCAttachWindowToSceneIfNeeded(self, nil, "makeKeyWindow", NO);
+    } else {
+        [self updateWindowScene];
+    }
     [self hook_makeKeyWindow];
 }
 - (void)hook_resignKeyWindow {
@@ -903,10 +1252,30 @@ static BOOL LCHandleBuiltInStikDebugOpenURL(NSURL *url, void (^completion)(BOOL 
     [self hook_resignKeyWindow];
 }
 - (void)hook_setHidden:(BOOL)hidden {
-    [self updateWindowScene];
+    if (gFixWindowSceneBlackScreen) {
+        if (!hidden) {
+            LCTrackGuestWindow(self);
+            LCAttachWindowToSceneIfNeeded(self, nil, "setHidden:NO", NO);
+        } else if (gTrackedGuestWindows) {
+            [gTrackedGuestWindows removeObject:self];
+        }
+    } else {
+        [self updateWindowScene];
+    }
     [self hook_setHidden:hidden];
 }
+- (void)hook_setRootViewController:(UIViewController *)rootViewController {
+    [self hook_setRootViewController:rootViewController];
+    if (gFixWindowSceneBlackScreen && rootViewController && !self.hidden) {
+        LCTrackGuestWindow(self);
+        LCAttachWindowToSceneIfNeeded(self, nil, "setRootVC", NO);
+    }
+}
 - (void)updateWindowScene {
+    if (gFixWindowSceneBlackScreen) {
+        LCAttachWindowToSceneIfNeeded(self, nil, "updateWindowScene", NO);
+        return;
+    }
     for(UIWindowScene *windowScene in UIApplication.sharedApplication.connectedScenes) {
         if(!self.windowScene && self.screen == windowScene.screen) {
             self.windowScene = windowScene;

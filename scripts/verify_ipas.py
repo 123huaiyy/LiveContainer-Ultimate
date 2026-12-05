@@ -163,6 +163,10 @@ def verify_ipa(path: str, edition: str) -> None:
         assert b"sidestore://refreshall" in ui_bin, "Missing sidestore://refreshall trigger in LiveContainerSwiftUI"
         assert b"LCOnDevicePairingController" in ui_bin, "Missing LCOnDevicePairingController in LiveContainerSwiftUI"
         assert b"_remotepairing-pairable-host._tcp." in ui_bin, "Missing on-device self-pairing Bonjour type in LiveContainerSwiftUI"
+        assert b"fixWindowSceneBlackScreen" in ui_bin, "Missing fixWindowSceneBlackScreen toggle in LiveContainerSwiftUI"
+        tweakloader_bin = z.read("Payload/LiveContainer.app/Frameworks/TweakLoader.dylib")
+        assert b"fixWindowSceneBlackScreen" in tweakloader_bin, "Missing fixWindowSceneBlackScreen hook in TweakLoader.dylib"
+        assert b"lc_window_fix.log" in tweakloader_bin, "Missing window diagnostics logger in TweakLoader.dylib"
         shared_bin = z.read("Payload/LiveContainer.app/Frameworks/LiveContainerShared.framework/LiveContainerShared")
         assert b"com.apple.mobile.lockdown" in shared_bin, "Missing TCP lockdownd loopback probe in LiveContainerShared"
         assert b"proxy_loopback" in shared_bin, "Missing proxy_loopback classification in LiveContainerShared"

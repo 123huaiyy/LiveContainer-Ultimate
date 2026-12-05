@@ -8954,6 +8954,50 @@
         }
       }
     },
+    "lc.appSettings.fixWindowSceneBlackScreen" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Window Scene Black Screen Fix (Duo / Game Engine)"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "窗口场景黑屏兼容（iPhone Duo / 游戏引擎）"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "視窗場景黑屏相容（iPhone Duo / 遊戲引擎）"
+          }
+        }
+      }
+    },
+    "lc.appSettings.fixWindowSceneBlackScreenDesc" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Fixes audio-only black screens on iPhone Duo or legacy UIWindow game engines (e.g. Godot) by re-attaching detached windows to the active UIWindowScene and writing diagnostics to Documents/lc_window_fix.log. Disabled by default with zero impact on other apps or devices; keep TweakLoader enabled."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "专为 iPhone Duo 折叠屏或 Godot 等旧窗口引擎修复“有声音但黑屏”：自动将悬空的 UIWindow 补挂到当前活跃 UIWindowScene、同步画面尺寸并写入诊断日志（Documents/lc_window_fix.log）。默认关闭，不影响其他应用与机型；需保持 TweakLoader 启用。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "專為 iPhone Duo 摺疊螢幕或 Godot 等舊視窗引擎修復「有聲音但黑屏」：自動將懸空的 UIWindow 補掛到目前活躍的 UIWindowScene、同步畫面尺寸並寫入診斷日誌（Documents/lc_window_fix.log）。預設關閉，不影響其他應用與機型；需保持 TweakLoader 啟用。"
+          }
+        }
+      }
+    },
     "lc.appSettings.spoofSDKVersion" : {
       "extractionState" : "stale",
       "localizations" : {

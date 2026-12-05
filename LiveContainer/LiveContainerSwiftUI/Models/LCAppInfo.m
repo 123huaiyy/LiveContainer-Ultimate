@@ -834,6 +834,18 @@
     [self save];
 }
 
+- (bool)fixWindowSceneBlackScreen {
+    if (_info[@"fixWindowSceneBlackScreen"] != nil) {
+        return [_info[@"fixWindowSceneBlackScreen"] boolValue];
+    }
+    return NO;
+}
+
+- (void)setFixWindowSceneBlackScreen:(bool)enabled {
+    _info[@"fixWindowSceneBlackScreen"] = @(enabled);
+    if (!_autoSaveDisabled) [self save];
+}
+
 - (NSDate*)lastLaunched {
     return _info[@"lastLaunched"];
 }

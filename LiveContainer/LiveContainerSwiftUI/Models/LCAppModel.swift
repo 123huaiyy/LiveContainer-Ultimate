@@ -124,6 +124,12 @@ class LCAppModel: ObservableObject, Hashable, Identifiable {
         }
     }
     
+    @Published var uiFixWindowSceneBlackScreen : Bool {
+        didSet {
+            appInfo.fixWindowSceneBlackScreen = uiFixWindowSceneBlackScreen
+        }
+    }
+    
     @Published var uiRemark : String {
         didSet {
             appInfo.remark = uiRemark
@@ -202,6 +208,7 @@ class LCAppModel: ObservableObject, Hashable, Identifiable {
         self.jitLaunchScriptJs = appInfo.jitLaunchScriptJs
         self.uiSelected32BitEmulator = appInfo.selected32BitEmulator ?? ""
         self.uiSpoofSDKVersion = appInfo.spoofSDKVersion
+        self.uiFixWindowSceneBlackScreen = appInfo.fixWindowSceneBlackScreen
         self.uiRemark = appInfo.remark ?? ""
         self.uiIs32bit = appInfo.is32bit
         self.uiIs32bitEmulator = appInfo.is32bitEmulator
@@ -569,6 +576,7 @@ class LCAppModel: ObservableObject, Hashable, Identifiable {
         toAppInfo.dataUUID = fromApp.appInfo.dataUUID
         
         toAppInfo.spoofSDKVersion = fromApp.appInfo.spoofSDKVersion
+        toAppInfo.fixWindowSceneBlackScreen = fromApp.appInfo.fixWindowSceneBlackScreen
         toAppInfo.doSymlinkInbox = fromApp.appInfo.doSymlinkInbox
 
         toAppInfo.selectedLanguage = fromApp.appInfo.selectedLanguage
