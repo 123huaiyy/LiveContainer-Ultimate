@@ -399,6 +399,12 @@ public final class StikJITWrapper: NSObject {
             let ddiPaths = DDIPaths.default(in: ddiPath)
             do {
                 try StikJIT.resetCachedDDI(at: ddiPaths)
+                let markerURL = URL(fileURLWithPath: ddiPaths.manifestPath)
+                    .deletingLastPathComponent()
+                    .appendingPathComponent("MountMethod")
+                if FileManager.default.fileExists(atPath: markerURL.path) {
+                    try? FileManager.default.removeItem(at: markerURL)
+                }
                 return [
                     "success": true,
                     "error": "",
@@ -413,6 +419,80 @@ public final class StikJITWrapper: NSObject {
                     "version": frameworkVersion,
                 ]
             }
+        }
+    }
+
+    private final class OnlineDownloadBox: @unchecked Sendable {
+        let lock = NSLock()
+        var error: Error?
+        var logs: [String] = []
+        func append(_ line: String) {
+            lock.lock()
+            defer { lock.unlock() }
+            if logs.count >= 40 { logs.removeFirst() }
+            logs.append(line)
+        }
+    }
+
+    @objc(downloadDDIWithDdiPath:forceRedownload:)
+    public static func downloadDDI(ddiPath: URL, forceRedownload: Bool) -> NSDictionary {
+        return serialQueue.sync {
+            let ddiPaths = DDIPaths.default(in: ddiPath)
+            let box = OnlineDownloadBox()
+            let sem = DispatchSemaphore(value: 0)
+            Task.detached(priority: .userInitiated) {
+                defer { sem.signal() }
+                do {
+                    if forceRedownload {
+                        try? StikJIT.resetCachedDDI(at: ddiPaths)
+                        try await DeveloperDiskImageService.shared.download(to: ddiPaths) { fraction, status in
+                            let pct = Int((fraction * 100.0).rounded())
+                            box.append("[download] \(pct)%: \(status)")
+                        }
+                    } else {
+                        try await DeveloperDiskImageService.shared.downloadIfNeeded(to: ddiPaths) { fraction, status in
+                            let pct = Int((fraction * 100.0).rounded())
+                            box.append("[download] \(pct)%: \(status)")
+                        }
+                    }
+                    let osVer = ProcessInfo.processInfo.operatingSystemVersion
+                    let usesCryptex = osVer.majorVersion > 26 || (osVer.majorVersion == 26 && osVer.minorVersion >= 4)
+                    let markerURL = URL(fileURLWithPath: ddiPaths.manifestPath)
+                        .deletingLastPathComponent()
+                        .appendingPathComponent("MountMethod")
+                    try? (usesCryptex ? "cryptex" : "personalized").write(to: markerURL, atomically: true, encoding: .utf8)
+                } catch {
+                    box.lock.lock()
+                    box.error = error
+                    box.lock.unlock()
+                    box.append("[error] \(error.localizedDescription)")
+                }
+            }
+            sem.wait()
+
+            box.lock.lock()
+            let err = box.error
+            let logs = box.logs
+            box.lock.unlock()
+
+            if let err {
+                return [
+                    "success": false,
+                    "error": err.localizedDescription,
+                    "stage": "downloading_ddi",
+                    "ddiCache": cachedDDISummary(at: ddiPaths),
+                    "version": frameworkVersion,
+                    "logs": logs,
+                ]
+            }
+            return [
+                "success": true,
+                "error": "",
+                "stage": "downloaded_ddi",
+                "ddiCache": cachedDDISummary(at: ddiPaths),
+                "version": frameworkVersion,
+                "logs": logs,
+            ]
         }
     }
 }

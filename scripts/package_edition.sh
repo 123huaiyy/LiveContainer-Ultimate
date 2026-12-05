@@ -142,6 +142,15 @@ if [ "$EDITION" != "performance" ] && [ -n "$STIKDEBUG_IPA" ] && [ -f "$STIKDEBU
   cp "$LC_REPO_DIR/.github/stikdebug/LCAppInfo.plist" "$APP_DIR/Frameworks/StikDebugApp.framework/"
 fi
 
+# Embed Official Offline DDI (Cryptex for iOS 26.4+/27 & Personalized for iOS 17.4-26.3) on Ultimate editions
+if [ "$EDITION" != "performance" ] && [ -n "${BUNDLED_DDI_DIR:-}" ] && [ -d "$BUNDLED_DDI_DIR" ]; then
+  echo "==> Embedding Offline BundledDDI (Cryptex + Personalized)"
+  rm -rf "$APP_DIR/BundledDDI"
+  mkdir -p "$APP_DIR/BundledDDI"
+  cp -R "$BUNDLED_DDI_DIR/Xcode_iOS_DDI_Cryptex" "$APP_DIR/BundledDDI/Xcode_iOS_DDI_Cryptex"
+  cp -R "$BUNDLED_DDI_DIR/Xcode_iOS_DDI_Personalized" "$APP_DIR/BundledDDI/Xcode_iOS_DDI_Personalized"
+fi
+
 # Embed Built-in LCAnimeTheme + LCModHub + default theme pack on Ultimate-ThemeMod edition (0 extra App IDs)
 if [ "$EDITION" = "ultimate-thememod" ]; then
   echo "==> Embedding Built-in LCAnimeTheme + LCModHub + KanameRana_Default.lctheme"

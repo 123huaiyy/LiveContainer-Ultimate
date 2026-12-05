@@ -145,6 +145,31 @@ jobs:
           mkdir -p dist
           curl -fsSL -o dist/StikDebug-3.2.2.ipa "https://github.com/StikDebug/StikDebug/releases/download/3.2.2/StikDebug-3.2.2.ipa"
 
+      - name: Cache Bundled Official DDI (Cryptex & Personalized)
+        id: ddi-cache
+        uses: actions/cache@v4
+        with:
+          path: dist/bundled-ddi
+          key: bundled-ddi-doronz88-v1
+
+      - name: Fetch Official Bundled DDI (iOS 26.4+/27 Cryptex + iOS 17.4-26.3 Personalized)
+        if: steps.ddi-cache.outputs.cache-hit != 'true'
+        run: |
+          set -euo pipefail
+          BASE="https://github.com/doronz88/DeveloperDiskImage/raw/refs/heads/main/PersonalizedImages"
+          mkdir -p dist/bundled-ddi/Xcode_iOS_DDI_Cryptex dist/bundled-ddi/Xcode_iOS_DDI_Personalized
+          for f in BuildManifest.plist Image.dmg Image.dmg.trustcache Image.dmg.cryptex_info Image.dmg.root_hash; do
+            curl -fsSL --retry 3 --retry-delay 2 \
+              "$BASE/Xcode_iOS_DDI_Cryptex/$f" \
+              -o "dist/bundled-ddi/Xcode_iOS_DDI_Cryptex/$f"
+          done
+          for f in BuildManifest.plist Image.dmg Image.dmg.trustcache; do
+            curl -fsSL --retry 3 --retry-delay 2 \
+              "$BASE/Xcode_iOS_DDI_Personalized/$f" \
+              -o "dist/bundled-ddi/Xcode_iOS_DDI_Personalized/$f"
+          done
+          ls -lh dist/bundled-ddi/Xcode_iOS_DDI_Cryptex dist/bundled-ddi/Xcode_iOS_DDI_Personalized
+
       - name: Copy StikPairFFI.xcframework into LiveContainer/Dependencies
         run: |
           rm -rf LiveContainer/Dependencies/StikPairFFI.xcframework
@@ -190,6 +215,7 @@ jobs:
         run: |
           chmod +x scripts/package_edition.sh
           mkdir -p dist/releases
+          BUNDLED_DDI_DIR="$PWD/dist/bundled-ddi" \
           bash scripts/package_edition.sh \
             ultimate \
             "$PWD/build/archive-ultimate.xcarchive" \
@@ -199,6 +225,7 @@ jobs:
             "$PWD/LiveContainer" \
             "$PWD/dist/StikDebug-3.2.2.ipa"
 
+          BUNDLED_DDI_DIR="$PWD/dist/bundled-ddi" \
           BUILTIN_ANIME_THEME_DYLIB="$PWD/dist/builtin-modules/LCAnimeTheme.dylib" \
           BUILTIN_THEME_PACK="$PWD/dist/builtin-modules/KanameRana_Default.lctheme" \
           BUILTIN_MODHUB_DYLIB="$PWD/dist/builtin-modules/LCModHub.dylib" \

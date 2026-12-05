@@ -236,8 +236,61 @@ enum LCPairingFileManager {
         sideStoreDocsDir.appendingPathComponent("PairingFile_Lockdown.plist")
     }
 
-    static var ddiCacheDir: URL {
+    static var ddiRootDir: URL {
         sideStoreDocsDir.appendingPathComponent("DMG", isDirectory: true)
+    }
+
+    static var ddiCacheDir: URL {
+        ddiRootDir.appendingPathComponent("DDI", isDirectory: true)
+    }
+
+    static var deviceUsesCryptexDDI: Bool {
+        let v = ProcessInfo.processInfo.operatingSystemVersion
+        return v.majorVersion > 26 || (v.majorVersion == 26 && v.minorVersion >= 4)
+    }
+
+    static var expectedDDISuiteName: String {
+        deviceUsesCryptexDDI ? "Xcode_iOS_DDI_Cryptex" : "Xcode_iOS_DDI_Personalized"
+    }
+
+    static var requiredDDIFilenames: [String] {
+        if deviceUsesCryptexDDI {
+            return ["BuildManifest.plist", "Image.dmg", "Image.dmg.trustcache", "Image.dmg.cryptex_info", "Image.dmg.root_hash"]
+        }
+        return ["BuildManifest.plist", "Image.dmg", "Image.dmg.trustcache"]
+    }
+
+    static var bundledDDISuiteURL: URL? {
+        let fm = FileManager.default
+        let suite = expectedDDISuiteName
+        let candidates = [
+            Bundle.main.bundleURL.appendingPathComponent("BundledDDI/\(suite)", isDirectory: true),
+            Bundle.main.bundleURL.appendingPathComponent("../../BundledDDI/\(suite)", isDirectory: true).standardizedFileURL,
+        ]
+        for dir in candidates {
+            if fm.fileExists(atPath: dir.appendingPathComponent("Image.dmg").path) {
+                return dir
+            }
+        }
+        return nil
+    }
+
+    static var isBundledDDIAvailable: Bool {
+        bundledDDISuiteURL != nil
+    }
+
+    static func countCachedRequiredDDIFiles() -> Int {
+        let fm = FileManager.default
+        let dir = ddiCacheDir
+        var count = 0
+        for name in requiredDDIFilenames {
+            let path = dir.appendingPathComponent(name).path
+            if let attrs = try? fm.attributesOfItem(atPath: path),
+               (attrs[.size] as? NSNumber)?.int64Value ?? 0 > 0 {
+                count += 1
+            }
+        }
+        return count
     }
 
     private static func classify(plistDict dict: [String: Any]) -> (kind: LCPairingFileKind, validKeys: Bool) {
@@ -783,6 +836,38 @@ final class LCLocalDevVPNCoordinator: ObservableObject {
 
 // MARK: - Real Host Diagnostics & Sanitized Report Builder
 
+enum LCDDISourceMode: String, CaseIterable, Identifiable {
+    case bundled = "bundled"
+    case online = "online"
+
+    static let storageKey = "LCUltimateDDISourceMode"
+
+    var id: String { rawValue }
+
+    var displayName: String {
+        switch self {
+        case .bundled:
+            return "内置离线 DDI（默认，免下载）"
+        case .online:
+            return "在线从 GitHub 下载 DDI"
+        }
+    }
+
+    var shortName: String {
+        switch self {
+        case .bundled:
+            return "内置离线（免下载）"
+        case .online:
+            return "在线下载（GitHub）"
+        }
+    }
+
+    static var current: LCDDISourceMode {
+        let raw = LCUtils.appGroupUserDefault.string(forKey: storageKey) ?? LCDDISourceMode.bundled.rawValue
+        return LCDDISourceMode(rawValue: raw) ?? .bundled
+    }
+}
+
 struct LCUltimateDiagnosticSnapshot {
     let editionName: String
     let appVersion: String
@@ -830,7 +915,11 @@ struct LCUltimateDiagnosticSnapshot {
     let localDevVPNInstalled: Bool
     let stikDebugInstalled: Bool
     let pairingStatus: LCPairingFileStatus
+    let ddiSourceMode: LCDDISourceMode
+    let ddiBundledAvailable: Bool
+    let ddiUsesCryptex: Bool
     let ddiCachedFilesCount: Int
+    let ddiRequiredFilesCount: Int
     let txmState: String
     let lastJITSuccess: Bool?
     let lastJITStage: String
@@ -866,10 +955,12 @@ struct LCUltimateDiagnosticSnapshot {
             lastTS = nil
         }
 
-        // Count cached DDI files in SideStore/Documents/DMG
-        let ddiDir = LCPairingFileManager.ddiCacheDir
-        let ddiFiles = (try? FileManager.default.contentsOfDirectory(atPath: ddiDir.path)) ?? []
-        let ddiCount = ddiFiles.filter { !$0.hasPrefix(".") }.count
+        // Count cached DDI files matching current iOS requirement in SideStore/Documents/DMG/DDI (pure read-only)
+        let ddiSourceMode = LCDDISourceMode.current
+        let ddiBundledAvailable = LCPairingFileManager.isBundledDDIAvailable
+        let ddiUsesCryptex = LCPairingFileManager.deviceUsesCryptexDDI
+        let ddiRequiredCount = LCPairingFileManager.requiredDDIFilenames.count
+        let ddiCount = LCPairingFileManager.countCachedRequiredDDIFiles()
 
         let localDevInstalled = URL(string: "localdevvpn://").map { UIApplication.shared.canOpenURL($0) } ?? false
         let stikDebugInstalled = ["stikdebug://", "stikjit://"].contains { s in
@@ -921,7 +1012,11 @@ struct LCUltimateDiagnosticSnapshot {
             localDevVPNInstalled: localDevInstalled,
             stikDebugInstalled: stikDebugInstalled,
             pairingStatus: LCPairingFileManager.inspectStatus(),
+            ddiSourceMode: ddiSourceMode,
+            ddiBundledAvailable: ddiBundledAvailable,
+            ddiUsesCryptex: ddiUsesCryptex,
             ddiCachedFilesCount: ddiCount,
+            ddiRequiredFilesCount: ddiRequiredCount,
             txmState: txmState,
             lastJITSuccess: lastSuccess,
             lastJITStage: lastStage,
@@ -1008,7 +1103,8 @@ struct LCUltimateDiagnosticSnapshot {
             "10.7.0.1 本地回环检测: \(loopbackProbe.summaryText) | source=\(loopbackProbe.source) | UDP=\(loopbackProbe.udpOK) | TCP_lockdownd=\(loopbackProbe.tcpLockdownOK) | LocalDevVPN已安装=\(localDevVPNInstalled)",
             "外置 StikDebug 已安装: \(stikDebugInstalled)",
             "配对文件状态: \(pairingStatus.summaryText) (内容已脱敏，未导出)",
-            "DDI 本地缓存文件数: \(ddiCachedFilesCount) | 最近挂载状态: \(lastJITDDIMounted.map { $0 ? "已挂载" : "未挂载/未知" } ?? "未知")",
+            "DDI 来源模式: \(ddiSourceMode.shortName) | 内置离线包可用: \(ddiBundledAvailable) | 规格: \(ddiUsesCryptex ? "Cryptex(5)" : "Personalized(3)")",
+            "DDI 本地缓存: \(ddiCachedFilesCount)/\(ddiRequiredFilesCount) 个文件 | 最近挂载状态: \(lastJITDDIMounted.map { $0 ? "已挂载" : "未挂载/未知" } ?? "未知")",
             "辅助进程 LiveProcess: \(helperAvailable ? "可用" : "缺失")",
             "最近一次 JIT 检查/启动时间: \(lastRunStr)",
             "最近一次结果: \(lastJITSuccess.map { $0 ? "成功" : "失败" } ?? "尚无记录") | 阶段: \(lastJITStage)",

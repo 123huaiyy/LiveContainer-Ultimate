@@ -173,6 +173,34 @@ def verify_ipa(path: str, edition: str) -> None:
         bg_ids = set(info.get("BGTaskSchedulerPermittedIdentifiers", []))
         assert "com.kdt.livecontainer.pairing" in bg_ids, f"Missing com.kdt.livecontainer.pairing in BGTaskSchedulerPermittedIdentifiers: {bg_ids}"
 
+        # 7b. Verify Bundled Offline DDI (Cryptex 5-file for iOS 26.4+/27 & Personalized 3-file for iOS 17.4-26.3)
+        if edition != "performance":
+            cryptex_prefix = "Payload/LiveContainer.app/BundledDDI/Xcode_iOS_DDI_Cryptex/"
+            pers_prefix = "Payload/LiveContainer.app/BundledDDI/Xcode_iOS_DDI_Personalized/"
+            for fname, min_bytes in (
+                ("BuildManifest.plist", 100_000),
+                ("Image.dmg", 10_000_000),
+                ("Image.dmg.trustcache", 100),
+                ("Image.dmg.cryptex_info", 50),
+                ("Image.dmg.root_hash", 32),
+            ):
+                p = cryptex_prefix + fname
+                assert p in names, f"Missing bundled Cryptex DDI file: {p}"
+                assert z.getinfo(p).file_size >= min_bytes, f"Bundled Cryptex DDI file too small: {p}"
+            for fname, min_bytes in (
+                ("BuildManifest.plist", 100_000),
+                ("Image.dmg", 10_000_000),
+                ("Image.dmg.trustcache", 100),
+            ):
+                p = pers_prefix + fname
+                assert p in names, f"Missing bundled Personalized DDI file: {p}"
+                assert z.getinfo(p).file_size >= min_bytes, f"Bundled Personalized DDI file too small: {p}"
+            assert b"LCUltimateDDISourceMode" in ui_bin, "Missing LCUltimateDDISourceMode in LiveContainerSwiftUI"
+            assert b"LCUltimateDDISourceMode" in shared_bin, "Missing LCUltimateDDISourceMode in LiveContainerShared"
+            headless_bin = z.read("Payload/LiveContainer.app/Frameworks/StikJITHeadless.framework/StikJITHeadless")
+            assert b"downloadDDIWithDdiPath" in headless_bin, "Missing standalone downloadDDI in StikJITHeadless"
+            print("  [OK] Offline BundledDDI (Cryptex 5-file + Personalized 3-file) + online download option verified")
+
         # 8. Verify Built-in LCAnimeTheme + LCModHub presence/absence per edition
         theme_path = "Payload/LiveContainer.app/Frameworks/LCAnimeTheme.dylib"
         modhub_path = "Payload/LiveContainer.app/Frameworks/LCModHub.dylib"

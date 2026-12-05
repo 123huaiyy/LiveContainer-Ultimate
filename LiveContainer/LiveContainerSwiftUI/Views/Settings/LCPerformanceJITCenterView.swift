@@ -29,6 +29,7 @@ struct LCPerformanceJITCenterView: View {
     @AppStorage("LCSwitchAppWithoutAsking") var silentSwitchApp = false
     @AppStorage(LCLoopbackPolicy.storageKey, store: LCUtils.appGroupUserDefault) var loopbackPolicy: LCLoopbackPolicy = .autoLoopbackFirst
     @AppStorage(LCLoopbackPolicy.sideStoreAutoCheckKey, store: LCUtils.appGroupUserDefault) var sideStoreAutoCheckLoopback = true
+    @AppStorage(LCDDISourceMode.storageKey, store: LCUtils.appGroupUserDefault) var ddiSourceMode: LCDDISourceMode = .bundled
     @State private var autoReleaseBeforeLaunch = LCPerformanceOptimizer.isAutoReleaseBeforeLaunchEnabled
 
     var body: some View {
@@ -100,6 +101,7 @@ struct LCPerformanceJITCenterView: View {
                 row("10.7.0.1 本地回环", vpnSummary)
                 row("回环与 VPN 策略", loopbackPolicy.shortName)
                 row("配对文件状态", snapshot.pairingStatus.summaryText)
+                row("DDI 来源模式", snapshot.ddiSourceMode.shortName)
                 row("DDI 状态", ddiSummary)
                 row("辅助进程 (LiveProcess)", snapshot.helperAvailable ? "可用（无需额外 App ID）" : "缺失（请保留扩展重新安装）")
                 row("最近一次 JIT 结果", lastResultSummary)
@@ -164,6 +166,19 @@ struct LCPerformanceJITCenterView: View {
                 }
 
                 if LCEditionInfo.hasBuiltInStikJIT {
+                    Picker("DDI 来源模式", selection: $ddiSourceMode) {
+                        ForEach(LCDDISourceMode.allCases) { mode in
+                            Text(mode.displayName).tag(mode)
+                        }
+                    }
+                    .onChange(of: ddiSourceMode) { newMode in
+                        if newMode == .bundled {
+                            seedBundledDDINow(forceOverwrite: false, silent: true)
+                        } else {
+                            snapshot = LCUltimateDiagnosticSnapshot.capture()
+                        }
+                    }
+
                     Button("测试内置 JIT / 检查并准备 DDI") {
                         runHelperUtility(operation: "prepareDevice", label: "正在通过 LiveProcess 检测回环 / 配对 / DDI 与 TXM...")
                     }
@@ -171,6 +186,16 @@ struct LCPerformanceJITCenterView: View {
 
                     Button("检查 DDI 挂载状态") {
                         runHelperUtility(operation: "checkDDI", label: "正在查询设备 DDI 挂载状态...")
+                    }
+                    .disabled(isBusy)
+
+                    Button("使用 / 恢复内置离线 DDI（免下载）") {
+                        seedBundledDDINow(forceOverwrite: true, silent: false)
+                    }
+                    .disabled(isBusy || !snapshot.ddiBundledAvailable)
+
+                    Button("单独在线下载最新 DDI（GitHub）") {
+                        runHelperUtility(operation: "downloadDDI", label: "正在从 GitHub 在线下载当前系统对应的最新 DDI（约 17 MB）...")
                     }
                     .disabled(isBusy)
 
@@ -289,6 +314,9 @@ struct LCPerformanceJITCenterView: View {
         .navigationBarTitleDisplayMode(.inline)
         .onAppear {
             snapshot = LCUltimateDiagnosticSnapshot.capture()
+            if ddiSourceMode == .bundled && snapshot.ddiBundledAvailable && snapshot.ddiCachedFilesCount < snapshot.ddiRequiredFilesCount && !isBusy {
+                seedBundledDDINow(forceOverwrite: false, silent: true)
+            }
         }
         .fileImporter(
             isPresented: $showPairingImporter,
@@ -370,7 +398,9 @@ struct LCPerformanceJITCenterView: View {
         } else {
             mountPart = "未检测"
         }
-        return "\(mountPart) · 本地缓存 \(snapshot.ddiCachedFilesCount) 个文件"
+        let suiteTag = snapshot.ddiUsesCryptex ? "Cryptex" : "Personalized"
+        let bundledTag = snapshot.ddiBundledAvailable ? "内置可用" : "无内置包"
+        return "\(mountPart) · 缓存 \(snapshot.ddiCachedFilesCount)/\(snapshot.ddiRequiredFilesCount)（\(suiteTag) · \(bundledTag)）"
     }
 
     private var lastResultSummary: String {
@@ -470,11 +500,58 @@ struct LCPerformanceJITCenterView: View {
                     } else {
                         self.presentInfo(title: "DDI 检测失败", message: reason.isEmpty ? "无法连接设备或配对文件不可用" : reason)
                     }
+                } else if operation == "downloadDDI" {
+                    if ok {
+                        self.ddiSourceMode = .online
+                        self.presentInfo(
+                            title: "在线 DDI 下载完成",
+                            message: "已从 GitHub 下载并写入当前系统对应的最新 DDI（本地缓存 \(self.snapshot.ddiCachedFilesCount)/\(self.snapshot.ddiRequiredFilesCount) 个文件），来源模式已切换为「在线下载」。\n\n如需切回离线包，随时可点击「使用 / 恢复内置离线 DDI」。"
+                        )
+                    } else {
+                        self.presentInfo(
+                            title: "在线 DDI 下载失败",
+                            message: "\(reason.isEmpty ? "无法连接 GitHub 下载 DDI" : reason)\n\n可直接点击「使用 / 恢复内置离线 DDI（免下载）」继续使用内置 DDI。"
+                        )
+                    }
                 } else if operation == "resetDDI" {
                     if ok {
-                        self.presentInfo(title: "DDI 缓存已重置", message: "已清除本地缓存文件，下次准备或启动 JIT 游戏时将自动按当前系统版本重新下载。")
+                        let nextHint = self.ddiSourceMode == .bundled
+                            ? "当前为「内置离线 DDI」模式，下次准备或启动 JIT 时将自动秒速恢复内置离线 DDI（无需下载）。"
+                            : "当前为「在线下载」模式，下次准备或点击「单独在线下载最新 DDI」时将从 GitHub 重新下载。"
+                        self.presentInfo(title: "DDI 缓存已重置", message: "已清除本地缓存文件。\n\(nextHint)")
                     } else {
                         self.presentInfo(title: "重置失败", message: reason)
+                    }
+                }
+            }
+        }
+    }
+
+    private func seedBundledDDINow(forceOverwrite: Bool, silent: Bool) {
+        isBusy = true
+        busyStatus = "正在释放内置离线 DDI 到本地缓存..."
+        let docPath = LCPath.docPath.path
+        DispatchQueue.global(qos: .userInitiated).async {
+            let res = (NSExtension.seedBundledDDIIfNeeded(withDocPath: docPath, forceOverwrite: forceOverwrite) as? [String: Any]) ?? [:]
+            DispatchQueue.main.async {
+                self.isBusy = false
+                self.busyStatus = ""
+                let ok = (res["success"] as? Bool) ?? false
+                if ok && forceOverwrite {
+                    self.ddiSourceMode = .bundled
+                }
+                self.snapshot = LCUltimateDiagnosticSnapshot.capture()
+                if !silent {
+                    if ok {
+                        let suite = (res["suite"] as? String) ?? LCPairingFileManager.expectedDDISuiteName
+                        let count = (res["fileCount"] as? Int) ?? self.snapshot.ddiCachedFilesCount
+                        self.presentInfo(
+                            title: "内置离线 DDI 已就绪",
+                            message: "已将安装包自带的 \(suite)（\(count) 个文件）写入本地缓存并同步给内置 StikJIT / StikDebug，无需从 GitHub 下载。\n\n注：重启设备后首次挂载 DDI 时，iOS 仍会向苹果官方 TSS 服务器请求几 KB 的一次性签名票据。"
+                        )
+                    } else {
+                        let err = (res["error"] as? String) ?? "未知错误"
+                        self.presentInfo(title: "恢复内置 DDI 失败", message: err)
                     }
                 }
             }

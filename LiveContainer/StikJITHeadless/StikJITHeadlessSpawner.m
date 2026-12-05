@@ -25,6 +25,101 @@
 #import <stdlib.h>
 
 static NSString *const kLastJITDiagKey = @"LCUltimateLastJITDiagnostic";
+static NSString *const kDDISourceModeKey = @"LCUltimateDDISourceMode";
+
+static BOOL LCDeviceUsesCryptexDDI(void) {
+    NSOperatingSystemVersion v = NSProcessInfo.processInfo.operatingSystemVersion;
+    return (v.majorVersion > 26) || (v.majorVersion == 26 && v.minorVersion >= 4);
+}
+
+static NSString *LCCurrentDDISuiteName(BOOL usesCryptex) {
+    return usesCryptex ? @"Xcode_iOS_DDI_Cryptex" : @"Xcode_iOS_DDI_Personalized";
+}
+
+static NSString *LCCurrentDDIMountMethod(BOOL usesCryptex) {
+    return usesCryptex ? @"cryptex" : @"personalized";
+}
+
+static NSArray<NSString *> *LCRequiredDDIFilenames(BOOL usesCryptex) {
+    if (usesCryptex) {
+        return @[
+            @"BuildManifest.plist",
+            @"Image.dmg",
+            @"Image.dmg.trustcache",
+            @"Image.dmg.cryptex_info",
+            @"Image.dmg.root_hash",
+        ];
+    }
+    return @[
+        @"BuildManifest.plist",
+        @"Image.dmg",
+        @"Image.dmg.trustcache",
+    ];
+}
+
+static NSString *LCResolveBundledDDISuitePath(BOOL usesCryptex) {
+    NSString *suite = LCCurrentDDISuiteName(usesCryptex);
+    NSFileManager *fm = NSFileManager.defaultManager;
+    NSMutableArray<NSString *> *roots = [NSMutableArray array];
+    NSString *mainPath = NSBundle.mainBundle.bundlePath;
+    if (mainPath.length > 0) {
+        [roots addObject:[mainPath stringByAppendingPathComponent:@"BundledDDI"]];
+        [roots addObject:[[mainPath stringByAppendingPathComponent:@"../../BundledDDI"] stringByStandardizingPath]];
+    }
+    Class sharedCls = NSClassFromString(@"LCSharedUtils");
+    if (sharedCls) {
+        NSString *fwPath = [NSBundle bundleForClass:sharedCls].bundlePath;
+        if (fwPath.length > 0) {
+            [roots addObject:[[fwPath stringByAppendingPathComponent:@"../../BundledDDI"] stringByStandardizingPath]];
+        }
+    }
+    for (NSString *root in roots) {
+        NSString *candidate = [root stringByAppendingPathComponent:suite];
+        NSString *img = [candidate stringByAppendingPathComponent:@"Image.dmg"];
+        if ([fm fileExistsAtPath:img]) {
+            return candidate;
+        }
+    }
+    return nil;
+}
+
+static BOOL LCDDIDirectoryIsComplete(NSString *dirPath, BOOL usesCryptex) {
+    NSFileManager *fm = NSFileManager.defaultManager;
+    NSArray<NSString *> *required = LCRequiredDDIFilenames(usesCryptex);
+    for (NSString *fname in required) {
+        NSString *p = [dirPath stringByAppendingPathComponent:fname];
+        NSDictionary *attrs = [fm attributesOfItemAtPath:p error:nil];
+        if (!attrs || ![attrs[NSFileType] isEqualToString:NSFileTypeRegular]) {
+            return NO;
+        }
+        if ([attrs[NSFileSize] unsignedLongLongValue] == 0) {
+            return NO;
+        }
+    }
+    if (!usesCryptex) {
+        for (NSString *extra in @[@"Image.dmg.cryptex_info", @"Image.dmg.root_hash"]) {
+            if ([fm fileExistsAtPath:[dirPath stringByAppendingPathComponent:extra]]) {
+                return NO;
+            }
+        }
+    }
+    return YES;
+}
+
+static void LCWriteStikDebugDDIMountMethod(NSString *homePath, NSString *ddiDir, NSString *mountMethod) {
+    if (ddiDir.length > 0 && mountMethod.length > 0) {
+        NSString *markerPath = [ddiDir stringByAppendingPathComponent:@"MountMethod"];
+        [mountMethod writeToFile:markerPath atomically:YES encoding:NSUTF8StringEncoding error:nil];
+    }
+    if (homePath.length == 0 || mountMethod.length == 0) return;
+    NSFileManager *fm = NSFileManager.defaultManager;
+    NSString *prefsDir = [homePath stringByAppendingPathComponent:@"Library/Preferences"];
+    [fm createDirectoryAtPath:prefsDir withIntermediateDirectories:YES attributes:nil error:nil];
+    NSString *plistPath = [prefsDir stringByAppendingPathComponent:@"com.stik.stikdebug.plist"];
+    NSMutableDictionary *prefs = [NSMutableDictionary dictionaryWithContentsOfFile:plistPath] ?: [NSMutableDictionary dictionary];
+    prefs[@"DDIMountMethod"] = mountMethod;
+    [prefs writeToFile:plistPath atomically:YES];
+}
 
 static NSUserDefaults *LCSharedUserDefaults(void) {
     NSString *groupID = [LCSharedUtils appGroupID];
@@ -610,6 +705,15 @@ static void LCStikJITDarwinAttachCallback(CFNotificationCenterRef center,
     [fm createDirectoryAtPath:ddiDirPath withIntermediateDirectories:YES attributes:nil error:nil];
     [fm createDirectoryAtPath:stikDirPath withIntermediateDirectories:YES attributes:nil error:nil];
 
+    // Auto-seed bundled offline DDI unless user explicitly chose online mode or triggered reset/download
+    NSString *opName = [payload[@"operation"] isKindOfClass:NSString.class] ? payload[@"operation"] : @"enableJIT";
+    if (![opName isEqualToString:@"resetDDI"] && ![opName isEqualToString:@"downloadDDI"]) {
+        NSString *mode = [LCSharedUserDefaults() stringForKey:kDDISourceModeKey];
+        if (![mode isEqualToString:@"online"]) {
+            [self seedBundledDDIIfNeededWithDocPath:docPath forceOverwrite:NO];
+        }
+    }
+
     NSMutableArray<NSString *> *tokens = [NSMutableArray array];
     NSString *cachedKey = @"LCStikJITSandboxExtension";
     NSString *ssToken = nil;
@@ -874,11 +978,115 @@ static void LCStikJITDarwinAttachCallback(CFNotificationCenterRef center,
                                                      hostURLScheme:@"livecontainer"];
     NSMutableDictionary *mutable = [res mutableCopy] ?: [NSMutableDictionary dictionary];
     mutable[@"pairingSource"] = pairingSource ?: @"none";
+    if ([operation isEqualToString:@"downloadDDI"] && [mutable[@"success"] boolValue]) {
+        [LCSharedUserDefaults() setObject:@"online" forKey:kDDISourceModeKey];
+    }
     if ([operation isEqualToString:@"prepareDevice"] || [operation isEqualToString:@"checkDDI"]) {
         mutable[@"engine"] = @"StikJIT (built-in)";
         LCRecordJITDiagnostic(mutable);
     }
     return mutable;
+}
+
++ (NSDictionary *)seedBundledDDIIfNeededWithDocPath:(NSString *)docPath
+                                     forceOverwrite:(BOOL)forceOverwrite {
+    if (docPath.length == 0) {
+        return @{@"success": @NO, @"error": @"Invalid docPath"};
+    }
+    BOOL usesCryptex = LCDeviceUsesCryptexDDI();
+    NSString *suite = LCCurrentDDISuiteName(usesCryptex);
+    NSString *mountMethod = LCCurrentDDIMountMethod(usesCryptex);
+    NSString *bundledDir = LCResolveBundledDDISuitePath(usesCryptex);
+    NSString *dmgRoot = [docPath stringByAppendingPathComponent:@"SideStore/Documents/DMG"];
+    NSString *dstDDI = [dmgRoot stringByAppendingPathComponent:@"DDI"];
+    NSFileManager *fm = NSFileManager.defaultManager;
+    [fm createDirectoryAtPath:dstDDI withIntermediateDirectories:YES attributes:nil error:nil];
+
+    if (!bundledDir) {
+        return @{
+            @"success": @NO,
+            @"bundledAvailable": @NO,
+            @"suite": suite,
+            @"error": @"当前安装包未包含内置离线 DDI 资源。"
+        };
+    }
+
+    NSString *markerPath = [dstDDI stringByAppendingPathComponent:@"MountMethod"];
+    NSString *existingMethod = [[NSString stringWithContentsOfFile:markerPath encoding:NSUTF8StringEncoding error:nil]
+                                stringByTrimmingCharactersInSet:[NSCharacterSet whitespaceAndNewlineCharacterSet]];
+    BOOL alreadyReady = !forceOverwrite
+        && LCDDIDirectoryIsComplete(dstDDI, usesCryptex)
+        && (existingMethod.length == 0 || [existingMethod isEqualToString:mountMethod]);
+
+    if (alreadyReady) {
+        if (existingMethod.length == 0) {
+            [mountMethod writeToFile:markerPath atomically:YES encoding:NSUTF8StringEncoding error:nil];
+        }
+        return @{
+            @"success": @YES,
+            @"seeded": @NO,
+            @"bundledAvailable": @YES,
+            @"suite": suite,
+            @"mountMethod": mountMethod,
+            @"fileCount": @(LCRequiredDDIFilenames(usesCryptex).count),
+        };
+    }
+
+    // Remove legacy/stale files in DMG/DDI and any stray files in DMG root
+    NSArray<NSString *> *allKnown = @[
+        @"BuildManifest.plist",
+        @"Image.dmg",
+        @"Image.dmg.trustcache",
+        @"Image.dmg.cryptex_info",
+        @"Image.dmg.root_hash",
+        @"MountMethod",
+    ];
+    for (NSString *fname in allKnown) {
+        NSString *p = [dstDDI stringByAppendingPathComponent:fname];
+        if ([fm fileExistsAtPath:p]) {
+            [fm removeItemAtPath:p error:nil];
+        }
+        NSString *legacyRootFile = [dmgRoot stringByAppendingPathComponent:fname];
+        if ([fm fileExistsAtPath:legacyRootFile]) {
+            [fm removeItemAtPath:legacyRootFile error:nil];
+        }
+    }
+
+    NSArray<NSString *> *required = LCRequiredDDIFilenames(usesCryptex);
+    NSError *copyError = nil;
+    for (NSString *fname in required) {
+        NSString *srcFile = [bundledDir stringByAppendingPathComponent:fname];
+        NSString *dstFile = [dstDDI stringByAppendingPathComponent:fname];
+        if (![fm fileExistsAtPath:srcFile]) {
+            return @{
+                @"success": @NO,
+                @"bundledAvailable": @NO,
+                @"suite": suite,
+                @"error": [NSString stringWithFormat:@"内置 DDI 缺少文件：%@", fname],
+            };
+        }
+        if (![fm copyItemAtPath:srcFile toPath:dstFile error:&copyError]) {
+            return @{
+                @"success": @NO,
+                @"bundledAvailable": @YES,
+                @"suite": suite,
+                @"error": copyError.localizedDescription ?: @"复制内置 DDI 失败",
+            };
+        }
+    }
+    [mountMethod writeToFile:markerPath atomically:YES encoding:NSUTF8StringEncoding error:nil];
+    if (forceOverwrite) {
+        [LCSharedUserDefaults() setObject:@"bundled" forKey:kDDISourceModeKey];
+    }
+
+    return @{
+        @"success": @YES,
+        @"seeded": @YES,
+        @"bundledAvailable": @YES,
+        @"suite": suite,
+        @"mountMethod": mountMethod,
+        @"fileCount": @(required.count),
+    };
 }
 
 + (void)syncPairingAndDDIForBuiltInStikDebugWithDocPath:(NSString *)docPath
@@ -903,24 +1111,73 @@ static void LCStikJITDarwinAttachCallback(CFNotificationCenterRef center,
         }
     }
 
-    // Share cached DDI files from SideStore/Documents/DMG into StikDebugApp/Documents/DDI
-    NSString *srcDDI = [docPath stringByAppendingPathComponent:@"SideStore/Documents/DMG"];
+    // Ensure bundled offline DDI is seeded when mode is default ("bundled")
+    BOOL usesCryptex = LCDeviceUsesCryptexDDI();
+    NSString *mountMethod = LCCurrentDDIMountMethod(usesCryptex);
+    NSString *mode = [LCSharedUserDefaults() stringForKey:kDDISourceModeKey];
+    BOOL preferBundled = ![mode isEqualToString:@"online"];
+    if (preferBundled) {
+        [self seedBundledDDIIfNeededWithDocPath:docPath forceOverwrite:NO];
+    }
+
+    // Share cached DDI files from SideStore/Documents/DMG/DDI (or bundled fallback) into StikDebugApp/Documents/DDI
+    NSString *srcDDISub = [docPath stringByAppendingPathComponent:@"SideStore/Documents/DMG/DDI"];
+    NSString *srcDDILegacy = [docPath stringByAppendingPathComponent:@"SideStore/Documents/DMG"];
+    NSString *srcDDI = LCDDIDirectoryIsComplete(srcDDISub, usesCryptex)
+        ? srcDDISub
+        : (LCDDIDirectoryIsComplete(srcDDILegacy, usesCryptex)
+            ? srcDDILegacy
+            : (preferBundled ? LCResolveBundledDDISuitePath(usesCryptex) : nil));
+
     NSString *dstDDI = [docsDir stringByAppendingPathComponent:@"DDI"];
-    if ([fm fileExistsAtPath:srcDDI]) {
+    if (srcDDI.length > 0) {
         [fm createDirectoryAtPath:dstDDI withIntermediateDirectories:YES attributes:nil error:nil];
-        NSArray<NSString *> *ddiFiles = @[
-            @"BuildManifest.plist",
-            @"Image.dmg",
-            @"Image.dmg.trustcache",
-            @"Image.dmg.cryptex_info",
-            @"Image.dmg.root_hash",
-        ];
-        for (NSString *fname in ddiFiles) {
+        NSArray<NSString *> *required = LCRequiredDDIFilenames(usesCryptex);
+        NSString *dstMarker = [dstDDI stringByAppendingPathComponent:@"MountMethod"];
+        NSString *dstMethod = [[NSString stringWithContentsOfFile:dstMarker encoding:NSUTF8StringEncoding error:nil]
+                               stringByTrimmingCharactersInSet:[NSCharacterSet whitespaceAndNewlineCharacterSet]];
+        BOOL needReplace = !LCDDIDirectoryIsComplete(dstDDI, usesCryptex) || ![dstMethod isEqualToString:mountMethod];
+
+        if (!usesCryptex) {
+            for (NSString *extra in @[@"Image.dmg.cryptex_info", @"Image.dmg.root_hash"]) {
+                NSString *extraPath = [dstDDI stringByAppendingPathComponent:extra];
+                if ([fm fileExistsAtPath:extraPath]) {
+                    [fm removeItemAtPath:extraPath error:nil];
+                }
+            }
+        }
+
+        BOOL allCopied = YES;
+        for (NSString *fname in required) {
             NSString *srcFile = [srcDDI stringByAppendingPathComponent:fname];
             NSString *dstFile = [dstDDI stringByAppendingPathComponent:fname];
-            if ([fm fileExistsAtPath:srcFile] && ![fm fileExistsAtPath:dstFile]) {
-                [fm copyItemAtPath:srcFile toPath:dstFile error:nil];
+            if (![fm fileExistsAtPath:srcFile]) {
+                allCopied = NO;
+                continue;
             }
+            BOOL fileChanged = NO;
+            if (!needReplace && [fm fileExistsAtPath:dstFile]) {
+                NSDictionary *srcAttrs = [fm attributesOfItemAtPath:srcFile error:nil];
+                NSDictionary *dstAttrs = [fm attributesOfItemAtPath:dstFile error:nil];
+                unsigned long long srcSize = [srcAttrs[NSFileSize] unsignedLongLongValue];
+                unsigned long long dstSize = [dstAttrs[NSFileSize] unsignedLongLongValue];
+                NSDate *srcDate = srcAttrs[NSFileModificationDate];
+                NSDate *dstDate = dstAttrs[NSFileModificationDate];
+                if (srcSize != dstSize || (srcDate && dstDate && [srcDate compare:dstDate] == NSOrderedDescending)) {
+                    fileChanged = YES;
+                }
+            }
+            if (needReplace || fileChanged || ![fm fileExistsAtPath:dstFile]) {
+                if ([fm fileExistsAtPath:dstFile]) {
+                    [fm removeItemAtPath:dstFile error:nil];
+                }
+                if (![fm copyItemAtPath:srcFile toPath:dstFile error:nil]) {
+                    allCopied = NO;
+                }
+            }
+        }
+        if (allCopied) {
+            LCWriteStikDebugDDIMountMethod(homePath, dstDDI, mountMethod);
         }
     }
 }

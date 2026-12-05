@@ -31,6 +31,7 @@
                                 pairingFile:(NSURL *)pairing
                                     ddiPath:(NSURL *)ddi;
 + (NSDictionary *)resetCachedDDIWithDdiPath:(NSURL *)ddi;
++ (NSDictionary *)downloadDDIWithDdiPath:(NSURL *)ddi forceRedownload:(BOOL)forceRedownload;
 @end
 
 static int StikJITCompleteWithResult(NSDictionary *result, BOOL asCancel, NSString *cancelMessage) {
@@ -120,6 +121,12 @@ int StikJITHeadlessMain(int argc, char *argv[], char *envp[], char *apple[]) {
         NSDictionary *res = [wrapperClass resetCachedDDIWithDdiPath:ddiURL];
         BOOL ok = [res[@"success"] boolValue];
         return StikJITCompleteWithResult(res, !ok, res[@"error"]);
+    }
+
+    if ([operation isEqualToString:@"downloadDDI"]) {
+        BOOL forceRedownload = (appInfo[@"forceRedownload"] == nil) ? YES : [appInfo[@"forceRedownload"] boolValue];
+        NSDictionary *res = [wrapperClass downloadDDIWithDdiPath:ddiURL forceRedownload:forceRedownload];
+        return StikJITCompleteWithResult(res, NO, nil);
     }
 
     NSString *pairingPathStr = appInfo[@"pairingFilePath"];

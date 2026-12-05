@@ -39,6 +39,8 @@
 + (NSDictionary *)runStikJITUtilityOperation:(NSString *)operation
                                      docPath:(NSString *)docPath
                                      timeout:(NSTimeInterval)timeout;
++ (NSDictionary *)seedBundledDDIIfNeededWithDocPath:(NSString *)docPath
+                                     forceOverwrite:(BOOL)forceOverwrite;
 + (void)syncPairingAndDDIForBuiltInStikDebugWithDocPath:(NSString *)docPath
                                               homePath:(NSString *)homePath;
 + (NSString *)autoStikDebugScriptForAppName:(NSString *)appName;
