@@ -1,12 +1,12 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
-# Clones exact LiveContainer/SideStore@044bd72a + submodules (SideSign@752d1ef6)
+# Clones exact LiveContainer/SideStore@6c257acf + submodules (SideSign@752d1ef6)
 # and applies our source-level memory entitlement retention & tiered fallback patches.
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 TARGET_DIR="${1:-SideStore-patched}"
-SIDESTORE_COMMIT="044bd72ad4eb270c3900bd04dc6f508d0ac474db"
+SIDESTORE_COMMIT="6c257acf15ef95a47759aaf4ff73819d5305d03a"
 EXPECTED_SIDESIGN_COMMIT="752d1ef602aa792a432ffa1e71646dc1ecf7363c"
 
 rm -rf "$TARGET_DIR"

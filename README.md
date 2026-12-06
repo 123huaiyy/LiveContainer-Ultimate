@@ -1,7 +1,7 @@
-# LiveContainer 3.8.14 Ultimate（三合一增强版）
+# LiveContainer 3.8.15 Ultimate（三合一增强版）
 
 <p align="center">
-  <strong>LiveContainer 3.8.14 + 完整中文汉化补丁版 SideStore 0.7.0 + 内置 StikDebug 3.2.2 / StikJIT 2.0.1 三合一单槽位增强版</strong>
+  <strong>LiveContainer 3.8.15 + 完整中文汉化补丁版 SideStore 0.7.0 + 内置 StikDebug 3.2.2 / StikJIT 2.0.1 三合一单槽位增强版</strong>
 </p>
 
 <p align="center">
@@ -17,26 +17,27 @@
   </a>
 </p>
 
-基于官方 **LiveContainer 3.8.14 (`f7965ef`)**、源码补丁版 **SideStore `0.7.0+044bd72a`**（`SideSign@752d1ef6`）与 **StikDebug `3.2.2` / StikJIT `2.0.1`** 源码级深度整合，仅占用 **1 个免费开发者侧载 App 名额**，**零额外 App ID 消耗**。精简保留两大官方发行版：**Ultimate 主力版** 与 **Ultimate-ThemeMod 内置主题与 Mod 零闪烁版**。
+基于官方 **LiveContainer 3.8.15 (`5e25b29`)**（已切换原生 `Security.framework` 签名器，移除 `ZSign` 与 `OpenSSL`）、源码补丁版 **SideStore `0.7.0+6c257acf`**（含 `iloader` 配对文件修复与 URL Scheme 校验修复、`SideSign@752d1ef6`）与 **StikDebug `3.2.2` / StikJIT `2.0.1`** 源码级深度整合，仅占用 **1 个免费开发者侧载 App 名额**，**零额外 App ID 消耗**。精简保留两大官方发行版：**Ultimate 主力版** 与 **Ultimate-ThemeMod 内置主题与 Mod 零闪烁版**。
 
 ---
 
 ## 立即下载（Downloads）
 
-前往 [**Releases 页面**](https://github.com/123huaiyy/LiveContainer-Ultimate/releases/tag/v3.8.14-ultimate) 或直接点击下方链接下载（均由 GitHub Actions `Xcode 27.2 / iOS 27.2 SDK` 源码编译并通过二进制与结构自动化取证校验）：
+前往 [**Releases 页面**](https://github.com/123huaiyy/LiveContainer-Ultimate/releases/tag/v3.8.15-ultimate) 或直接点击下方链接下载（均由 GitHub Actions `Xcode 27.2 / iOS 27.2 SDK` 源码编译并通过二进制与结构自动化取证校验）：
 
 | 版本 | 文件大小 | 定位与适用场景 | 直接下载 |
 | :--- | :---: | :--- | :---: |
-| **Ultimate 主力版（纯净三合一）** | `75.32 MB` | **原版界面全功能主力版**：LiveContainer 3.8.14 + 完整原生 `ibtool` 编译简体中文 SideStore 0.7.0 + 完整内置 StikDebug 3.2.2 & 无头 StikJIT 2.0.1（含内置离线 DDI） + 代理回环优先 / 一键无损覆写配置 / LocalDevVPN 兜底 + 一键刷新 SideStore + 本机无线自配对 + 游戏模式 + 三项内存权限保留 | [下载 Ultimate.ipa](https://github.com/123huaiyy/LiveContainer-Ultimate/releases/download/v3.8.14-ultimate/LiveContainer-SideStore-3.8.14-Ultimate.ipa) |
-| **Ultimate-ThemeMod（内置主题 + Mod 零闪烁版）** | `78.04 MB` | **在 Ultimate 主力版基础上原生内嵌美化与 Mod 模块**：内置 [`LCAnimeTheme v1.3.9`](https://github.com/123huaiyy/LCAnimeTheme/releases/tag/v1.3.9)（自带默认要乐奈主题包 `KanameRana_Default.lctheme`）与 [`LCModHub v1.6.1`](https://github.com/123huaiyy/LCModHub/releases/tag/v1.6.1)。**启动第 1 帧直接进入二次元主题界面、零原版闪烁过渡**；在设置页及主题设置左上角均提供一键开关，随时无损切回纯原版界面或隐藏 Mod 悬浮球 | [下载 Ultimate-ThemeMod.ipa](https://github.com/123huaiyy/LiveContainer-Ultimate/releases/download/v3.8.14-ultimate/LiveContainer-SideStore-3.8.14-Ultimate-ThemeMod.ipa) |
-| **SHA-256 校验清单** | `229 B` | 两个正式版 IPA 的 SHA-256 完整性校验文件 | [下载 SHA256SUMS.txt](https://github.com/123huaiyy/LiveContainer-Ultimate/releases/download/v3.8.14-ultimate/SHA256SUMS.txt) |
+| **Ultimate 主力版（纯净三合一）** | `待构建同步` | **原版界面全功能主力版**：LiveContainer 3.8.15（原生 `Security.framework` 签名）+ 完整原生 `ibtool` 编译简体中文 SideStore 0.7.0 (`6c257acf`) + 完整内置 StikDebug 3.2.2 & 无头 StikJIT 2.0.1（含内置离线 DDI） + 代理回环优先 / 一键无损覆写配置 / LocalDevVPN 兜底 + 一键刷新 SideStore + 本机无线自配对 + 游戏模式 + 三项内存权限保留 | [下载 Ultimate.ipa](https://github.com/123huaiyy/LiveContainer-Ultimate/releases/download/v3.8.15-ultimate/LiveContainer-SideStore-3.8.15-Ultimate.ipa) |
+| **Ultimate-ThemeMod（内置主题 + Mod 零闪烁版）** | `待构建同步` | **在 Ultimate 主力版基础上原生内嵌美化与 Mod 模块**：内置 [`LCAnimeTheme v1.3.9`](https://github.com/123huaiyy/LCAnimeTheme/releases/tag/v1.3.9)（自带默认要乐奈主题包 `KanameRana_Default.lctheme`）与 [`LCModHub v1.6.1`](https://github.com/123huaiyy/LCModHub/releases/tag/v1.6.1)。**启动第 1 帧直接进入二次元主题界面、零原版闪烁过渡**；在设置页及主题设置左上角均提供一键开关，随时无损切回纯原版界面或隐藏 Mod 悬浮球 | [下载 Ultimate-ThemeMod.ipa](https://github.com/123huaiyy/LiveContainer-Ultimate/releases/download/v3.8.15-ultimate/LiveContainer-SideStore-3.8.15-Ultimate-ThemeMod.ipa) |
+| **SHA-256 校验清单** | `229 B` | 两个正式版 IPA 的 SHA-256 完整性校验文件 | [下载 SHA256SUMS.txt](https://github.com/123huaiyy/LiveContainer-Ultimate/releases/download/v3.8.15-ultimate/SHA256SUMS.txt) |
 
 ---
 
 ## 核心特性
 
 ### 1. 真正三合一，零额外 App ID 消耗
-- **单 App 槽位**：将 **LiveContainer 3.8.14** + **SideStore 0.7.0** + **StikDebug 3.2.2 / StikJIT 2.0.1** 整合为单个 IPA，免费个人 Apple ID 仅占 1 个应用槽位。
+- **单 App 槽位**：将 **LiveContainer 3.8.15** + **SideStore 0.7.0** + **StikDebug 3.2.2 / StikJIT 2.0.1** 整合为单个 IPA，免费个人 Apple ID 仅占 1 个应用槽位。
+- **原生 `Security.framework` 签名器（3.8.15 升级）**：同步上游 LiveContainer 3.8.15，以苹果原生 `Security.framework` + `SwiftASN1` 替代旧版 `ZSign` 与 `OpenSSL`，包体更精简、签名与证书校验更原生；内置 SideStore 底部信息栏同步支持显示设备型号，并合并最新 `iloader` 配对文件修复（`6c257acf`）。
 - **零新增扩展**：复用原版既有的 `LiveProcess.appex` 承载辅助进程，严格保持原版 4 个 `.appex`（共 5 个 App ID），完整保留原始 Bundle ID `com.kdt.livecontainer`，支持从原版或其他版本无损覆盖升级。
 
 ### 2. Ultimate-ThemeMod：零闪烁原生内嵌美化 + Mod 工坊（可随时切回原版）
@@ -82,8 +83,8 @@
 > - [修改前后对比与编译取证报告](docs/修改前后对比与编译测试报告.md)
 
 1. **选择并下载 IPA**：
-   - 喜欢原版纯净界面：下载 [`LiveContainer-SideStore-3.8.14-Ultimate.ipa`](https://github.com/123huaiyy/LiveContainer-Ultimate/releases/download/v3.8.14-ultimate/LiveContainer-SideStore-3.8.14-Ultimate.ipa)。
-   - 想要开箱即用二次元主题 + Mod 工坊零闪烁启动（且可随时切回原版）：下载 [`LiveContainer-SideStore-3.8.14-Ultimate-ThemeMod.ipa`](https://github.com/123huaiyy/LiveContainer-Ultimate/releases/download/v3.8.14-ultimate/LiveContainer-SideStore-3.8.14-Ultimate-ThemeMod.ipa)。
+   - 喜欢原版纯净界面：下载 [`LiveContainer-SideStore-3.8.15-Ultimate.ipa`](https://github.com/123huaiyy/LiveContainer-Ultimate/releases/download/v3.8.15-ultimate/LiveContainer-SideStore-3.8.15-Ultimate.ipa)。
+   - 想要开箱即用二次元主题 + Mod 工坊零闪烁启动（且可随时切回原版）：下载 [`LiveContainer-SideStore-3.8.15-Ultimate-ThemeMod.ipa`](https://github.com/123huaiyy/LiveContainer-Ultimate/releases/download/v3.8.15-ultimate/LiveContainer-SideStore-3.8.15-Ultimate-ThemeMod.ipa)。
 2. **安装 / 无损覆盖升级**：
    - 已有 LiveContainer+SideStore 的用户，直接通过内置 SideStore 导入本 IPA 覆盖安装即可（**保留全部已安装游戏、存档与容器**）。
    - **关键提示**：安装或刷新时若弹窗询问是否保留扩展，**务必选择「保留扩展（Keep App Extensions）」**。
@@ -97,7 +98,7 @@
 
 本仓库内置完整 GitHub Actions 云端构建流水线（[`.github/workflows/build-ultimate.yml`](.github/workflows/build-ultimate.yml)），会自动拉取上游依赖、应用 `SideStorePatches/` 补丁、使用原生 `ibtool` 编译中文 Storyboard/XIB、编译 `StikPairFFI` Rust XCFramework、拉取内嵌 `LCAnimeTheme` / `LCModHub` 发行件、打包双版本 IPA 并执行 [`scripts/verify_ipas.py`](scripts/verify_ipas.py) 全链路二进制取证校验：
 1. Fork 本仓库。
-2. 在仓库的 **Actions → Build LiveContainer 3.8.14 Ultimate (2 Editions)** 中点击 **Run workflow** 即可自动生成 `Ultimate.ipa`、`Ultimate-ThemeMod.ipa` 与 `SHA256SUMS.txt`。
+2. 在仓库的 **Actions → Build LiveContainer 3.8.15 Ultimate (Ultimate & Ultimate-ThemeMod)** 中点击 **Run workflow** 即可自动生成 `Ultimate.ipa`、`Ultimate-ThemeMod.ipa` 与 `SHA256SUMS.txt`。
 
 ---
 

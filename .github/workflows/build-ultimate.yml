@@ -1,4 +1,4 @@
-name: Build LiveContainer 3.8.14 Ultimate (Ultimate & Ultimate-ThemeMod)
+name: Build LiveContainer 3.8.15 Ultimate (Ultimate & Ultimate-ThemeMod)
 
 on:
   workflow_dispatch:
@@ -10,7 +10,7 @@ on:
       release_tag:
         description: "Release tag name (when publish_release is true)"
         type: string
-        default: "v3.8.14-ultimate"
+        default: "v3.8.15-ultimate"
   push:
     branches: [main]
     paths-ignore:
@@ -27,7 +27,7 @@ concurrency:
 
 jobs:
   build-ultimate:
-    name: Build SideStore + StikPairFFI + LiveContainer 3.8.14 (Ultimate + ThemeMod)
+    name: Build SideStore + StikPairFFI + LiveContainer 3.8.15 (Ultimate + ThemeMod)
     runs-on: xcode-27
     steps:
       - name: Checkout repository
@@ -48,8 +48,8 @@ jobs:
         id: ss-ipa-cache
         uses: actions/cache@v4
         with:
-          path: dist/SideStore-044bd72a-patched.ipa
-          key: sidestore-patched-044bd72a-xcode272-${{ hashFiles('SideStorePatches/**') }}
+          path: dist/SideStore-6c257acf-patched.ipa
+          key: sidestore-patched-6c257acf-xcode272-${{ hashFiles('SideStorePatches/**') }}
 
       - name: Restore SideStore SPM / DerivedData cache
         if: steps.ss-ipa-cache.outputs.cache-hit != 'true'
@@ -57,14 +57,16 @@ jobs:
         with:
           path: |
             ~/Library/Caches/org.swift.swiftpm
-          key: sidestore-spm-044bd72a-v1
+          key: sidestore-spm-6c257acf-v1
+          restore-keys: |
+            sidestore-spm-
 
-      - name: Clone & Patch SideStore 0.7.0 (044bd72a) + SideSign (752d1ef6)
+      - name: Clone & Patch SideStore 0.7.0 (6c257acf) + SideSign (752d1ef6)
         if: steps.ss-ipa-cache.outputs.cache-hit != 'true'
         run: |
           chmod +x SideStorePatches/apply_sidestore_patches.sh
           bash SideStorePatches/apply_sidestore_patches.sh SideStore-patched
-          sed -E -i '' 's/^MARKETING_VERSION = .*/MARKETING_VERSION = 0.7.0-ultimate+044bd72a/' SideStore-patched/Build.xcconfig
+          sed -E -i '' 's/^MARKETING_VERSION = .*/MARKETING_VERSION = 0.7.0-ultimate+6c257acf/' SideStore-patched/Build.xcconfig
 
       - name: Pre-populate SideStore SPM Binary Artifacts
         if: steps.ss-ipa-cache.outputs.cache-hit != 'true'
@@ -95,7 +97,7 @@ jobs:
             "$PWD/../SideStorePatches/zh-Hans"
           make ipa
           mkdir -p ../dist
-          cp SideStore.ipa ../dist/SideStore-044bd72a-patched.ipa
+          cp SideStore.ipa ../dist/SideStore-6c257acf-patched.ipa
 
       - name: Check cached StikPairFFI.xcframework
         id: sp-cache
@@ -122,11 +124,11 @@ jobs:
           chmod +x StikPairFFI/build_xcframework.sh
           bash StikPairFFI/build_xcframework.sh "$PWD/dist/StikPairFFI.xcframework"
 
-      - name: Restore LiveContainer Dependencies cache (OpenSSL 3.6.5000 + StikJIT 2.0.1)
+      - name: Restore LiveContainer Dependencies cache (StikJIT 2.0.1)
         uses: actions/cache@v4
         with:
           path: LiveContainer/Dependencies
-          key: lc-deps-openssl-365000-stikjit-201-v1
+          key: lc-deps-stikjit-201-v1
 
       - name: Prepare LiveContainer Dependencies
         working-directory: LiveContainer
@@ -219,8 +221,8 @@ jobs:
           bash scripts/package_edition.sh \
             ultimate \
             "$PWD/build/archive-ultimate.xcarchive" \
-            "$PWD/dist/SideStore-044bd72a-patched.ipa" \
-            "$PWD/dist/releases/LiveContainer-SideStore-3.8.14-Ultimate.ipa" \
+            "$PWD/dist/SideStore-6c257acf-patched.ipa" \
+            "$PWD/dist/releases/LiveContainer-SideStore-3.8.15-Ultimate.ipa" \
             "$PWD/dylibify" \
             "$PWD/LiveContainer" \
             "$PWD/dist/StikDebug-3.2.2.ipa"
@@ -232,8 +234,8 @@ jobs:
           bash scripts/package_edition.sh \
             ultimate-thememod \
             "$PWD/build/archive-ultimate.xcarchive" \
-            "$PWD/dist/SideStore-044bd72a-patched.ipa" \
-            "$PWD/dist/releases/LiveContainer-SideStore-3.8.14-Ultimate-ThemeMod.ipa" \
+            "$PWD/dist/SideStore-6c257acf-patched.ipa" \
+            "$PWD/dist/releases/LiveContainer-SideStore-3.8.15-Ultimate-ThemeMod.ipa" \
             "$PWD/dylibify" \
             "$PWD/LiveContainer" \
             "$PWD/dist/StikDebug-3.2.2.ipa"
@@ -241,8 +243,8 @@ jobs:
       - name: Forensically Verify Both Editions
         run: |
           python3 scripts/verify_ipas.py \
-            dist/releases/LiveContainer-SideStore-3.8.14-Ultimate.ipa \
-            dist/releases/LiveContainer-SideStore-3.8.14-Ultimate-ThemeMod.ipa
+            dist/releases/LiveContainer-SideStore-3.8.15-Ultimate.ipa \
+            dist/releases/LiveContainer-SideStore-3.8.15-Ultimate-ThemeMod.ipa
           (cd dist/releases && shasum -a 256 *.ipa > SHA256SUMS.txt)
           cat dist/releases/SHA256SUMS.txt
 
@@ -259,10 +261,10 @@ jobs:
       - name: Upload Ultimate & Ultimate-ThemeMod IPAs
         uses: actions/upload-artifact@v4
         with:
-          name: LiveContainer-3.8.14-Ultimate-Editions
+          name: LiveContainer-3.8.15-Ultimate-Editions
           path: |
-            dist/releases/LiveContainer-SideStore-3.8.14-Ultimate.ipa
-            dist/releases/LiveContainer-SideStore-3.8.14-Ultimate-ThemeMod.ipa
+            dist/releases/LiveContainer-SideStore-3.8.15-Ultimate.ipa
+            dist/releases/LiveContainer-SideStore-3.8.15-Ultimate-ThemeMod.ipa
             dist/releases/SHA256SUMS.txt
 
       - name: Publish GitHub Release (Optional)
@@ -273,8 +275,8 @@ jobs:
           TAG="${{ inputs.release_tag }}"
           gh release delete "$TAG" --yes 2>/dev/null || true
           gh release create "$TAG" \
-            dist/releases/LiveContainer-SideStore-3.8.14-Ultimate.ipa \
-            dist/releases/LiveContainer-SideStore-3.8.14-Ultimate-ThemeMod.ipa \
+            dist/releases/LiveContainer-SideStore-3.8.15-Ultimate.ipa \
+            dist/releases/LiveContainer-SideStore-3.8.15-Ultimate-ThemeMod.ipa \
             dist/releases/SHA256SUMS.txt \
-            --title "LiveContainer 3.8.14 Ultimate ($TAG)" \
-            --notes "LiveContainer 3.8.14 Ultimate (Pure + Built-in LCAnimeTheme v1.3.9 & LCModHub v1.6.1 Editions) + Patched & zh-Hans Localized SideStore 0.7.0 + Built-in StikDebug 3.2.2 / StikJIT 2.0.1 + Bundled Offline DDI + Loopback-First Proxy Detection & One-Tap Overrides."
+            --title "LiveContainer 3.8.15 Ultimate ($TAG)" \
+            --notes "LiveContainer 3.8.15 Ultimate (Security.framework signer, ZSign/OpenSSL removed; Pure + Built-in LCAnimeTheme v1.3.9 & LCModHub v1.6.1 Editions) + Patched & zh-Hans Localized SideStore 0.7.0 (6c257acf) + Built-in StikDebug 3.2.2 / StikJIT 2.0.1 + Bundled Offline DDI + Loopback-First Proxy Detection & One-Tap Overrides."

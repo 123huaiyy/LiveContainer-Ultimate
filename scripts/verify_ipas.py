@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Forensic automated verification of all 3 LiveContainer 3.8.14 Ultimate IPA editions."""
+"""Forensic automated verification of all LiveContainer 3.8.15 Ultimate IPA editions."""
 
 import hashlib
 import os
@@ -34,10 +34,10 @@ def verify_ipa(path: str, edition: str) -> None:
         assert bad is None, f"Corrupt zip member: {bad}"
         names = set(z.namelist())
 
-        # 1. Verify main Info.plist (version 3.8.14, Bundle ID, Game Mode, ProMotion, URL schemes)
+        # 1. Verify main Info.plist (version 3.8.15, Bundle ID, Game Mode, ProMotion, URL schemes)
         info = plistlib.loads(z.read("Payload/LiveContainer.app/Info.plist"))
         assert info["CFBundleIdentifier"] == "com.kdt.livecontainer", f"Unexpected Bundle ID: {info['CFBundleIdentifier']}"
-        assert info["CFBundleShortVersionString"] == "3.8.14", f"Unexpected version: {info['CFBundleShortVersionString']}"
+        assert info["CFBundleShortVersionString"] == "3.8.15", f"Unexpected version: {info['CFBundleShortVersionString']}"
         assert info.get("LSSupportsGameMode") is True, "Missing LSSupportsGameMode=true"
         assert info.get("GCSupportsGameMode") is True, "Missing GCSupportsGameMode=true"
         assert info.get("LSApplicationCategoryType") == "public.app-category.games", "Wrong LSApplicationCategoryType"
@@ -66,7 +66,11 @@ def verify_ipa(path: str, edition: str) -> None:
         # 4. Verify embedded patched SideStore 0.7.0 + SideSign memory retention patch compiled in
         ss_info = plistlib.loads(z.read("Payload/LiveContainer.app/Frameworks/SideStoreApp.framework/Info.plist"))
         ss_ver = ss_info.get("CFBundleShortVersionString", "")
-        assert ss_ver.startswith("0.7.0") and "044bd72a" in ss_ver, f"Unexpected embedded SideStore version: {ss_ver}"
+        assert ss_ver.startswith("0.7.0") and "6c257acf" in ss_ver, f"Unexpected embedded SideStore version: {ss_ver}"
+
+        # 4b. Verify 3.8.15 Security.framework signer migration (no legacy ZSign.dylib or OpenSSL.framework)
+        assert "Payload/LiveContainer.app/Frameworks/ZSign.dylib" not in names, "Legacy ZSign.dylib should be removed in 3.8.15!"
+        assert not any(n.startswith("Payload/LiveContainer.app/Frameworks/OpenSSL.framework/") for n in names), "Legacy OpenSSL.framework should be removed in 3.8.15!"
 
         # Search SideStore Mach-O binaries/frameworks for our SideSign retention, fallback & refreshall markers
         marker_found = False
