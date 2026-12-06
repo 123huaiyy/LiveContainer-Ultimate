@@ -260,11 +260,24 @@ extension LCUtils {
                 needLocalDevVPN = !probe.isLocalDevVPN
             }
             if needLocalDevVPN {
+                if probe.isCellularOnly && LCCellularJITSettings.isAutoAirplaneEnabled {
+                    let openedShortcut = await MainActor.run {
+                        LCLocalDevVPNCoordinator.shared.requestRunCellularAirplaneShortcut(resumeClassicMode: classicMode)
+                    }
+                    if openedShortcut {
+                        onServerMessage?("检测到当前为纯移动流量（无 Wi-Fi），正在调用快捷指令「\(LCCellularJITSettings.shortcutName)」自动切飞行模式并连接回环，回调后将立即启动游戏...")
+                        return true
+                    }
+                }
                 let openedVPN = await MainActor.run {
                     LCLocalDevVPNCoordinator.shared.requestConnectLocalDevVPN(resumeClassicMode: classicMode)
                 }
                 if openedVPN {
-                    onServerMessage?("未检测到可用的 10.7.0.1 本地回环，正在调用 LocalDevVPN 兜底连接，返回后将立即启动游戏（无固定等待）...")
+                    if probe.isCellularOnly {
+                        onServerMessage?("检测到当前为纯移动流量（无 Wi-Fi），已拉起 LocalDevVPN；若流量下握手失败，可下拉控制中心短暂开启飞行模式，或在「性能与 JIT 中心」开启「流量自动飞行模式开 JIT（快捷指令联动）」。")
+                    } else {
+                        onServerMessage?("未检测到可用的 10.7.0.1 本地回环，正在调用 LocalDevVPN 兜底连接，返回后将立即启动游戏（无固定等待）...")
+                    }
                     return true
                 }
                 onServerMessage?("未检测到可用的 10.7.0.1 本地回环（\(probe.summaryText)），且未安装 LocalDevVPN。请在代理软件中开启 10.7.0.1 本地回环，或安装并连接 LocalDevVPN 后重试。")
@@ -628,6 +641,18 @@ extension LCUtils {
                     openSideStore(delegate: delegate, urlStr: targetURL)
                 }
                 return
+            }
+
+            if probe.isCellularOnly && LCCellularJITSettings.isAutoAirplaneEnabled {
+                let openedShortcut = await MainActor.run {
+                    LCLocalDevVPNCoordinator.shared.requestRunCellularAirplaneShortcut(resumeSideStoreURL: targetURL ?? "")
+                }
+                if openedShortcut {
+                    await MainActor.run {
+                        onStatusMessage?("检测到当前为纯移动流量，已自动调用快捷指令「\(LCCellularJITSettings.shortcutName)」切换飞行模式并连接回环，回调后自动进入内置 SideStore...")
+                    }
+                    return
+                }
             }
 
             let openedFallback = await MainActor.run {

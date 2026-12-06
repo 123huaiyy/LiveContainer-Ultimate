@@ -43,7 +43,7 @@ def verify_ipa(path: str, edition: str) -> None:
         assert info.get("LSApplicationCategoryType") == "public.app-category.games", "Wrong LSApplicationCategoryType"
         assert info.get("CADisableMinimumFrameDurationOnPhone") is True, "Missing ProMotion key"
         queries = set(info.get("LSApplicationQueriesSchemes", []))
-        assert {"localdevvpn", "stikdebug", "stikjit", "sidestore", "stash", "loon", "clash", "clashmi", "shadowrocket", "karing"}.issubset(queries), f"Missing query schemes: {queries}"
+        assert {"localdevvpn", "stikdebug", "stikjit", "sidestore", "stash", "loon", "clash", "clashmi", "shadowrocket", "karing", "shortcuts"}.issubset(queries), f"Missing query schemes: {queries}"
         print(f"  [OK] Main Info.plist: v{info['CFBundleShortVersionString']} ({info.get('LCVersionInfo')}), Game Mode + ProMotion verified")
 
         # 2. Verify LiveProcess Info.plist Game Mode
@@ -164,12 +164,16 @@ def verify_ipa(path: str, edition: str) -> None:
         assert b"LCOnDevicePairingController" in ui_bin, "Missing LCOnDevicePairingController in LiveContainerSwiftUI"
         assert b"_remotepairing-pairable-host._tcp." in ui_bin, "Missing on-device self-pairing Bonjour type in LiveContainerSwiftUI"
         assert b"fixWindowSceneBlackScreen" in ui_bin, "Missing fixWindowSceneBlackScreen toggle in LiveContainerSwiftUI"
+        assert b"LCUltimateCellularAutoAirplaneJIT" in ui_bin, "Missing cellular auto-airplane JIT toggle in LiveContainerSwiftUI"
+        assert b"shadowrocket://install?module=" in ui_bin, "Missing Shadowrocket one-tap module scheme in LiveContainerSwiftUI"
+        assert b"airplane-jit-ready" in ui_bin, "Missing airplane-jit-ready callback handler in LiveContainerSwiftUI"
         tweakloader_bin = z.read("Payload/LiveContainer.app/Frameworks/TweakLoader.dylib")
         assert b"fixWindowSceneBlackScreen" in tweakloader_bin, "Missing fixWindowSceneBlackScreen hook in TweakLoader.dylib"
         assert b"lc_window_fix.log" in tweakloader_bin, "Missing window diagnostics logger in TweakLoader.dylib"
         shared_bin = z.read("Payload/LiveContainer.app/Frameworks/LiveContainerShared.framework/LiveContainerShared")
         assert b"com.apple.mobile.lockdown" in shared_bin, "Missing TCP lockdownd loopback probe in LiveContainerShared"
         assert b"proxy_loopback" in shared_bin, "Missing proxy_loopback classification in LiveContainerShared"
+        assert b"isCellularOnly" in shared_bin, "Missing cellular-only detection in LiveContainerShared"
         bg_ids = set(info.get("BGTaskSchedulerPermittedIdentifiers", []))
         assert "com.kdt.livecontainer.pairing" in bg_ids, f"Missing com.kdt.livecontainer.pairing in BGTaskSchedulerPermittedIdentifiers: {bg_ids}"
 

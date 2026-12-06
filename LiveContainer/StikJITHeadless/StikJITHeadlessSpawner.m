@@ -16,6 +16,7 @@
 #import <os/proc.h>
 #import <ifaddrs.h>
 #import <arpa/inet.h>
+#import <netinet/in.h>
 #import <net/if.h>
 #import <sys/socket.h>
 #import <poll.h>
@@ -351,6 +352,8 @@ static BOOL LCTestTCPRealLockdownLoopback(int timeoutMs, NSString **routeLocalIP
 static NSDictionary *LCDetectLocalDevVPNInterface(void) {
     struct ifaddrs *ifaddr = NULL;
     BOOL hasAnyUtunUp = NO;
+    BOOL wifiActive = NO;
+    BOOL cellularActive = NO;
     NSString *matchedIfName = @"";
     NSString *matchedLocalIP = @"";
     uint32_t utunAddrs[32];
@@ -364,6 +367,37 @@ static NSDictionary *LCDetectLocalDevVPNInterface(void) {
             if ((flags & IFF_UP) == 0) continue;
 
             NSString *name = [NSString stringWithUTF8String:ifa->ifa_name];
+            BOOL isRunning = (flags & IFF_RUNNING) != 0;
+
+            // Detect active Wi-Fi (en0/en1) vs Cellular (pdp_ip*) with real non-link-local addresses.
+            if (isRunning && ([name isEqualToString:@"en0"] || [name isEqualToString:@"en1"] || [name hasPrefix:@"pdp_ip"])) {
+                BOOL hasValidAddr = NO;
+                if (ifa->ifa_addr->sa_family == AF_INET) {
+                    struct sockaddr_in *sin = (struct sockaddr_in *)ifa->ifa_addr;
+                    uint32_t hostIP = ntohl(sin->sin_addr.s_addr);
+                    BOOL isZero = (hostIP == 0);
+                    BOOL isLoopback = ((hostIP & 0xFF000000u) == 0x7F000000u);
+                    BOOL isLinkLocal = ((hostIP & 0xFFFF0000u) == 0xA9FE0000u);
+                    if (!isZero && !isLoopback && !isLinkLocal) {
+                        hasValidAddr = YES;
+                    }
+                } else if (ifa->ifa_addr->sa_family == AF_INET6) {
+                    struct sockaddr_in6 *sin6 = (struct sockaddr_in6 *)ifa->ifa_addr;
+                    if (!IN6_IS_ADDR_UNSPECIFIED(&sin6->sin6_addr) &&
+                        !IN6_IS_ADDR_LOOPBACK(&sin6->sin6_addr) &&
+                        !IN6_IS_ADDR_LINKLOCAL(&sin6->sin6_addr)) {
+                        hasValidAddr = YES;
+                    }
+                }
+                if (hasValidAddr) {
+                    if ([name hasPrefix:@"pdp_ip"]) {
+                        cellularActive = YES;
+                    } else {
+                        wifiActive = YES;
+                    }
+                }
+            }
+
             if (![name hasPrefix:@"utun"]) continue;
             hasAnyUtunUp = YES;
 
@@ -422,6 +456,9 @@ static NSDictionary *LCDetectLocalDevVPNInterface(void) {
         source = @"other_vpn_no_loopback";
     }
 
+    BOOL isCellularOnly = (!wifiActive && cellularActive);
+    BOOL isOffline = (!wifiActive && !cellularActive);
+
     return @{
         @"localDevVPNActive": @(loopbackOK),
         @"loopbackVerified": @(loopbackOK),
@@ -432,6 +469,10 @@ static NSDictionary *LCDetectLocalDevVPNInterface(void) {
         @"interfaceName": matchedIfName ?: @"",
         @"matchedLocalIP": matchedLocalIP ?: @"",
         @"routeLocalIP": routeLocalIP ?: @"",
+        @"wifiActive": @(wifiActive),
+        @"cellularActive": @(cellularActive),
+        @"isCellularOnly": @(isCellularOnly),
+        @"isOffline": @(isOffline),
     };
 }
 

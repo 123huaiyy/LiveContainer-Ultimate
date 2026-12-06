@@ -92,6 +92,7 @@
 		<string>shadowrocket</string>
 		<string>egern</string>
 		<string>karing</string>
+		<string>shortcuts</string>
 	</array>
 	<key>LSSupportsOpeningDocumentsInPlace</key>
 	<true/>

@@ -590,6 +590,63 @@ enum LCPerformanceOptimizer {
     }
 }
 
+// MARK: - Strict RFC 3986 Query Value Encoder & Cellular Auto-Airplane JIT Settings
+
+enum LCURLQueryEncoder {
+    private static let rfc3986Unreserved = CharacterSet(
+        charactersIn: "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-._~"
+    )
+
+    /// Encodes a URL query parameter value strictly so ':', '/', '?', '&', '=' and CJK characters
+    /// are never truncated by proxy apps (Shadowrocket / Surge / Loon / Stash) or Apple Shortcuts.
+    static func encodeValue(_ value: String) -> String {
+        value.addingPercentEncoding(withAllowedCharacters: rfc3986Unreserved) ?? value
+    }
+}
+
+enum LCCellularJITSettings {
+    static let autoAirplaneKey = "LCUltimateCellularAutoAirplaneJIT"
+    static let shortcutNameKey = "LCUltimateCellularShortcutName"
+    static let defaultShortcutName = "LC流量开JIT"
+
+    static var isAutoAirplaneEnabled: Bool {
+        get { LCUtils.appGroupUserDefault.bool(forKey: autoAirplaneKey) }
+        set { LCUtils.appGroupUserDefault.set(newValue, forKey: autoAirplaneKey) }
+    }
+
+    static var shortcutName: String {
+        get {
+            let raw = (LCUtils.appGroupUserDefault.string(forKey: shortcutNameKey) ?? "")
+                .trimmingCharacters(in: .whitespacesAndNewlines)
+            return raw.isEmpty ? defaultShortcutName : raw
+        }
+        set {
+            let trimmed = newValue.trimmingCharacters(in: .whitespacesAndNewlines)
+            LCUtils.appGroupUserDefault.set(trimmed.isEmpty ? defaultShortcutName : trimmed, forKey: shortcutNameKey)
+        }
+    }
+
+    static var appScheme: String {
+        LCUtils.appUrlScheme() ?? "livecontainer"
+    }
+
+    static var callbackURLString: String {
+        "\(appScheme)://airplane-jit-ready"
+    }
+
+    static var localDevEnableCallbackURLString: String {
+        "localdevvpn://enable?scheme=\(LCURLQueryEncoder.encodeValue(appScheme))"
+    }
+
+    static func runShortcutURL(name: String? = nil) -> URL? {
+        let targetName = (name ?? shortcutName).trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !targetName.isEmpty else { return nil }
+        let encName = LCURLQueryEncoder.encodeValue(targetName)
+        let encInput = LCURLQueryEncoder.encodeValue(callbackURLString)
+        return URL(string: "shortcuts://run-shortcut?name=\(encName)&input=text&text=\(encInput)")
+    }
+}
+
 // MARK: - Loopback-First Policy & Event-Driven LocalDevVPN Fallback Coordinator (Zero Fixed Delays)
 
 enum LCLoopbackPolicy: Int, CaseIterable, Identifiable {
@@ -656,6 +713,10 @@ struct LCLoopbackProbeResult {
     let interfaceName: String
     let localIP: String
     let anyUtunActive: Bool
+    let wifiActive: Bool
+    let cellularActive: Bool
+    let isCellularOnly: Bool
+    let isOffline: Bool
 
     var isProxyLoopback: Bool {
         isReachable && source == "proxy_loopback"
@@ -663,6 +724,19 @@ struct LCLoopbackProbeResult {
 
     var isLocalDevVPN: Bool {
         isReachable && source == "localdevvpn"
+    }
+
+    var networkSummaryText: String {
+        if wifiActive && cellularActive {
+            return "Wi-Fi（蜂窝待机）"
+        }
+        if wifiActive {
+            return "Wi-Fi"
+        }
+        if isCellularOnly {
+            return "纯蜂窝流量（无 Wi-Fi）"
+        }
+        return "飞行模式 / 无外网"
     }
 
     var protocolSummary: String {
@@ -702,6 +776,10 @@ struct LCLoopbackProbeResult {
         let routeIP = (vpnDict["routeLocalIP"] as? String) ?? ""
         let matchedIP = (vpnDict["matchedLocalIP"] as? String) ?? ""
         let anyUtun = (vpnDict["anyUtunActive"] as? Bool) ?? false
+        let wifi = (vpnDict["wifiActive"] as? Bool) ?? false
+        let cell = (vpnDict["cellularActive"] as? Bool) ?? false
+        let cellOnly = (vpnDict["isCellularOnly"] as? Bool) ?? (!wifi && cell)
+        let offline = (vpnDict["isOffline"] as? Bool) ?? (!wifi && !cell)
         return LCLoopbackProbeResult(
             isReachable: reachable,
             udpOK: udpOK,
@@ -709,7 +787,11 @@ struct LCLoopbackProbeResult {
             source: source,
             interfaceName: iface,
             localIP: routeIP.isEmpty ? matchedIP : routeIP,
-            anyUtunActive: anyUtun
+            anyUtunActive: anyUtun,
+            wifiActive: wifi,
+            cellularActive: cell,
+            isCellularOnly: cellOnly,
+            isOffline: offline
         )
     }
 }
@@ -721,9 +803,17 @@ final class LCLocalDevVPNCoordinator: ObservableObject {
     @Published var pendingClassicMode: UInt?
     @Published var pendingSideStoreURL: String?
     @Published var pendingResumeMessage: String?
+    @Published var pendingFromShortcut: Bool = false
+
+    private var resumeTask: Task<Void, Never>?
 
     var isLocalDevVPNInstalled: Bool {
         guard let url = URL(string: "localdevvpn://") else { return false }
+        return UIApplication.shared.canOpenURL(url)
+    }
+
+    var isShortcutsInstalled: Bool {
+        guard let url = URL(string: "shortcuts://") else { return false }
         return UIApplication.shared.canOpenURL(url)
     }
 
@@ -757,15 +847,18 @@ final class LCLocalDevVPNCoordinator: ObservableObject {
     }
 
     func clearPendingLaunch() {
+        resumeTask?.cancel()
+        resumeTask = nil
         pendingClassicMode = nil
         pendingSideStoreURL = nil
         pendingResumeMessage = nil
+        pendingFromShortcut = false
     }
 
     /// Invokes LocalDevVPN's official URL scheme with callback back to LiveContainer (for JIT game launch).
     /// Does not add any fixed sleep; resumes immediately when iOS returns control to LiveContainer.
     func requestConnectLocalDevVPN(resumeClassicMode: UInt? = nil) -> Bool {
-        let scheme = LCUtils.appUrlScheme() ?? "livecontainer"
+        let scheme = LCURLQueryEncoder.encodeValue(LCUtils.appUrlScheme() ?? "livecontainer")
         guard let url = URL(string: "localdevvpn://enable?scheme=\(scheme)") else {
             return false
         }
@@ -773,6 +866,7 @@ final class LCLocalDevVPNCoordinator: ObservableObject {
             return false
         }
         pendingSideStoreURL = nil
+        pendingFromShortcut = false
         if let resumeClassicMode {
             pendingClassicMode = resumeClassicMode
             pendingResumeMessage = "等待 LocalDevVPN 连接完成后立即启动游戏..."
@@ -781,10 +875,23 @@ final class LCLocalDevVPNCoordinator: ObservableObject {
         return true
     }
 
+    /// Requests LocalDevVPN to disconnect and return immediately to LiveContainer.
+    func requestDisconnectLocalDevVPN() -> Bool {
+        let scheme = LCURLQueryEncoder.encodeValue(LCUtils.appUrlScheme() ?? "livecontainer")
+        guard let url = URL(string: "localdevvpn://disable?scheme=\(scheme)") else {
+            return false
+        }
+        guard UIApplication.shared.canOpenURL(url) else {
+            return false
+        }
+        UIApplication.shared.open(url)
+        return true
+    }
+
     /// Invokes LocalDevVPN as fallback before launching Built-in SideStore (e.g. one-tap refreshAll).
     /// Immediately opens Built-in SideStore once LocalDevVPN redirects back to LiveContainer.
     func requestConnectLocalDevVPN(resumeSideStoreURL: String) -> Bool {
-        let scheme = LCUtils.appUrlScheme() ?? "livecontainer"
+        let scheme = LCURLQueryEncoder.encodeValue(LCUtils.appUrlScheme() ?? "livecontainer")
         guard let url = URL(string: "localdevvpn://enable?scheme=\(scheme)") else {
             return false
         }
@@ -792,6 +899,7 @@ final class LCLocalDevVPNCoordinator: ObservableObject {
             return false
         }
         pendingClassicMode = nil
+        pendingFromShortcut = false
         pendingSideStoreURL = resumeSideStoreURL
         pendingResumeMessage = resumeSideStoreURL.isEmpty
             ? "等待 LocalDevVPN 连接完成后立即打开内置 SideStore..."
@@ -800,34 +908,88 @@ final class LCLocalDevVPNCoordinator: ObservableObject {
         return true
     }
 
-    /// Called immediately on scene activation / callback URL; zero fixed delay.
-    func resumePendingLaunchIfReady(requireActiveTunnel: Bool = false) {
-        if let sideStoreURL = pendingSideStoreURL {
-            if !requireActiveTunnel {
-                clearPendingLaunch()
-                LCUtils.openSideStore(urlStr: sideStoreURL.isEmpty ? nil : sideStoreURL)
-                return
-            }
-            Task { @MainActor in
-                let probe = await Self.probeLoopbackAsync()
-                guard probe.isReachable, let url = self.pendingSideStoreURL else { return }
-                self.clearPendingLaunch()
-                LCUtils.openSideStore(urlStr: url.isEmpty ? nil : url)
-            }
+    /// Invokes the user's iOS Shortcut for Cellular -> Airplane Mode -> LocalDevVPN -> callback back to LiveContainer.
+    func requestRunCellularAirplaneShortcut(resumeClassicMode: UInt? = nil, customName: String? = nil) -> Bool {
+        guard let url = LCCellularJITSettings.runShortcutURL(name: customName) else {
+            return false
+        }
+        guard UIApplication.shared.canOpenURL(url) else {
+            return false
+        }
+        pendingSideStoreURL = nil
+        if let resumeClassicMode {
+            pendingClassicMode = resumeClassicMode
+            pendingFromShortcut = true
+            pendingResumeMessage = "已触发快捷指令「\(customName ?? LCCellularJITSettings.shortcutName)」，等待飞行模式 + LocalDevVPN 回调启动游戏..."
+        }
+        UIApplication.shared.open(url)
+        return true
+    }
+
+    /// Invokes the user's iOS Shortcut before opening Built-in SideStore when on cellular data.
+    func requestRunCellularAirplaneShortcut(resumeSideStoreURL: String, customName: String? = nil) -> Bool {
+        guard let url = LCCellularJITSettings.runShortcutURL(name: customName) else {
+            return false
+        }
+        guard UIApplication.shared.canOpenURL(url) else {
+            return false
+        }
+        pendingClassicMode = nil
+        pendingSideStoreURL = resumeSideStoreURL
+        pendingFromShortcut = true
+        pendingResumeMessage = "已触发快捷指令「\(customName ?? LCCellularJITSettings.shortcutName)」，等待飞行模式回环就绪后进入 SideStore..."
+        UIApplication.shared.open(url)
+        return true
+    }
+
+    /// Called immediately on scene activation / callback URL.
+    /// Uses event-driven bounded probing (0ms when already up, max ~2.4s settle window after Airplane Mode / VPN switch).
+    func resumePendingLaunchIfReady(requireActiveTunnel: Bool = false, waitForSettle: Bool = false) {
+        guard pendingSideStoreURL != nil || pendingClassicMode != nil else { return }
+
+        let shouldWait = waitForSettle || pendingFromShortcut
+        if !requireActiveTunnel && !shouldWait {
+            executePendingLaunchNow()
             return
         }
 
-        guard let classicMode = pendingClassicMode else { return }
-        if !requireActiveTunnel {
+        resumeTask?.cancel()
+        resumeTask = Task { @MainActor [weak self] in
+            guard let self else { return }
+            let maxAttempts = shouldWait ? 16 : 1
+            var reachable = false
+            for attempt in 0..<maxAttempts {
+                if Task.isCancelled { return }
+                let probe = await Self.probeLoopbackAsync()
+                if probe.isReachable {
+                    reachable = true
+                    break
+                }
+                if attempt + 1 < maxAttempts {
+                    try? await Task.sleep(nanoseconds: 150_000_000)
+                }
+            }
+            if Task.isCancelled { return }
+            if reachable {
+                self.executePendingLaunchNow()
+            } else if !requireActiveTunnel && !self.pendingFromShortcut {
+                // Explicit LocalDevVPN URL callback fallback
+                self.executePendingLaunchNow()
+            } else if self.pendingFromShortcut {
+                let targetName = LCCellularJITSettings.shortcutName
+                self.pendingResumeMessage = "快捷指令「\(targetName)」已返回，但 10.7.0.1 本地回环暂未连通，请确认快捷指令已开启飞行模式并连接 LocalDevVPN。"
+            }
+        }
+    }
+
+    private func executePendingLaunchNow() {
+        if let sideStoreURL = pendingSideStoreURL {
             clearPendingLaunch()
-            LCPerformanceOptimizer.prepareForGuestLaunchIfEnabled()
-            LCSharedUtils.launchToGuestApp(withClassicMode: classicMode)
+            LCUtils.openSideStore(urlStr: sideStoreURL.isEmpty ? nil : sideStoreURL)
             return
         }
-        Task { @MainActor in
-            let probe = await Self.probeLoopbackAsync()
-            guard probe.isReachable, let mode = self.pendingClassicMode else { return }
-            self.clearPendingLaunch()
+        if let mode = pendingClassicMode {
+            clearPendingLaunch()
             LCPerformanceOptimizer.prepareForGuestLaunchIfEnabled()
             LCSharedUtils.launchToGuestApp(withClassicMode: mode)
         }
@@ -1100,6 +1262,7 @@ struct LCUltimateDiagnosticSnapshot {
             "当前进程 CS_DEBUGGED: \(csDebugged)",
             "TXM/SPTM: \(txmLabel)",
             "本地回环策略: \(loopbackPolicy.shortName) | SideStore 自动检测=\(LCLoopbackPolicy.isSideStoreAutoCheckEnabled)",
+            "当前网络环境: \(loopbackProbe.networkSummaryText) | 流量自动飞行模式开JIT=\(LCCellularJITSettings.isAutoAirplaneEnabled) (快捷指令=\(LCCellularJITSettings.shortcutName))",
             "10.7.0.1 本地回环检测: \(loopbackProbe.summaryText) | source=\(loopbackProbe.source) | UDP=\(loopbackProbe.udpOK) | TCP_lockdownd=\(loopbackProbe.tcpLockdownOK) | LocalDevVPN已安装=\(localDevVPNInstalled)",
             "外置 StikDebug 已安装: \(stikDebugInstalled)",
             "配对文件状态: \(pairingStatus.summaryText) (内容已脱敏，未导出)",

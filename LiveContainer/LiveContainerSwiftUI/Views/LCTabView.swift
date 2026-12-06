@@ -110,12 +110,17 @@ struct LCTabView: View {
             }
         }
         .onOpenURL { url in
-            LCLocalDevVPNCoordinator.shared.resumePendingLaunchIfReady(requireActiveTunnel: false)
+            let host = url.host?.lowercased() ?? ""
+            if host == "airplane-jit-ready" || host == "vpn-callback" {
+                LCLocalDevVPNCoordinator.shared.resumePendingLaunchIfReady(requireActiveTunnel: true, waitForSettle: true)
+                return
+            }
+            LCLocalDevVPNCoordinator.shared.resumePendingLaunchIfReady(requireActiveTunnel: false, waitForSettle: true)
             dispatchURL(url: url)
         }
         .onChange(of: scenePhase) { newPhase in
             if newPhase == .active {
-                LCLocalDevVPNCoordinator.shared.resumePendingLaunchIfReady(requireActiveTunnel: true)
+                LCLocalDevVPNCoordinator.shared.resumePendingLaunchIfReady(requireActiveTunnel: true, waitForSettle: true)
             }
         }
     }

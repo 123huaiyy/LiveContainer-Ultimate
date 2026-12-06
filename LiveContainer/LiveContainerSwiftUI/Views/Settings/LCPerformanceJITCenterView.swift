@@ -29,6 +29,8 @@ struct LCPerformanceJITCenterView: View {
     @AppStorage("LCSwitchAppWithoutAsking") var silentSwitchApp = false
     @AppStorage(LCLoopbackPolicy.storageKey, store: LCUtils.appGroupUserDefault) var loopbackPolicy: LCLoopbackPolicy = .autoLoopbackFirst
     @AppStorage(LCLoopbackPolicy.sideStoreAutoCheckKey, store: LCUtils.appGroupUserDefault) var sideStoreAutoCheckLoopback = true
+    @AppStorage(LCCellularJITSettings.autoAirplaneKey, store: LCUtils.appGroupUserDefault) var cellularAutoAirplaneJIT = false
+    @AppStorage(LCCellularJITSettings.shortcutNameKey, store: LCUtils.appGroupUserDefault) var cellularShortcutName = LCCellularJITSettings.defaultShortcutName
     @AppStorage(LCDDISourceMode.storageKey, store: LCUtils.appGroupUserDefault) var ddiSourceMode: LCDDISourceMode = .bundled
     @State private var autoReleaseBeforeLaunch = LCPerformanceOptimizer.isAutoReleaseBeforeLaunchEnabled
 
@@ -98,8 +100,10 @@ struct LCPerformanceJITCenterView: View {
                 row("StikJIT 版本", snapshot.stikJITVersion)
                 row("当前进程 CS_DEBUGGED", snapshot.csDebugged ? "已激活" : "未激活（启动 JIT 游戏时按需激活）")
                 row("TXM / SPTM 状态", snapshot.txmLabel)
+                row("当前网络环境", snapshot.loopbackProbe.networkSummaryText)
                 row("10.7.0.1 本地回环", vpnSummary)
                 row("回环与 VPN 策略", loopbackPolicy.shortName)
+                row("流量自动飞行模式", cellularAutoAirplaneJIT ? "已开启（\(cellularShortcutName.isEmpty ? LCCellularJITSettings.defaultShortcutName : cellularShortcutName)）" : "未开启")
                 row("配对文件状态", snapshot.pairingStatus.summaryText)
                 row("DDI 来源模式", snapshot.ddiSourceMode.shortName)
                 row("DDI 状态", ddiSummary)
@@ -144,6 +148,14 @@ struct LCPerformanceJITCenterView: View {
                     LCLoopbackProxyGuideView()
                 } label: {
                     Label("本地回环检测与代理共存 / 流量指南", systemImage: "network.badge.shield.half.filled")
+                }
+
+                Toggle("纯流量自动飞行模式开 JIT（快捷指令联动）", isOn: $cellularAutoAirplaneJIT)
+
+                NavigationLink {
+                    LCCellularAirplaneShortcutView()
+                } label: {
+                    Label("配置流量自动飞行模式快捷指令", systemImage: "airplane.circle.fill")
                 }
 
                 Picker("本地回环与 VPN 策略", selection: $loopbackPolicy) {
@@ -206,8 +218,13 @@ struct LCPerformanceJITCenterView: View {
                 }
 
                 if snapshot.localDevVPNInstalled {
-                    Button(snapshot.loopbackProbe.isLocalDevVPN ? "重新触发 LocalDevVPN 连接" : "手动连接 LocalDevVPN（兜底）") {
+                    Button(snapshot.loopbackProbe.isLocalDevVPN ? "重连 LocalDevVPN（瞬时回调）" : "一键开启 LocalDevVPN（瞬时回调）") {
                         _ = LCLocalDevVPNCoordinator.shared.requestConnectLocalDevVPN(resumeClassicMode: nil)
+                    }
+                    if snapshot.loopbackProbe.isLocalDevVPN {
+                        Button("一键断开 LocalDevVPN", role: .destructive) {
+                            _ = LCLocalDevVPNCoordinator.shared.requestDisconnectLocalDevVPN()
+                        }
                     }
                 }
 
@@ -1006,50 +1023,24 @@ struct LCLoopbackProxyGuideView: View {
     @AppStorage(LCLoopbackPolicy.sideStoreAutoCheckKey, store: LCUtils.appGroupUserDefault)
     private var sideStoreAutoCheckLoopback = true
 
+    @AppStorage(LCCellularJITSettings.autoAirplaneKey, store: LCUtils.appGroupUserDefault)
+    private var cellularAutoAirplaneJIT = false
+
     @State private var probe: LCLoopbackProbeResult?
     @State private var isProbing = false
     @State private var copiedTag: String?
     @State private var alertMessage = ""
     @State private var showAlert = false
 
+    private let shadowrocketRawURL = "https://raw.githubusercontent.com/123huaiyy/LiveContainer-Ultimate/main/loopback-overrides/shadowrocket-loopback.sgmodule"
+    private let surgeRawURL = "https://raw.githubusercontent.com/123huaiyy/LiveContainer-Ultimate/main/loopback-overrides/surge-loopback.sgmodule"
+    private let loonRawURL = "https://raw.githubusercontent.com/123huaiyy/LiveContainer-Ultimate/main/loopback-overrides/loon-loopback.lpx"
     private let clashRawURL = "https://raw.githubusercontent.com/123huaiyy/LiveContainer-Ultimate/main/loopback-overrides/clashmi-mihomo-loopback.yaml"
     private let stashRawURL = "https://raw.githubusercontent.com/123huaiyy/LiveContainer-Ultimate/main/loopback-overrides/stash-loopback.stoverride"
-    private let loonRawURL = "https://raw.githubusercontent.com/123huaiyy/LiveContainer-Ultimate/main/loopback-overrides/loon-loopback.plugin"
-    private let surgeRawURL = "https://raw.githubusercontent.com/123huaiyy/LiveContainer-Ultimate/main/loopback-overrides/surge-loopback.sgmodule"
 
-    private let clashSnippet = """
-    # 仅开启 TUN 并追加 10.7.0.1 回环，绝不影响原节点与翻墙分流
-    tun:
-      enable: true
-      loopback-address:
-        - 10.7.0.1
-    """
-
-    private let stashSnippet = """
-    name: SideStore / LiveContainer 本地回环 (10.7.0.1)
-    desc: 仅追加 TUN 10.7.0.1 本地回环，绝不影响原有节点与翻墙分流规则。
-
-    tun:
-      loopback-address:
-        - 10.7.0.1
-    """
-
-    private let loonSnippet = """
-    #!name=SideStore / LiveContainer 本地回环 (10.7.0.1)
-    #!desc=仅启用 10.7.0.1 本地回环反射，绝不影响原有节点与翻墙分流规则。
-    #!system=iOS
-
-    [General]
-    include-tun = 10.7.0.1/32
-    ipv6-vif = off
-
-    [IP Rewrite]
-    10.7.0.1 = reflect
-    """
-
-    private let surgeSnippet = """
-    #!name=SideStore / LiveContainer 本地回环 (10.7.0.1)
-    #!desc=仅启用 10.7.0.1 本地回环反射，绝不影响原有节点与翻墙分流规则。
+    private let shadowrocketSnippet = """
+    #!name=LiveContainer / SideStore 本地回环 (10.7.0.1)
+    #!desc=启用 10.7.0.1/32 TUN 包含路由与本地反射（需 Shadowrocket 2.2.91+；导入后在「配置 -> 模块」开启并重连代理，或直接在「设置 -> 其它」打开「包含路由 10.7.0.1/32」）。
     #!system=ios
 
     [General]
@@ -1060,21 +1051,72 @@ struct LCLoopbackProxyGuideView: View {
     10.7.0.1 = reflect
     """
 
+    private let surgeSnippet = """
+    #!name=LiveContainer / SideStore 本地回环 (10.7.0.1)
+    #!desc=仅启用 10.7.0.1 本地回环反射（需 Surge iOS 5.23.0+ 并开启 VIF/增强模式），绝不影响原有节点与翻墙分流规则。
+    #!requirement=CORE_VERSION>=6010000 && SYSTEM=='iOS'
+
+    [General]
+    ipv6-vif = disabled
+    tun-included-routes = %INSERT% 10.7.0.1/32
+
+    [IP Rewrite]
+    10.7.0.1 = reflect
+    """
+
+    private let loonSnippet = """
+    #!name=LiveContainer / SideStore 本地回环 (10.7.0.1)
+    #!desc=仅启用 10.7.0.1 本地回环反射（需 Loon 3.5.3 Build 1007+），绝不影响原有节点与翻墙分流规则。
+    #!loon_version=3.5.3(1007)
+    #!system=iOS
+
+    [General]
+    ipv6-vif = off
+    include-tun = 10.7.0.1/32
+
+    [IP Rewrite]
+    10.7.0.1 = reflect
+    """
+
+    private let clashSnippet = """
+    # ClashMi / Mihomo 最小增量覆写（不覆盖原节点与分流）
+    # 导入后需在「我的配置 -> 当前订阅 -> 编辑配置」中勾选启用，并重连 VPN
+    tun:
+      loopback-address:
+        - 10.7.0.1
+    """
+
+    private let stashSnippet = """
+    name: LiveContainer / SideStore 本地回环 (10.7.0.1)
+    desc: 追加 TUN 10.7.0.1 本地回环并关闭隧道 IPv6 干扰（导入启用后需断开重连 Stash）。
+
+    ipv6: false
+    tun:
+      enable: true
+      loopback-address:
+        - 10.7.0.1
+    """
+
     private func isAppInstalled(scheme: String) -> Bool {
         guard let url = URL(string: "\(scheme)://") else { return false }
         return UIApplication.shared.canOpenURL(url)
     }
 
-    private func openOverrideScheme(schemePrefix: String, rawURL: String, fallbackAppName: String) {
-        let encoded = rawURL.addingPercentEncoding(withAllowedCharacters: .urlQueryAllowed) ?? rawURL
+    private func openOverrideScheme(schemePrefix: String, rawURL: String, fallbackAppName: String, postStepsHint: String) {
+        let encoded = LCURLQueryEncoder.encodeValue(rawURL)
         guard let targetURL = URL(string: "\(schemePrefix)\(encoded)") else { return }
         if UIApplication.shared.canOpenURL(targetURL) {
             UIApplication.shared.open(targetURL)
         } else {
             UIPasteboard.general.string = rawURL
-            alertMessage = "未检测到已安装 \(fallbackAppName)，已自动为你复制覆写链接到剪贴板，可直接在代理软件的「覆写 / 插件 / 模块」中粘贴导入。\n\n该配置为纯增量覆写，不会影响原有翻墙节点和分流规则。"
+            alertMessage = "未检测到已安装 \(fallbackAppName)，已自动复制覆写链接到剪贴板。\n\n\(postStepsHint)"
             showAlert = true
         }
+    }
+
+    private func openRawScheme(_ urlString: String) {
+        guard let url = URL(string: urlString), UIApplication.shared.canOpenURL(url) else { return }
+        UIApplication.shared.open(url)
     }
 
     private func localOverrideFileURL(filename: String, content: String) -> URL {
@@ -1085,7 +1127,7 @@ struct LCLoopbackProxyGuideView: View {
 
     var body: some View {
         Form {
-            // MARK: Live 4-Item Probe
+            // MARK: Live 5-Item Probe
             Section {
                 if isProbing {
                     HStack(spacing: 10) {
@@ -1095,6 +1137,11 @@ struct LCLoopbackProxyGuideView: View {
                             .foregroundColor(.secondary)
                     }
                 } else if let probe {
+                    probeRow(
+                        title: "当前网络环境",
+                        value: probe.networkSummaryText,
+                        ok: !probe.isCellularOnly
+                    )
                     probeRow(
                         title: "活动隧道网卡 / 路由 IP",
                         value: probe.interfaceName.isEmpty && probe.localIP.isEmpty
@@ -1145,13 +1192,20 @@ struct LCLoopbackProxyGuideView: View {
                     Button {
                         _ = LCLocalDevVPNCoordinator.shared.requestConnectLocalDevVPN(resumeClassicMode: nil)
                     } label: {
-                        Label("手动连接 LocalDevVPN（兜底）", systemImage: "shield.lefthalf.filled")
+                        Label("一键开启 / 重连 LocalDevVPN（兜底）", systemImage: "shield.lefthalf.filled")
+                    }
+                    if probe?.isLocalDevVPN == true {
+                        Button(role: .destructive) {
+                            _ = LCLocalDevVPNCoordinator.shared.requestDisconnectLocalDevVPN()
+                        } label: {
+                            Label("一键断开 LocalDevVPN", systemImage: "shield.slash")
+                        }
                     }
                 }
             } header: {
                 Text("实时本地回环检测（10.7.0.1）")
             } footer: {
-                Text("同时探测 UDP 回环与 TCP 10.7.0.1:62078 真实 lockdownd 握手，避免普通代理 TUN 假建连误报。只要代理本地回环或 LocalDevVPN 任一实测通过，都会直接刷新 SideStore 或激活 JIT，无需切换 VPN。")
+                Text("同时探测 UDP 回环与 TCP 10.7.0.1:62078 真实 lockdownd 握手，避免普通代理 TUN 假建连误报。只有本页出现绿勾，代理回环才算真正生效。")
             }
 
             // MARK: Policy Selection
@@ -1164,66 +1218,208 @@ struct LCLoopbackProxyGuideView: View {
                 if UserDefaults.sideStoreExist() {
                     Toggle("进入 SideStore 前自动检测回环", isOn: $sideStoreAutoCheckLoopback)
                 }
+                Toggle("纯流量自动飞行模式开 JIT（快捷指令联动）", isOn: $cellularAutoAirplaneJIT)
+                NavigationLink {
+                    LCCellularAirplaneShortcutView()
+                } label: {
+                    Label("配置流量自动飞行模式快捷指令", systemImage: "airplane.circle.fill")
+                }
             } header: {
-                Text("回环与 LocalDevVPN 策略")
+                Text("回环、LocalDevVPN 与流量策略")
             } footer: {
-                Text("推荐保持默认「自动：本地回环优先，LocalDevVPN 兜底」：代理软件已配好 10.7.0.1 回环时完全不打扰加速器，直接刷新或开 JIT；仅在回环不通时才自动拉起 LocalDevVPN 兜底。")
+                Text("推荐保持「自动：本地回环优先，LocalDevVPN 兜底」。开启「纯流量自动飞行模式开 JIT」后，检测到无 Wi-Fi 且为蜂窝流量时将自动触发系统快捷指令切飞行模式开回环，免去每次手动下拉控制中心。")
             }
 
             // MARK: One-Tap Non-Destructive Proxy Loopback Overrides
             Section {
-                Text("以下全部为「纯增量覆写 / 插件 / 模块」，只追加 10.7.0.1 本地回环反射，完全不改动你的节点订阅、代理组与翻墙分流规则。导入后请断开并重连一次代理，再回本页点击「立即重新检测」。")
-                    .font(.caption)
-                    .foregroundColor(.secondary)
+                VStack(alignment: .leading, spacing: 5) {
+                    Text("生效必看 4 步（此前“写了没效果”几乎都卡在这几步）：")
+                        .font(.caption.bold())
+                    Text("① 一键导入链接来自 GitHub，请先开启代理再点导入；没开代理请直接点右侧分享图标（↗）离线导出文件给对应代理 App。")
+                    Text("② 导入后务必在代理软件里「勾选启用」该模块/覆写（ClashMi 还需在当前订阅的「编辑配置」里勾选绑定）。")
+                    Text("③ 必须彻底断开并重新连接一次代理（且客户端需满足下方标注的最低版本，旧版会静默忽略 reflect）。")
+                    Text("④ 回到本页点「立即重新检测」，看到 UDP 或 TCP lockdownd 变绿勾才算成功。")
+                }
+                .font(.caption)
+                .foregroundColor(.secondary)
+                .padding(.vertical, 2)
 
+                // 1. Shadowrocket (2.2.91+) - Both Native Switch & One-Tap Module
+                VStack(alignment: .leading, spacing: 8) {
+                    HStack {
+                        Text("Shadowrocket（小火箭 2.2.91+）")
+                            .font(.subheadline.bold())
+                        if isAppInstalled(scheme: "shadowrocket") {
+                            Text("已安装")
+                                .font(.caption2.bold())
+                                .padding(.horizontal, 6)
+                                .padding(.vertical, 2)
+                                .background(Color.green.opacity(0.18))
+                                .foregroundColor(.green)
+                                .cornerRadius(4)
+                        }
+                        Spacer()
+                    }
+                    Text("最稳做法（免模块）：打开小火箭「设置 -> 其它 -> 包含路由 10.7.0.1/32」并重连代理即可原生反射 10.7.0.1；也可点下方一键写入 .sgmodule 模块并在「配置 -> 模块」开启。")
+                        .font(.caption)
+                        .foregroundColor(.secondary)
+                    HStack(spacing: 8) {
+                        Button {
+                            openOverrideScheme(
+                                schemePrefix: "shadowrocket://install?module=",
+                                rawURL: shadowrocketRawURL,
+                                fallbackAppName: "Shadowrocket（小火箭）",
+                                postStepsHint: "在小火箭「配置 -> 模块 -> 右上角 +」粘贴链接导入并启用，或在「设置 -> 其它」直接开启「包含路由 10.7.0.1/32」，然后重连代理。"
+                            )
+                        } label: {
+                            HStack(spacing: 5) {
+                                Image(systemName: "bolt.fill")
+                                    .font(.caption2.bold())
+                                Text("一键写入小火箭模块")
+                                    .font(.caption.bold())
+                                    .lineLimit(1)
+                            }
+                            .foregroundStyle(.white)
+                        }
+                        .buttonStyle(.borderedProminent)
+                        .controlSize(.small)
+                        .fixedSize(horizontal: true, vertical: false)
+
+                        Button {
+                            UIPasteboard.general.string = shadowrocketRawURL
+                            copiedTag = "url_sr"
+                        } label: {
+                            Text(copiedTag == "url_sr" ? "已复制" : "复制链接")
+                                .font(.caption.weight(.medium))
+                                .lineLimit(1)
+                        }
+                        .buttonStyle(.bordered)
+                        .controlSize(.small)
+                        .fixedSize(horizontal: true, vertical: false)
+
+                        if #available(iOS 16.0, *) {
+                            ShareLink(item: localOverrideFileURL(filename: "shadowrocket-loopback.sgmodule", content: shadowrocketSnippet)) {
+                                Image(systemName: "square.and.arrow.up")
+                                    .font(.caption.weight(.medium))
+                            }
+                            .buttonStyle(.bordered)
+                            .controlSize(.small)
+                        }
+                    }
+                    HStack(spacing: 8) {
+                        Button(copiedTag == "sr_cidr" ? "已复制 10.7.0.1/32" : "复制 10.7.0.1/32") {
+                            UIPasteboard.general.string = "10.7.0.1/32"
+                            copiedTag = "sr_cidr"
+                        }
+                        .font(.caption.weight(.medium))
+                        .buttonStyle(.bordered)
+                        .controlSize(.small)
+
+                        if isAppInstalled(scheme: "shadowrocket") {
+                            Button("启动小火箭 VPN") {
+                                openRawScheme("shadowrocket://connect")
+                            }
+                            .font(.caption.weight(.medium))
+                            .buttonStyle(.bordered)
+                            .controlSize(.small)
+                        }
+                    }
+                }
+                .padding(.vertical, 4)
+
+                // 2. Surge iOS 5.23.0+
+                oneTapOverrideCard(
+                    tag: "surge",
+                    appName: "Surge（iOS 5.23.0+ · 需开 VIF/增强模式）",
+                    installed: isAppInstalled(scheme: "surge"),
+                    note: "5.22 及更早版本不支持 reflect，已加入 CORE_VERSION 校验；安装后在模块页启用并重连。",
+                    actionTitle: "一键安装 Surge 模块",
+                    rawURL: surgeRawURL,
+                    exportFilename: "surge-loopback.sgmodule",
+                    exportContent: surgeSnippet,
+                    quickConnectTitle: isAppInstalled(scheme: "surge") ? "启动 Surge" : nil,
+                    quickConnectScheme: "surge:///start"
+                ) {
+                    openOverrideScheme(
+                        schemePrefix: "surge:///install-module?url=",
+                        rawURL: surgeRawURL,
+                        fallbackAppName: "Surge",
+                        postStepsHint: "请在 Surge 5.23.0+ 的模块页粘贴链接安装并开启，然后重连 Surge。"
+                    )
+                }
+
+                // 3. Loon 3.5.3 (Build 1007+)
+                oneTapOverrideCard(
+                    tag: "loon",
+                    appName: "Loon（3.5.3 Build 1007+ · .lpx 插件）",
+                    installed: isAppInstalled(scheme: "loon"),
+                    note: "需 Loon Build 1007 及以上，安装后在插件列表启用并重连 VPN。",
+                    actionTitle: "一键安装 Loon 插件",
+                    rawURL: loonRawURL,
+                    exportFilename: "loon-loopback.lpx",
+                    exportContent: loonSnippet,
+                    quickConnectTitle: isAppInstalled(scheme: "loon") ? "启动 Loon" : nil,
+                    quickConnectScheme: "loon://on"
+                ) {
+                    openOverrideScheme(
+                        schemePrefix: "loon://import?plugin=",
+                        rawURL: loonRawURL,
+                        fallbackAppName: "Loon",
+                        postStepsHint: "请在 Loon Build 1007+ 的插件页粘贴链接导入并启用，然后重连 Loon。"
+                    )
+                }
+
+                // 4. ClashMi / Mihomo
                 oneTapOverrideCard(
                     tag: "clashmi",
                     appName: "ClashMi / Mihomo（最小覆写 .yaml）",
                     installed: isAppInstalled(scheme: "clashmi") || isAppInstalled(scheme: "clash"),
-                    actionTitle: "导入 Clash 系覆写",
+                    note: "关键步骤：在 ClashMi「核心设置 -> 覆写」导入后，必须再到「我的配置 -> 当前订阅 -> 编辑配置」里勾选启用本覆写，最后断开重连 VPN！",
+                    actionTitle: isAppInstalled(scheme: "clashmi") ? "复制链接并打开 ClashMi" : "导入 Clash 覆写",
                     rawURL: clashRawURL,
                     exportFilename: "clashmi-mihomo-loopback.yaml",
-                    exportContent: clashSnippet
+                    exportContent: clashSnippet,
+                    quickConnectTitle: nil,
+                    quickConnectScheme: nil
                 ) {
-                    openOverrideScheme(schemePrefix: "clash://install-override?url=", rawURL: clashRawURL, fallbackAppName: "ClashMi / Clash")
+                    if isAppInstalled(scheme: "clashmi") {
+                        UIPasteboard.general.string = clashRawURL
+                        copiedTag = "url_clashmi"
+                        alertMessage = "已复制 ClashMi 最小覆写链接到剪贴板！\n\n请按两步操作（缺一步都会没效果）：\n1. 打开 ClashMi -> 核心设置 -> 覆写 -> 剪贴板导入；\n2. 返回「我的配置」-> 点击当前订阅右侧「...」-> 编辑配置 -> 勾选启用刚导入的覆写 -> 断开并重连 VPN。"
+                        showAlert = true
+                        openRawScheme("clashmi://")
+                    } else {
+                        openOverrideScheme(
+                            schemePrefix: "clash://install-override?url=",
+                            rawURL: clashRawURL,
+                            fallbackAppName: "ClashMi / Clash",
+                            postStepsHint: "在 ClashMi「核心设置 -> 覆写」粘贴链接导入，并在当前订阅的「编辑配置」中勾选启用，然后断开重连 VPN。"
+                        )
+                    }
                 }
 
+                // 5. Stash
                 oneTapOverrideCard(
                     tag: "stash",
                     appName: "Stash（一键覆写 .stoverride）",
                     installed: isAppInstalled(scheme: "stash"),
-                    actionTitle: "导入 Stash 覆写",
+                    note: "导入后在「覆写」页勾选启用并断开重连 Stash；若部分旧版 Stash 内核未支持 loopback-address，可改用小火箭/Surge/Loon/ClashMi 或 LocalDevVPN 兜底。",
+                    actionTitle: "一键导入 Stash 覆写",
                     rawURL: stashRawURL,
                     exportFilename: "stash-loopback.stoverride",
-                    exportContent: stashSnippet
+                    exportContent: stashSnippet,
+                    quickConnectTitle: isAppInstalled(scheme: "stash") ? "启动 Stash" : nil,
+                    quickConnectScheme: "stash://start"
                 ) {
-                    openOverrideScheme(schemePrefix: "stash://install-override?url=", rawURL: stashRawURL, fallbackAppName: "Stash")
+                    openOverrideScheme(
+                        schemePrefix: "stash://install-override?url=",
+                        rawURL: stashRawURL,
+                        fallbackAppName: "Stash",
+                        postStepsHint: "请在 Stash 的覆写页面粘贴链接导入并启用，然后重连 Stash。"
+                    )
                 }
 
-                oneTapOverrideCard(
-                    tag: "loon",
-                    appName: "Loon（一键安装插件 .plugin）",
-                    installed: isAppInstalled(scheme: "loon"),
-                    actionTitle: "安装 Loon 插件",
-                    rawURL: loonRawURL,
-                    exportFilename: "loon-loopback.plugin",
-                    exportContent: loonSnippet
-                ) {
-                    openOverrideScheme(schemePrefix: "loon://import?plugin=", rawURL: loonRawURL, fallbackAppName: "Loon")
-                }
-
-                oneTapOverrideCard(
-                    tag: "surge",
-                    appName: "Surge（增量反射模块 .sgmodule）",
-                    installed: isAppInstalled(scheme: "surge"),
-                    actionTitle: "安装 Surge 模块",
-                    rawURL: surgeRawURL,
-                    exportFilename: "surge-loopback.sgmodule",
-                    exportContent: surgeSnippet
-                ) {
-                    openOverrideScheme(schemePrefix: "surge:///install-module?url=", rawURL: surgeRawURL, fallbackAppName: "Surge")
-                }
-
+                // 6. Karing
                 VStack(alignment: .leading, spacing: 6) {
                     HStack {
                         Text("Karing（原生 TUN 回环）")
@@ -1246,14 +1442,12 @@ struct LCLoopbackProxyGuideView: View {
                         .buttonStyle(.bordered)
                         .controlSize(.small)
                     }
-                    Text("在 Karing 的 TUN 设置中关闭精简模式，填入 Loopback Address：10.7.0.1（Stack 推荐 gvisor），重连代理即可。")
+                    Text("在 Karing 的 TUN 设置中关闭精简模式，填入 Loopback Address：10.7.0.1（Stack 推荐 gvisor），断开重连代理即可。")
                         .font(.caption)
                         .foregroundColor(.secondary)
                     if isAppInstalled(scheme: "karing") {
                         Button {
-                            if let u = URL(string: "karing://") {
-                                UIApplication.shared.open(u)
-                            }
+                            openRawScheme("karing://")
                         } label: {
                             HStack(spacing: 5) {
                                 Image(systemName: "arrow.up.forward.app")
@@ -1273,75 +1467,78 @@ struct LCLoopbackProxyGuideView: View {
             } header: {
                 Text("一键覆写回环配置（不影响原代理翻墙）")
             } footer: {
-                Text("说明：ClashMi 若未响应 clash:// 协议，请点「复制链接」后在 ClashMi「核心设置 -> 覆写 -> 添加 URL」中粘贴并启用，或点右侧分享图标直接离线导入 .yaml。导入启用后请重连一次代理。")
+                Text("说明：若点击一键导入后代理软件提示下载失败（常见于未开梯子直连 GitHub），直接点每张卡片右侧的「分享图标」即可离线发送配置文件到对应代理 App 导入。")
             }
 
-            // MARK: Proxy Loopback Guides
+            // MARK: Manual Snippets & Other Proxies
             Section {
                 VStack(alignment: .leading, spacing: 6) {
-                    HStack {
-                        Text("Shadowrocket（小火箭）/ Quantumult X 兼容说明")
-                            .font(.subheadline.bold())
-                        if isAppInstalled(scheme: "shadowrocket") {
-                            Text("已安装")
-                                .font(.caption2.bold())
-                                .padding(.horizontal, 6)
-                                .padding(.vertical, 2)
-                                .background(Color.orange.opacity(0.18))
-                                .foregroundColor(.orange)
-                                .cornerRadius(4)
-                        }
-                    }
-                    Text("小火箭与 Quantumult X 的 TUN 内核目前不支持通过模块对 10.7.0.1 做三层数据包反射（单写 tun-included-routes 或 IP-CIDR,10.7.0.1/32,DIRECT 无法让 lockdownd 握手成功）。\n建议二选一：\n① 使用支持原生回环反射的代理（ClashMi / Stash / Loon / Surge / Karing）并导入上方覆写；\n② 继续使用小火箭并保持默认「自动：本地回环优先，LocalDevVPN 兜底」，平时挂小火箭，仅在续签或开 JIT 时自动用 LocalDevVPN 兜底几秒（已开 JIT 的游戏切回小火箭不会掉 JIT）。")
+                    Text("Quantumult X / 其它代理说明")
+                        .font(.subheadline.bold())
+                    Text("若使用的代理不支持三层 10.7.0.1 回环反射（或旧版软件未更新），保持默认策略「自动：本地回环优先，LocalDevVPN 兜底」即可——仅在启动 JIT 游戏或续签的一两秒自动拉起 LocalDevVPN，进游戏拿到 JIT 后随时可切回日常代理，不会掉 JIT。")
                         .font(.caption)
                         .foregroundColor(.secondary)
                 }
                 .padding(.vertical, 4)
 
                 snippetCard(
-                    tag: "clash",
-                    title: "ClashMi / Mihomo / Stash 手动覆写片段",
-                    desc: "若你习惯手动编辑覆写 YAML，只需追加以下内容即可：",
-                    code: clashSnippet
+                    tag: "sr_manual",
+                    title: "Shadowrocket / Surge 手动模块片段",
+                    desc: "小火箭 2.2.91+（更推荐直接在「设置 -> 其它」开「包含路由 10.7.0.1/32」）与 Surge 5.23+ 通用：",
+                    code: shadowrocketSnippet
                 )
 
                 snippetCard(
-                    tag: "loon",
-                    title: "Loon / Surge 手动反射片段",
-                    desc: "若你习惯手动添加本地插件/模块，粘贴以下片段即可：",
+                    tag: "loon_manual",
+                    title: "Loon (Build 1007+) 手动插件片段",
+                    desc: "在 Loon 新建本地插件粘贴以下内容，启用后重连：",
                     code: loonSnippet
                 )
+
+                snippetCard(
+                    tag: "clash_manual",
+                    title: "ClashMi / Mihomo 手动覆写片段",
+                    desc: "导入后别忘了在当前订阅的「编辑配置」中勾选启用本覆写：",
+                    code: clashSnippet
+                )
             } header: {
-                Text("小火箭说明与手动配置片段")
+                Text("手动配置片段与兼容说明")
             } footer: {
-                Text("通过代理回环刷新 SideStore 时，请确保苹果认证域名（gsa.apple.com、developerservices2.apple.com）和所选 Anisette 服务器在你的代理分流中可正常访问。")
+                Text("通过代理回环刷新 SideStore 时，请确保苹果认证域名（gsa.apple.com、developerservices2.apple.com）和所选 Anisette 服务器在代理分流中可正常访问。")
             }
 
             // MARK: Cellular Data (No Wi-Fi) Guide
             Section {
+                NavigationLink {
+                    LCCellularAirplaneShortcutView()
+                } label: {
+                    Label("配置「纯流量自动飞行模式开 JIT」（推荐）", systemImage: "airplane.circle.fill")
+                        .font(.headline)
+                }
+
                 VStack(alignment: .leading, spacing: 8) {
-                    Text("为什么纯蜂窝流量（无 Wi-Fi）下 LocalDevVPN / SideStore 常失败？")
+                    Text("为什么纯蜂窝流量（无 Wi-Fi）下 LocalDevVPN 常需要开飞行模式？")
                         .font(.subheadline.bold())
-                    Text("苹果 iOS 的无线调试服务（lockdownd / remoted）与 SideStore 底层 minimuxer 默认要求存在活跃 Wi-Fi 接口；纯流量状态下蜂窝路由还会抢占本地虚拟隧道，导致提示「无 Wi-Fi」或连接超时。")
+                    Text("iOS 的无线调试服务（lockdownd / remoted）与本地回环路由在纯蜂窝状态下容易被移动数据接口（pdp_ip0）抢占或拦截；开启飞行模式可瞬间切断蜂窝路由干扰，让 10.7.0.1 隧道立刻握手成功。")
                         .font(.caption)
                         .foregroundColor(.secondary)
 
                     Text("3 种实测可用方案：")
                         .font(.subheadline.bold())
                         .padding(.top, 4)
-                    Text("1. 内置 SideStore「蜂窝网络刷新」：打开内置 SideStore -> 设置 -> 高级设置 -> 用户自定义 (User Customizations) -> 蜂窝网络刷新 (Cellular Refresh)，按提示配置两个系统「快捷指令」（握手前自动关流量、完成后自动开流量），即可在无 Wi-Fi 时完成刷新。")
+                    Text("1. 流量自动飞行模式开 JIT（最省事）：点击上方入口配置 3 步系统「快捷指令」，以后纯流量点游戏时会自动切飞行模式 + 连 LocalDevVPN + 跳回秒开 JIT，进游戏后再关飞行模式即可恢复流量。")
                         .font(.caption)
                         .foregroundColor(.secondary)
-                    Text("2. 仅需开 JIT（无需登录 Apple ID 续签）：开启「飞行模式」临时切断蜂窝接口，再连接 LocalDevVPN 激活 JIT，进入游戏后再关闭飞行模式恢复流量。")
+                    Text("2. 内置 SideStore「蜂窝网络刷新」：打开内置 SideStore -> 设置 -> 高级设置 -> 用户自定义 (User Customizations) -> 蜂窝网络刷新 (Cellular Refresh)，按提示配置系统快捷指令即可在无 Wi-Fi 时续签。")
                         .font(.caption)
                         .foregroundColor(.secondary)
-                    Text("3. 借用热点（最稳定）：连接另一台手机或随身 Wi-Fi 的热点，即可 100% 满足 iOS 的 Wi-Fi 接口校验（即使热点本身走的是蜂窝流量）。")
+                    Text("3. 借用热点：连接另一台手机或随身 Wi-Fi 的热点，即可 100% 满足 iOS 的 Wi-Fi 接口校验。")
                         .font(.caption)
                         .foregroundColor(.secondary)
                 }
                 .padding(.vertical, 4)
             } header: {
-                Text("纯流量（无 Wi-Fi）使用说明")
+                Text("纯流量（无 Wi-Fi）自动开 JIT 与说明")
             }
         }
         .navigationTitle("本地回环与代理指南")
@@ -1386,10 +1583,13 @@ struct LCLoopbackProxyGuideView: View {
         tag: String,
         appName: String,
         installed: Bool,
+        note: String,
         actionTitle: String,
         rawURL: String,
         exportFilename: String,
         exportContent: String,
+        quickConnectTitle: String?,
+        quickConnectScheme: String?,
         onImportTap: @escaping () -> Void
     ) -> some View {
         VStack(alignment: .leading, spacing: 8) {
@@ -1407,6 +1607,10 @@ struct LCLoopbackProxyGuideView: View {
                 }
                 Spacer()
             }
+
+            Text(note)
+                .font(.caption)
+                .foregroundColor(.secondary)
 
             HStack(spacing: 8) {
                 Button {
@@ -1446,6 +1650,15 @@ struct LCLoopbackProxyGuideView: View {
                     .controlSize(.small)
                 }
             }
+
+            if let quickConnectTitle, let quickConnectScheme {
+                Button(quickConnectTitle) {
+                    openRawScheme(quickConnectScheme)
+                }
+                .font(.caption.weight(.medium))
+                .buttonStyle(.bordered)
+                .controlSize(.small)
+            }
         }
         .padding(.vertical, 4)
     }
@@ -1477,5 +1690,196 @@ struct LCLoopbackProxyGuideView: View {
                 .textSelection(.enabled)
         }
         .padding(.vertical, 4)
+    }
+}
+
+// MARK: - Cellular Auto-Airplane-Mode JIT Shortcut Configuration View
+
+struct LCCellularAirplaneShortcutView: View {
+    @AppStorage(LCCellularJITSettings.autoAirplaneKey, store: LCUtils.appGroupUserDefault)
+    private var autoAirplaneEnabled = false
+
+    @AppStorage(LCCellularJITSettings.shortcutNameKey, store: LCUtils.appGroupUserDefault)
+    private var shortcutName = LCCellularJITSettings.defaultShortcutName
+
+    @State private var probe: LCLoopbackProbeResult?
+    @State private var isProbing = false
+    @State private var copiedTag: String?
+    @State private var alertMessage = ""
+    @State private var showAlert = false
+
+    private var effectiveShortcutName: String {
+        let trimmed = shortcutName.trimmingCharacters(in: .whitespacesAndNewlines)
+        return trimmed.isEmpty ? LCCellularJITSettings.defaultShortcutName : trimmed
+    }
+
+    var body: some View {
+        Form {
+            Section {
+                HStack {
+                    Text("当前网络状态")
+                    Spacer()
+                    Text(isProbing ? "检测中..." : (probe?.networkSummaryText ?? "未知"))
+                        .font(.caption)
+                        .foregroundColor(probe?.isCellularOnly == true ? .orange : .green)
+                }
+                HStack {
+                    Text("10.7.0.1 回环状态")
+                    Spacer()
+                    Text(isProbing ? "检测中..." : (probe?.summaryText ?? "未知"))
+                        .font(.caption)
+                        .foregroundColor(probe?.isReachable == true ? .green : .secondary)
+                        .multilineTextAlignment(.trailing)
+                }
+                Button("刷新网络与回环状态") {
+                    refreshProbe()
+                }
+                .disabled(isProbing)
+            } header: {
+                Text("实时网络检测")
+            } footer: {
+                Text("仅在检测到「纯蜂窝流量（无 Wi-Fi）」且 10.7.0.1 回环未通时才会自动走飞行模式快捷指令；连着 Wi-Fi 时继续直接走原 LocalDevVPN 秒连流程，零打扰。")
+            }
+
+            Section {
+                Toggle("检测到纯流量时自动走飞行模式开 JIT", isOn: $autoAirplaneEnabled)
+
+                HStack {
+                    Text("快捷指令名称")
+                    TextField(LCCellularJITSettings.defaultShortcutName, text: $shortcutName)
+                        .multilineTextAlignment(.trailing)
+                        .textInputAutocapitalization(.never)
+                        .disableAutocorrection(true)
+                }
+
+                Button {
+                    UIPasteboard.general.string = effectiveShortcutName
+                    copiedTag = "name"
+                } label: {
+                    Label(copiedTag == "name" ? "已复制指令名称：\(effectiveShortcutName)" : "复制指令名称（\(effectiveShortcutName)）", systemImage: "doc.on.doc")
+                }
+
+                Button {
+                    let ok = LCLocalDevVPNCoordinator.shared.requestRunCellularAirplaneShortcut(
+                        resumeClassicMode: nil,
+                        customName: effectiveShortcutName
+                    )
+                    if !ok {
+                        alertMessage = "无法打开系统「快捷指令」App，请确认系统自带的「快捷指令」未被卸载。"
+                        showAlert = true
+                    }
+                } label: {
+                    Label("立即测试运行该快捷指令", systemImage: "play.circle.fill")
+                        .font(.headline)
+                }
+
+                Button {
+                    if let url = URL(string: "shortcuts://") {
+                        UIApplication.shared.open(url)
+                    }
+                } label: {
+                    Label("打开系统「快捷指令」App 新建指令", systemImage: "arrow.up.forward.app")
+                }
+            } header: {
+                Text("自动联动开关与名称")
+            } footer: {
+                Text("由于 iOS 沙盒禁止任何第三方 App 直接改系统飞行模式，但苹果自带「快捷指令」有系统特权可直接开关飞行模式；建好下面 3 步指令后即可实现纯流量一键全自动开 JIT。")
+            }
+
+            Section {
+                VStack(alignment: .leading, spacing: 8) {
+                    Text("方案 A（3 步极简·推荐）：先切飞行模式 → 再连 LocalDevVPN 秒回调")
+                        .font(.subheadline.bold())
+                    Text("在系统「快捷指令」新建一条指令，命名为「\(effectiveShortcutName)」，依次添加以下 3 个动作：")
+                        .font(.caption)
+                        .foregroundColor(.secondary)
+                    Text("1.「设定飞行模式」→ 将飞行模式设为【打开】")
+                        .font(.caption)
+                    Text("2.「等待」→ 1 秒")
+                        .font(.caption)
+                    Text("3.「打开 URL」→ 粘贴下方 LocalDevVPN 回调链接（LocalDevVPN 连通后会自动跳回 LiveContainer 秒开 JIT 并启动游戏）")
+                        .font(.caption)
+
+                    copyBar(
+                        tag: "localdev_cb",
+                        label: "复制 LocalDevVPN 回调链接",
+                        value: LCCellularJITSettings.localDevEnableCallbackURLString
+                    )
+                }
+                .padding(.vertical, 4)
+
+                VStack(alignment: .leading, spacing: 8) {
+                    Text("方案 B（备选顺序）：先开 LocalDevVPN → 再切飞行模式 → 回调本软件")
+                        .font(.subheadline.bold())
+                    Text("如果你的设备习惯先连 LocalDevVPN 再开飞行模式，则按以下 5 步编排：")
+                        .font(.caption)
+                        .foregroundColor(.secondary)
+                    Text("1.「打开 URL」→ localdevvpn://enable（或选 LocalDevVPN 的「连接」动作）")
+                        .font(.caption)
+                    Text("2.「等待」→ 1 秒")
+                        .font(.caption)
+                    Text("3.「设定飞行模式」→ 将飞行模式设为【打开】")
+                        .font(.caption)
+                    Text("4.「等待」→ 1 秒")
+                        .font(.caption)
+                    Text("5.「打开 URL」→ 粘贴下方 LiveContainer 回调链接")
+                        .font(.caption)
+
+                    copyBar(
+                        tag: "lc_cb",
+                        label: "复制 LiveContainer 回调链接",
+                        value: LCCellularJITSettings.callbackURLString
+                    )
+                }
+                .padding(.vertical, 4)
+            } header: {
+                Text("一次性配置步骤（约 30 秒）")
+            } footer: {
+                Text("提示：游戏启动并拿到 JIT 后，随时下拉控制中心关闭飞行模式即可恢复 5G/4G 流量（已激活 JIT 的进程关闭飞行模式不会掉 JIT）。两种顺序本软件均原生兼容，返回时会自动轮询等待回环就绪（最长 2.4 秒，就绪即秒启）。")
+            }
+        }
+        .navigationTitle("流量自动飞行模式开 JIT")
+        .navigationBarTitleDisplayMode(.inline)
+        .onAppear {
+            refreshProbe()
+        }
+        .alert("提示", isPresented: $showAlert) {
+            Button("确定", role: .cancel) {}
+        } message: {
+            Text(alertMessage)
+        }
+    }
+
+    private func refreshProbe() {
+        isProbing = true
+        Task {
+            let result = await LCLocalDevVPNCoordinator.probeLoopbackAsync()
+            await MainActor.run {
+                self.probe = result
+                self.isProbing = false
+            }
+        }
+    }
+
+    @ViewBuilder
+    private func copyBar(tag: String, label: String, value: String) -> some View {
+        VStack(alignment: .leading, spacing: 6) {
+            Text(value)
+                .font(.system(.caption2, design: .monospaced))
+                .padding(8)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .background(Color(UIColor.secondarySystemBackground))
+                .cornerRadius(6)
+                .textSelection(.enabled)
+            Button {
+                UIPasteboard.general.string = value
+                copiedTag = tag
+            } label: {
+                Label(copiedTag == tag ? "已复制到剪贴板" : label, systemImage: "doc.on.doc")
+                    .font(.caption.weight(.medium))
+            }
+            .buttonStyle(.bordered)
+            .controlSize(.small)
+        }
     }
 }
