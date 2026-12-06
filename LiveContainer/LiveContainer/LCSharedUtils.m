@@ -433,11 +433,42 @@ NSString* FBSOpenApplicationOptionKeyPayloadURL = @"__PayloadURL";
 }
 
 + (NSString *)liveProcessBundleIdentifier {
+    // 1. Prefer the original LiveContainer host bundle (NSBundle.mainBundle is overwritten to the
+    // guest app's bundle once a guest launches, so NSBundle.mainBundle.builtInPlugInsPath fails inside guests).
+    NSBundle *hostBundle = [NSUserDefaults respondsToSelector:@selector(lcMainBundle)] ? NSUserDefaults.lcMainBundle : nil;
+    if (hostBundle) {
+        if ([hostBundle.bundlePath hasSuffix:@".appex"]) {
+            NSString *siblingPath = [hostBundle.bundlePath.stringByDeletingLastPathComponent stringByAppendingPathComponent:@"LiveProcess.appex"];
+            NSBundle *siblingBundle = [NSBundle bundleWithPath:siblingPath];
+            if (siblingBundle.bundleIdentifier.length > 0) {
+                return siblingBundle.bundleIdentifier;
+            }
+            if ([hostBundle.bundlePath hasSuffix:@"/LiveProcess.appex"] && hostBundle.bundleIdentifier.length > 0) {
+                return hostBundle.bundleIdentifier;
+            }
+        } else if (hostBundle.builtInPlugInsPath.length > 0) {
+            NSBundle *hostLiveProcess = [NSBundle bundleWithPath:[hostBundle.builtInPlugInsPath stringByAppendingPathComponent:@"LiveProcess.appex"]];
+            if (hostLiveProcess.bundleIdentifier.length > 0) {
+                return hostLiveProcess.bundleIdentifier;
+            }
+        }
+    }
+
+    // 2. Fallback to current NSBundle.mainBundle (works before overwriteMainNSBundle or in standalone extensions)
     NSBundle *liveProcessBundle = [NSBundle bundleWithPath:[NSBundle.mainBundle.builtInPlugInsPath stringByAppendingPathComponent:@"LiveProcess.appex"]];
-    if (liveProcessBundle) {
+    if (liveProcessBundle.bundleIdentifier.length > 0) {
         return liveProcessBundle.bundleIdentifier;
     }
 
+    // 3. Fallback to <hostBundleIdentifier>.LiveProcess (supports paid dev certs & custom bundle IDs)
+    if (hostBundle.bundleIdentifier.length > 0 && ![hostBundle.bundlePath hasSuffix:@".appex"]) {
+        NSString *derivedID = [hostBundle.bundleIdentifier stringByAppendingString:@".LiveProcess"];
+        if ([NSExtension extensionWithIdentifier:derivedID error:nil]) {
+            return derivedID;
+        }
+    }
+
+    // 4. Legacy SideStore TeamID-suffixed fallback
     NSString *teamID = LCSharedUtils.teamIdentifier;
     if (teamID.length > 0) {
         NSString *bundleID = [NSString stringWithFormat:@"com.kdt.livecontainer.%@.LiveProcess", teamID];

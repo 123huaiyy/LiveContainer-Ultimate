@@ -51,9 +51,13 @@
 ## 二、JIT 引擎选择与普通游戏 / JIT 游戏分流
 
 1. 进入 **设置 -> JIT -> JIT 启用器（JIT Enabler）**：
-   - **Ultimate 版默认优先选中**：`StikJIT (内置)`。
+   - **Ultimate 版默认优先选中**：`内置 StikDebug（自动匹配游戏脚本）`（同时提供 `StikJIT (内置)`）。
    - **备用选项完整保留**：`StikDebug (外置备用)`、`StikDebug (Another LiveContainer/Multitask)`、`StosDebug`、`SideStore`、`JitStreamer-EB`、`SideJITServer`。
-2. **智能按需分流**：
+2. **模拟器内直接检测与一键触发内置 StikDebug（单任务 + 多任务全支持）**：
+   - 在 LiveContainer 内运行的模拟器（如 MeloNX、DolphiniOS、Manic EMU、Folium、Provenance、RetroArch、PPSSPP、Flycast、UTM、ARMSX2、Amethyst/PojavLauncher 等），即使**手机未安装外置 StikDebug**，其内部调用 `canOpenURL("stikdebug://")` / `openURL("stikdebug://...")` 也会被自动识别并路由到内置 StikDebug / StikJIT 2.0.1 引擎（支持单任务与多任务浮窗模式，多任务下自动转发至宿主 LiveContainer 执行）。
+   - 若你从旧版原版 LiveContainer 升级且设置仍停留在外置 StikDebug，当本机未安装独立 StikDebug 时会自动无缝兜底到内置引擎；如本机已安装独立 StikDebug 则继续尊重外置选择。
+   - 对 iOS 26 / 27 TXM 设备，交互式脚本（`universal.js` / `legacy.js`）会在包装前自动核验真实 TXM 状态并匹配对应模拟器脚本；若启动阶段已附加交互式脚本，模拟器启动后再次请求 `stikdebug://` 也会安全幂等返回，避免重复附加报错。
+3. **智能按需分流**：
    - 直接读取每款游戏原有的 **以 JIT 启动（`isJITNeeded`）** 开关及快捷指令 `&jit=true/false` 参数。
    - **普通游戏（关闭 `isJITNeeded`）**：完全不初始化、不拉起 StikJIT 引擎，零额外开销直接启动。
    - **JIT 游戏（开启 `isJITNeeded`）**：按真实事件回调顺序完成：

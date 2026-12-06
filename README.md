@@ -61,8 +61,12 @@
   - *注：Shadowrocket（小火箭）与 Quantumult X 的 TUN 内核目前不支持通过模块对 `10.7.0.1` 做三层包反射，继续使用小火箭时保持默认「本地回环优先 + LocalDevVPN 兜底」策略即可（已开 JIT 的游戏切回小火箭不会掉 JIT）。*
 - **纯蜂窝流量使用指引**：内置纯流量下开启「蜂窝网络刷新」/ 飞行模式 / 个人热点的完整说明。
 
-### 5. 双引擎内置 JIT + 本机无线自配对 + 三项内存权限保留 + 游戏模式
-- **双引擎内置 JIT**：完整内置 **StikDebug 3.2.2**（`StikDebugApp.framework`）与无头 **StikJIT 2.0.1**（`StikJITHeadless.framework`，支持 iOS 17.4 ~ iOS 26/27 及 5 文件 Cryptex DDI），支持按游戏独立指定脚本与 `hasTXM` / `resume_app` 兼容层。
+### 5. 双引擎内置 JIT + 模拟器内置检测兼容 + 本机无线自配对 + 三项内存权限保留 + 游戏模式
+- **双引擎内置 JIT 与模拟器全场景兼容**：完整内置 **StikDebug 3.2.2**（`StikDebugApp.framework`）与无头 **StikJIT 2.0.1**（`StikJITHeadless.framework`，支持 iOS 17.4 ~ iOS 26/27 及 5 文件 Cryptex DDI）。
+  - 修复客体模拟器内调用 `stikdebug://` / `stikjit://` 时因 `NSBundle.mainBundle` 被覆盖导致付费证书/自定义 Bundle ID 找不到 `LiveProcess.appex` 的问题；
+  - 完善单任务与多任务（`LiveProcess` 自动转发宿主）双模式拦截，兼容 `enable-jit` / `enableJIT` / 裸 `stikdebug://` / 旧版 `openURL:`，未装外置 StikDebug 时自动无缝兜底到内置引擎；
+  - 交互式脚本包装前先探测真实 TXM/SPTM 状态（杜绝 iOS 26/27 设备误注入 `hasTXM() == false`），内置防重复 `vAttach` 保护，并扩展支持 MeloNX、DolphiniOS、Manic EMU、Folium、Cytrus、Azahar、Provenance、RetroArch、PPSSPP、Flycast、UTM、ARMSX2、Amethyst/PojavLauncher 等主流模拟器的名称与 Bundle ID 自动匹配。
+- **未开 LocalDevVPN 底部液态玻璃零卡顿**：拆分无网络探测的轻量诊断接口，将 `10.7.0.1` 回环探测与配对状态检查全面移至后台异步执行，并对设置页所有 `NavigationLink` 目标页启用懒加载，彻底消除未开 LocalDevVPN 时切换底部液态玻璃 Tab 的主线程卡顿。
 - **原生本机无线自配对（`StikPairFFI`）**：内置 Rust 编译的 `StikPairFFI.xcframework`，iOS 26/27 设备端免电脑完成无线自配对并一键同步至内置 SideStore / 导出给 LocalDevVPN。
 - **三项内存权限源码级保留 + 免费账号优雅回退**：移植 `SideSign` 权限保留补丁（`increased-memory-limit`、`extended-virtual-addressing`、`increased-debugging-memory-limit`）与免费开发者账号 `FetchProvisioningProfilesOperation` 两级自动回退。
 - **系统游戏模式 & 性能与 JIT 中心**：默认支持 `LSSupportsGameMode` / `GCSupportsGameMode` / ProMotion 高刷，并在设置页顶部集中提供内存与权限核对、回环实测、配对与 DDI 管理、脚本库与脱敏诊断报告导出。

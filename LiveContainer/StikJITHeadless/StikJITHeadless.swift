@@ -81,12 +81,12 @@ public final class StikJITWrapper: NSObject {
         CFNotificationCenterPostNotification(CFNotificationCenterGetDarwinNotifyCenter(), name, nil, nil, true)
     }
 
-    private static func wrapInteractiveScriptSource(_ rawSource: String) -> StikJIT.Script {
+    private static func wrapInteractiveScriptSource(_ rawSource: String, hasTXM: Bool) -> StikJIT.Script {
         var body = rawSource
         if body.hasPrefix("\u{FEFF}") {
             body.removeFirst()
         }
-        let hasTXMJS = (StikJIT.isTXMPresent ?? false) ? "true" : "false"
+        let hasTXMJS = hasTXM ? "true" : "false"
         let shim = """
         if (typeof hasTXM !== 'function') {
             globalThis.hasTXM = function() { return \(hasTXMJS); };
@@ -123,46 +123,46 @@ public final class StikJITWrapper: NSObject {
         return .customBase64(Data(combined.utf8).base64EncodedString())
     }
 
-    private static func resolveScript(_ scriptJs: String?, forceScript: Bool) -> (script: StikJIT.Script, isInteractive: Bool) {
+    private static func resolveScript(_ scriptJs: String?, forceScript: Bool, hasTXM: Bool) -> (script: StikJIT.Script, isInteractive: Bool) {
         let raw = scriptJs?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
         if raw.isEmpty {
             if forceScript {
                 if let src = resolveBundledScriptSource(named: "universal.js") {
-                    return (wrapInteractiveScriptSource(src), true)
+                    return (wrapInteractiveScriptSource(src, hasTXM: hasTXM), true)
                 }
                 return (.universal, true)
             }
             return (.customBase64(attachOnlyScriptBase64), false)
         }
-        switch raw {
-        case "/Frameworks/StikJIT.framework/universal.js", "universal.js", "universal":
+        switch raw.lowercased() {
+        case "/frameworks/stikjit.framework/universal.js", "universal.js", "universal":
             if let src = resolveBundledScriptSource(named: "universal.js") {
-                return (wrapInteractiveScriptSource(src), true)
+                return (wrapInteractiveScriptSource(src, hasTXM: hasTXM), true)
             }
             return (.universal, true)
-        case "/Frameworks/StikJIT.framework/legacy.js", "legacy.js", "legacy":
+        case "/frameworks/stikjit.framework/legacy.js", "legacy.js", "legacy":
             if let src = resolveBundledScriptSource(named: "legacy.js") {
-                return (wrapInteractiveScriptSource(src), true)
+                return (wrapInteractiveScriptSource(src, hasTXM: hasTXM), true)
             }
             return (.legacy, true)
-        case "/Geode.js", "Geode.js", "Geode", "/Frameworks/StikDebugApp.framework/Geode.js":
+        case "/geode.js", "geode.js", "geode", "/frameworks/stikdebugapp.framework/geode.js":
             if let src = resolveBundledScriptSource(named: "Geode.js") {
-                return (wrapInteractiveScriptSource(src), true)
+                return (wrapInteractiveScriptSource(src, hasTXM: hasTXM), true)
             }
             return (.universal, true)
-        case "/maciOS.js", "maciOS.js", "maciOS", "/Frameworks/StikDebugApp.framework/maciOS.js":
+        case "/macios.js", "macios.js", "macios", "/frameworks/stikdebugapp.framework/macios.js":
             if let src = resolveBundledScriptSource(named: "maciOS.js") {
-                return (wrapInteractiveScriptSource(src), true)
+                return (wrapInteractiveScriptSource(src, hasTXM: hasTXM), true)
             }
             return (.universal, true)
         default:
             if raw.hasPrefix("/"), FileManager.default.fileExists(atPath: raw),
                let src = try? String(contentsOfFile: raw, encoding: .utf8), !src.isEmpty {
-                return (wrapInteractiveScriptSource(src), true)
+                return (wrapInteractiveScriptSource(src, hasTXM: hasTXM), true)
             }
-            if let decodedData = Data(base64Encoded: raw),
+            if let decodedData = Data(base64Encoded: raw, options: .ignoreUnknownCharacters),
                let src = String(data: decodedData, encoding: .utf8), !src.isEmpty {
-                return (wrapInteractiveScriptSource(src), true)
+                return (wrapInteractiveScriptSource(src, hasTXM: hasTXM), true)
             }
             return (.customBase64(raw), true)
         }
@@ -217,7 +217,6 @@ public final class StikJITWrapper: NSObject {
     ) -> NSDictionary {
         return serialQueue.sync {
             let ddiPaths = DDIPaths.default(in: ddiPath)
-            let resolved = resolveScript(scriptJs, forceScript: forceScript)
             let effectiveTimeout = timeout > 0 ? timeout : 5.0
             let config = StikJIT.Configuration(connectionTimeout: effectiveTimeout)
 
@@ -232,6 +231,61 @@ public final class StikJITWrapper: NSObject {
                 }
                 logs.append(clean)
             }
+
+            let trimmedInput = scriptJs?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+            let wantsInteractive = !trimmedInput.isEmpty || forceScript
+            var resolvedTXM: Bool
+            if let knownTXM = StikJIT.isTXMPresent {
+                resolvedTXM = knownTXM
+            } else if wantsInteractive {
+                // Resolve real TXM/SPTM presence before wrapping interactive scripts so universal.js / legacy.js
+                // never receive a false hasTXM() == false on iOS 26/27 TXM devices in a fresh LiveProcess.
+                let readiness = StikJIT.prepareDevice(
+                    pairingFile: pairingFile,
+                    paths: ddiPaths,
+                    configuration: config
+                ) { stage in
+                    let name = stageName(stage)
+                    lastStage = name
+                    appendLog("[stage] \(name)")
+                }
+                switch readiness {
+                case .ready(let secState):
+                    let osMajor = ProcessInfo.processInfo.operatingSystemVersion.majorVersion
+                    resolvedTXM = secState.isTXMPresent ?? StikJIT.isTXMPresent ?? (osMajor >= 26)
+                case .unreachable(let reason):
+                    appendLog("[error] \(reason)")
+                    return [
+                        "success": false,
+                        "error": reason,
+                        "stage": lastStage,
+                        "scriptMode": "interactive_script",
+                        "txmState": txmStateString(StikJIT.isTXMPresent),
+                        "ddiMounted": false,
+                        "ddiCache": cachedDDISummary(at: ddiPaths),
+                        "version": frameworkVersion,
+                        "logs": logs,
+                    ]
+                case .preparationFailed(let reason):
+                    appendLog("[error] \(reason)")
+                    return [
+                        "success": false,
+                        "error": reason,
+                        "stage": lastStage,
+                        "scriptMode": "interactive_script",
+                        "txmState": txmStateString(StikJIT.isTXMPresent),
+                        "ddiMounted": false,
+                        "ddiCache": cachedDDISummary(at: ddiPaths),
+                        "version": frameworkVersion,
+                        "logs": logs,
+                    ]
+                }
+            } else {
+                let osMajor = ProcessInfo.processInfo.operatingSystemVersion.majorVersion
+                resolvedTXM = osMajor >= 26
+            }
+
+            let resolved = resolveScript(scriptJs, forceScript: forceScript, hasTXM: resolvedTXM)
 
             do {
                 try StikJIT.enableJIT(
@@ -249,10 +303,15 @@ public final class StikJITWrapper: NSObject {
                     progress: { line in
                         if resolved.isInteractive && !didNotifyAttach {
                             let trimmed = line.trimmingCharacters(in: .whitespacesAndNewlines)
-                            if trimmed == "__LC_ATTACHED_OK__" ||
-                                (trimmed.hasPrefix("attach_response = ") &&
-                                 !trimmed.hasPrefix("attach_response = E") &&
-                                 trimmed != "attach_response =") {
+                            let lower = trimmed.lowercased()
+                            let isAttachSignal = (trimmed == "__LC_ATTACHED_OK__")
+                                || (trimmed.hasPrefix("attach_response = ")
+                                    && !trimmed.hasPrefix("attach_response = E")
+                                    && trimmed != "attach_response =")
+                                || lower.contains("attached to pid")
+                                || lower.contains("waiting for brk")
+                                || lower.contains("waiting for breakpoint")
+                            if isAttachSignal {
                                 didNotifyAttach = true
                                 postAttachedNotification(for: pid)
                                 if trimmed == "__LC_ATTACHED_OK__" {

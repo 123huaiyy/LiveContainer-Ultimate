@@ -58,12 +58,27 @@ static NSArray<NSString *> *LCRequiredDDIFilenames(BOOL usesCryptex) {
     ];
 }
 
+static NSBundle *LCHostMainAppBundle(void) {
+    NSBundle *lcMain = [NSUserDefaults respondsToSelector:@selector(lcMainBundle)] ? NSUserDefaults.lcMainBundle : nil;
+    NSBundle *base = lcMain ?: NSBundle.mainBundle;
+    if ([base.bundlePath hasSuffix:@".appex"]) {
+        NSString *appPath = base.bundlePath.stringByDeletingLastPathComponent.stringByDeletingLastPathComponent;
+        NSBundle *appBundle = [NSBundle bundleWithPath:appPath];
+        if (appBundle) return appBundle;
+    }
+    return base;
+}
+
 static NSString *LCResolveBundledDDISuitePath(BOOL usesCryptex) {
     NSString *suite = LCCurrentDDISuiteName(usesCryptex);
     NSFileManager *fm = NSFileManager.defaultManager;
     NSMutableArray<NSString *> *roots = [NSMutableArray array];
+    NSString *hostPath = LCHostMainAppBundle().bundlePath;
+    if (hostPath.length > 0) {
+        [roots addObject:[hostPath stringByAppendingPathComponent:@"BundledDDI"]];
+    }
     NSString *mainPath = NSBundle.mainBundle.bundlePath;
-    if (mainPath.length > 0) {
+    if (mainPath.length > 0 && ![mainPath isEqualToString:hostPath]) {
         [roots addObject:[mainPath stringByAppendingPathComponent:@"BundledDDI"]];
         [roots addObject:[[mainPath stringByAppendingPathComponent:@"../../BundledDDI"] stringByStandardizingPath]];
     }
@@ -151,7 +166,11 @@ static BOOL LCHostHasEntitlement(CFStringRef key) {
 }
 
 static NSDictionary *LCReadProvisioningProfileEntitlements(NSString **profileStatusOut) {
-    NSString *profilePath = [NSBundle.mainBundle pathForResource:@"embedded" ofType:@"mobileprovision"];
+    NSBundle *hostBundle = LCHostMainAppBundle();
+    NSString *profilePath = [hostBundle pathForResource:@"embedded" ofType:@"mobileprovision"];
+    if (!profilePath || ![NSFileManager.defaultManager fileExistsAtPath:profilePath]) {
+        profilePath = [NSBundle.mainBundle pathForResource:@"embedded" ofType:@"mobileprovision"];
+    }
     if (!profilePath || ![NSFileManager.defaultManager fileExistsAtPath:profilePath]) {
         if (profileStatusOut) *profileStatusOut = @"missing";
         return @{};
@@ -567,6 +586,15 @@ static NSMutableSet<NSExtension *> *LCActiveInteractiveExtensions(void) {
     return activeSet;
 }
 
+static NSMutableSet<NSNumber *> *LCActiveInteractivePIDs(void) {
+    static NSMutableSet<NSNumber *> *activePIDs = nil;
+    static dispatch_once_t onceToken;
+    dispatch_once(&onceToken, ^{
+        activePIDs = [NSMutableSet set];
+    });
+    return activePIDs;
+}
+
 @interface LCStikJITAttachObserver : NSObject
 @property (nonatomic, copy) void (^onAttached)(void);
 @property (nonatomic, assign) CFNotificationName darwinName;
@@ -613,7 +641,27 @@ static void LCStikJITDarwinAttachCallback(CFNotificationCenterRef center,
 #endif
 }
 
++ (BOOL)hasActiveInteractiveJITForPID:(pid_t)pid {
+    if (pid <= 0) return NO;
+    NSMutableSet<NSNumber *> *activePIDs = LCActiveInteractivePIDs();
+    @synchronized (activePIDs) {
+        return [activePIDs containsObject:@(pid)];
+    }
+}
+
++ (NSDictionary *)detectLocalDevVPNInterface {
+    return LCDetectLocalDevVPNInterface();
+}
+
++ (NSDictionary *)inspectHostEntitlementsAndMemoryFast {
+    return [self lc_inspectHostEntitlementsAndMemoryWithVPNProbe:NO];
+}
+
 + (NSDictionary *)inspectHostEntitlementsAndMemory {
+    return [self lc_inspectHostEntitlementsAndMemoryWithVPNProbe:YES];
+}
+
++ (NSDictionary *)lc_inspectHostEntitlementsAndMemoryWithVPNProbe:(BOOL)includeVPNProbe {
     // 1. Live Mach memory metrics (phys_footprint, peak, Jetsam available headroom)
     task_vm_info_data_t vmInfo;
     mach_msg_type_number_t count = TASK_VM_INFO_COUNT;
@@ -650,18 +698,19 @@ static void LCStikJITDarwinAttachCallback(CFNotificationCenterRef center,
     };
 
     // 4. Info.plist Game Mode & ProMotion checks
-    NSDictionary *info = NSBundle.mainBundle.infoDictionary ?: @{};
+    NSBundle *hostBundle = LCHostMainAppBundle();
+    NSDictionary *info = hostBundle.infoDictionary ?: @{};
     NSDictionary *infoChecks = @{
         @"LSSupportsGameMode": @([info[@"LSSupportsGameMode"] boolValue]),
         @"GCSupportsGameMode": @([info[@"GCSupportsGameMode"] boolValue]),
         @"LSApplicationCategoryType": info[@"LSApplicationCategoryType"] ?: @"",
         @"CADisableMinimumFrameDurationOnPhone": @([info[@"CADisableMinimumFrameDurationOnPhone"] boolValue]),
-        @"CFBundleIdentifier": NSBundle.mainBundle.bundleIdentifier ?: @"",
+        @"CFBundleIdentifier": hostBundle.bundleIdentifier ?: @"",
         @"CFBundleShortVersionString": info[@"CFBundleShortVersionString"] ?: @"",
     };
 
-    // 5. LocalDevVPN interface detection
-    NSDictionary *vpnInfo = LCDetectLocalDevVPNInterface();
+    // 5. LocalDevVPN interface detection (skipped in fast mode to avoid main-thread socket polling)
+    NSDictionary *vpnInfo = includeVPNProbe ? LCDetectLocalDevVPNInterface() : @{};
 
     // 6. LiveProcess helper availability
     NSString *liveProcessID = [LCSharedUtils liveProcessBundleIdentifier];
@@ -761,27 +810,33 @@ static void LCStikJITDarwinAttachCallback(CFNotificationCenterRef center,
 
     NSUserDefaults *sharedDefaults = LCSharedUserDefaults();
     BOOL isPrimary = (!lcAppUrlScheme || lcAppUrlScheme.length == 0 || [lcAppUrlScheme isEqualToString:@"livecontainer"]);
-    if (isPrimary) {
-        char *rawSS = sandbox_extension_issue_file(APP_SANDBOX_READ_WRITE, ssDocsPath.fileSystemRepresentation, 0);
-        if (rawSS) {
-            ssToken = [NSString stringWithUTF8String:rawSS];
-            free(rawSS);
+    // Always try issuing fresh sandbox tokens from the current process first (works in both primary LC
+    // and secondary/custom-scheme LC instances that own their own Documents directory), falling back
+    // to cached shared tokens when the path belongs to primary LiveContainer.
+    char *rawSS = sandbox_extension_issue_file(APP_SANDBOX_READ_WRITE, ssDocsPath.fileSystemRepresentation, 0);
+    if (rawSS) {
+        ssToken = [NSString stringWithUTF8String:rawSS];
+        free(rawSS);
+        if (isPrimary) {
             [sharedDefaults setObject:ssToken forKey:cachedKey];
-            [tokens addObject:ssToken];
         }
-        char *rawStik = sandbox_extension_issue_file(APP_SANDBOX_READ_WRITE, stikDirPath.fileSystemRepresentation, 0);
-        if (rawStik) {
-            NSString *stikToken = [NSString stringWithUTF8String:rawStik];
-            free(rawStik);
-            [sharedDefaults setObject:stikToken forKey:@"LCStikJITDirSandboxExtension"];
-            [tokens addObject:stikToken];
-        }
+        [tokens addObject:ssToken];
     } else {
         NSString *savedSS = [sharedDefaults stringForKey:cachedKey];
         if (savedSS.length > 0) {
             ssToken = savedSS;
             [tokens addObject:savedSS];
         }
+    }
+    char *rawStik = sandbox_extension_issue_file(APP_SANDBOX_READ_WRITE, stikDirPath.fileSystemRepresentation, 0);
+    if (rawStik) {
+        NSString *stikToken = [NSString stringWithUTF8String:rawStik];
+        free(rawStik);
+        if (isPrimary) {
+            [sharedDefaults setObject:stikToken forKey:@"LCStikJITDirSandboxExtension"];
+        }
+        [tokens addObject:stikToken];
+    } else {
         NSString *savedStik = [sharedDefaults stringForKey:@"LCStikJITDirSandboxExtension"];
         if (savedStik.length > 0) {
             [tokens addObject:savedStik];
@@ -859,44 +914,49 @@ static void LCStikJITDarwinAttachCallback(CFNotificationCenterRef center,
         );
     }
 
+    void (^releaseInteractiveTracking)(void) = ^{
+        if (!returnOnAttach) return;
+        NSMutableSet *activeSet = LCActiveInteractiveExtensions();
+        @synchronized (activeSet) {
+            [activeSet removeObject:ext];
+        }
+        if (targetPID > 0) {
+            NSMutableSet *activePIDs = LCActiveInteractivePIDs();
+            @synchronized (activePIDs) {
+                [activePIDs removeObject:@(targetPID)];
+            }
+        }
+    };
+
     if (returnOnAttach) {
         NSMutableSet *activeSet = LCActiveInteractiveExtensions();
         @synchronized (activeSet) {
             [activeSet addObject:ext];
         }
+        if (targetPID > 0) {
+            NSMutableSet *activePIDs = LCActiveInteractivePIDs();
+            @synchronized (activePIDs) {
+                [activePIDs addObject:@(targetPID)];
+            }
+        }
     }
 
     ext.requestCompletionBlock = ^(NSUUID *uuid, NSArray *extensionItems) {
         (void)uuid;
-        if (returnOnAttach) {
-            NSMutableSet *activeSet = LCActiveInteractiveExtensions();
-            @synchronized (activeSet) {
-                [activeSet removeObject:ext];
-            }
-        }
+        releaseInteractiveTracking();
         NSExtensionItem *first = [extensionItems.firstObject isKindOfClass:NSExtensionItem.class] ? extensionItems.firstObject : nil;
         NSDictionary *res = [first.userInfo isKindOfClass:NSDictionary.class] ? first.userInfo : @{@"success": @YES};
         signalDone(res, nil);
     };
     ext.requestCancellationBlock = ^(NSUUID *uuid, NSError *jitError) {
         (void)uuid;
-        if (returnOnAttach) {
-            NSMutableSet *activeSet = LCActiveInteractiveExtensions();
-            @synchronized (activeSet) {
-                [activeSet removeObject:ext];
-            }
-        }
+        releaseInteractiveTracking();
         NSDictionary *res = [jitError.userInfo[@"stikjitResult"] isKindOfClass:NSDictionary.class] ? jitError.userInfo[@"stikjitResult"] : nil;
         signalDone(res, jitError);
     };
     ext.requestInterruptionBlock = ^(NSUUID *uuid) {
         (void)uuid;
-        if (returnOnAttach) {
-            NSMutableSet *activeSet = LCActiveInteractiveExtensions();
-            @synchronized (activeSet) {
-                [activeSet removeObject:ext];
-            }
-        }
+        releaseInteractiveTracking();
         NSError *interruptErr = [NSError errorWithDomain:@"StikJIT"
                                                     code:2
                                                 userInfo:@{NSLocalizedDescriptionKey: @"LiveProcess helper hosting StikJIT exited unexpectedly."}];
@@ -905,6 +965,7 @@ static void LCStikJITDarwinAttachCallback(CFNotificationCenterRef center,
 
     [ext beginExtensionRequestWithInputItems:@[item] completion:^(NSUUID *uuid) {
         if (!uuid) {
+            releaseInteractiveTracking();
             NSError *startErr = [NSError errorWithDomain:@"StikJIT"
                                                     code:3
                                                 userInfo:@{NSLocalizedDescriptionKey: @"Failed to start LiveProcess helper request."}];
@@ -1225,38 +1286,130 @@ static void LCStikJITDarwinAttachCallback(CFNotificationCenterRef center,
 
 + (NSString *)autoStikDebugScriptForAppName:(NSString *)appName {
     if (appName.length == 0) return @"";
-    static NSDictionary<NSString *, NSString *> *map = nil;
+    static NSString *const kUniversal = @"/Frameworks/StikJIT.framework/universal.js";
+    static NSString *const kLegacy = @"/Frameworks/StikJIT.framework/legacy.js";
+    static NSDictionary<NSString *, NSString *> *exactMap = nil;
+    static NSArray<NSArray<NSString *> *> *substringRules = nil;
+    static NSArray<NSArray<NSString *> *> *tokenRules = nil;
     static dispatch_once_t onceToken;
     dispatch_once(&onceToken, ^{
-        NSString *universal = @"/Frameworks/StikJIT.framework/universal.js";
-        NSString *legacy = @"/Frameworks/StikJIT.framework/legacy.js";
-        map = @{
+        exactMap = @{
             @"geode": @"/Geode.js",
             @"macios": @"/maciOS.js",
-            @"utm": legacy,
-            @"dolphinios": legacy,
-            @"flycast": legacy,
-            @"armsx2 ios": legacy,
-            @"amethyst": universal,
-            @"andarium": universal,
-            @"melonx": universal,
-            @"xenios": universal,
-            @"melocafe": universal,
-            @"manic emu": universal,
-            @"dukex": universal,
-            @"tachyonu": universal,
-            @"touchhle": universal,
-            @"hyperhle": universal,
-            @"applesauce": universal,
-            @"rpcs3": universal,
-            @"aetherps4": universal,
-            @"husk": universal,
-            @"utsuro": universal,
-            @"henge": universal,
+            @"utm": kLegacy,
+            @"utm se": kLegacy,
+            @"dolphinios": kLegacy,
+            @"dolphin": kLegacy,
+            @"flycast": kLegacy,
+            @"armsx2": kLegacy,
+            @"armsx2 ios": kLegacy,
+            @"play!": kUniversal,
+            @"amethyst": kUniversal,
+            @"pojavlauncher": kUniversal,
+            @"andarium": kUniversal,
+            @"melonx": kUniversal,
+            @"melovertex": kUniversal,
+            @"xenios": kUniversal,
+            @"melocafe": kUniversal,
+            @"manic emu": kUniversal,
+            @"manicemu": kUniversal,
+            @"folium": kUniversal,
+            @"cytrus": kUniversal,
+            @"azahar": kUniversal,
+            @"lime3ds": kUniversal,
+            @"limon": kUniversal,
+            @"provenance": kUniversal,
+            @"retroarch": kUniversal,
+            @"ppsspp": kUniversal,
+            @"dukex": kUniversal,
+            @"tachyonu": kUniversal,
+            @"touchhle": kUniversal,
+            @"hyperhle": kUniversal,
+            @"applesauce": kUniversal,
+            @"rpcs3": kUniversal,
+            @"aetherps4": kUniversal,
+            @"husk": kUniversal,
+            @"utsuro": kUniversal,
+            @"henge": kUniversal,
+            @"nxnative": kUniversal,
+            @"consolight": kUniversal,
         };
+        // Unambiguous substrings matched against display name, executable name, or bundle identifier
+        substringRules = @[
+            @[@"geode", @"/Geode.js"],
+            @[@"macios", @"/maciOS.js"],
+            @[@"dolphinios", kLegacy],
+            @[@"flycast", kLegacy],
+            @[@"armsx2", kLegacy],
+            @[@"utmapp", kLegacy],
+            @[@"melonx", kUniversal],
+            @[@"melovertex", kUniversal],
+            @[@"melocafe", kUniversal],
+            @[@"manicemu", kUniversal],
+            @[@"manic emu", kUniversal],
+            @[@"folium", kUniversal],
+            @[@"cytrus", kUniversal],
+            @[@"azahar", kUniversal],
+            @[@"lime3ds", kUniversal],
+            @[@"limon", kUniversal],
+            @[@"provenance", kUniversal],
+            @[@"retroarch", kUniversal],
+            @[@"ppsspp", kUniversal],
+            @[@"amethyst", kUniversal],
+            @[@"pojav", kUniversal],
+            @[@"andarium", kUniversal],
+            @[@"xenios", kUniversal],
+            @[@"dukex", kUniversal],
+            @[@"tachyonu", kUniversal],
+            @[@"touchhle", kUniversal],
+            @[@"hyperhle", kUniversal],
+            @[@"applesauce", kUniversal],
+            @[@"rpcs3", kUniversal],
+            @[@"aetherps4", kUniversal],
+            @[@"nxnative", kUniversal],
+            @[@"consolight", kUniversal],
+            @[@"virtualapplications.play", kUniversal],
+        ];
+        // Short tokens matched only on word/dot/hyphen boundaries to avoid false positives
+        tokenRules = @[
+            @[@"utm", kLegacy],
+            @[@"dolphin", kLegacy],
+            @[@"husk", kUniversal],
+            @[@"utsuro", kUniversal],
+            @[@"henge", kUniversal],
+            @[@"citra", kUniversal],
+            @[@"idos", kUniversal],
+        ];
     });
+
     NSString *lower = [appName.lowercaseString stringByTrimmingCharactersInSet:[NSCharacterSet whitespaceAndNewlineCharacterSet]];
-    return map[lower] ?: @"";
+    if (lower.length == 0) return @"";
+
+    NSString *direct = exactMap[lower];
+    if (direct.length > 0) return direct;
+
+    // Strip spaces/underscores/hyphens for compact matching (e.g. "Manic-EMU" / "MeloNX Beta")
+    NSString *compact = [[[lower stringByReplacingOccurrencesOfString:@" " withString:@""]
+                                 stringByReplacingOccurrencesOfString:@"-" withString:@""]
+                                 stringByReplacingOccurrencesOfString:@"_" withString:@""];
+    NSString *compactDirect = exactMap[compact];
+    if (compactDirect.length > 0) return compactDirect;
+
+    for (NSArray<NSString *> *rule in substringRules) {
+        NSString *needle = rule[0];
+        if ([lower containsString:needle] || [compact containsString:needle]) {
+            return rule[1];
+        }
+    }
+
+    NSCharacterSet *separators = [NSCharacterSet characterSetWithCharactersInString:@" .-_:/()[]"];
+    NSArray<NSString *> *tokens = [lower componentsSeparatedByCharactersInSet:separators];
+    for (NSArray<NSString *> *rule in tokenRules) {
+        if ([tokens containsObject:rule[0]]) {
+            return rule[1];
+        }
+    }
+    return @"";
 }
 
 @end

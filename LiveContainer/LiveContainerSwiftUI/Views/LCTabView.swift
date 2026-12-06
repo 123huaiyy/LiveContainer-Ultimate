@@ -115,6 +115,10 @@ struct LCTabView: View {
                 LCLocalDevVPNCoordinator.shared.resumePendingLaunchIfReady(requireActiveTunnel: true, waitForSettle: true)
                 return
             }
+            if host == "enable-jit-pid" {
+                handleForwardedMultitaskJITURL(url: url)
+                return
+            }
             LCLocalDevVPNCoordinator.shared.resumePendingLaunchIfReady(requireActiveTunnel: false, waitForSettle: true)
             dispatchURL(url: url)
         }
@@ -154,6 +158,71 @@ struct LCTabView: View {
         } while(false)
 
         sharedModel.deepLink = url
+    }
+
+    func handleForwardedMultitaskJITURL(url: URL) {
+        guard let comp = URLComponents(url: url, resolvingAgainstBaseURL: false) else {
+            return
+        }
+        var targetPID: Int32 = 0
+        var script = ""
+        var appName = ""
+        var bundleId = ""
+        var explicitForce = false
+        for item in comp.queryItems ?? [] {
+            let k = item.name.lowercased()
+            let v = item.value?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+            guard !v.isEmpty else { continue }
+            switch k {
+            case "pid":
+                if let p = Int32(v), p > 0 { targetPID = p }
+            case "script":
+                script = v
+            case "app-name", "appname":
+                appName = v
+            case "bundle-id", "bundleid":
+                bundleId = v
+            case "force":
+                explicitForce = (v == "1" || v.lowercased() == "true")
+            default:
+                break
+            }
+        }
+        guard targetPID > 0 else { return }
+        if NSExtension.hasActiveInteractiveJIT(forPID: targetPID) {
+            return
+        }
+        let defaults = LCUtils.appGroupUserDefault
+        if script.isEmpty || script == "auto" {
+            var matched = ""
+            for candidate in [appName, bundleId] where !candidate.isEmpty {
+                let res = NSExtension.autoStikDebugScript(forAppName: candidate) ?? ""
+                if !res.isEmpty {
+                    matched = res
+                    break
+                }
+            }
+            script = matched
+        }
+        let hostScheme = LCUtils.appUrlScheme() ?? "livecontainer"
+        let docPath = LCPath.docPath.path
+        let forceScript = explicitForce || !script.isEmpty || defaults.bool(forKey: "LCStikJITForceScript")
+        let finalScript = script
+        DispatchQueue.global(qos: .userInitiated).async {
+            let err = NSExtension.spawnStikJIT(
+                withHostURLScheme: hostScheme,
+                docPath: docPath,
+                script: finalScript,
+                forceScript: forceScript,
+                targetPID: targetPID
+            )
+            if let err, !err.isEmpty {
+                DispatchQueue.main.async {
+                    self.errorInfo = "内置 StikDebug 启用多任务 JIT 失败：\(err)"
+                    self.errorShow = true
+                }
+            }
+        }
     }
     
     func closeDuplicatedWindow() {

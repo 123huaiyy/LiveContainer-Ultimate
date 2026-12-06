@@ -97,6 +97,7 @@ struct LCSettingsView: View {
     @EnvironmentObject private var sharedModel : SharedModel
     
     @State private var isViewAppeared = false
+    @State private var pairingStatus: LCPairingFileStatus? = nil
     
     let storeName = LCUtils.getStoreName()
     
@@ -110,7 +111,9 @@ struct LCSettingsView: View {
             Form {
                 Section {
                     NavigationLink {
-                        LCPerformanceJITCenterView()
+                        LCLazyNavigationDestination {
+                            LCPerformanceJITCenterView()
+                        }
                     } label: {
                         VStack(alignment: .leading, spacing: 3) {
                             Label("性能与 JIT 中心", systemImage: "gauge.with.dots.needle.67percent")
@@ -137,7 +140,9 @@ struct LCSettingsView: View {
                     }
 
                     NavigationLink {
-                        LCLoopbackProxyGuideView()
+                        LCLazyNavigationDestination {
+                            LCLoopbackProxyGuideView()
+                        }
                     } label: {
                         Label("本地回环检测与代理共存 / 流量指南", systemImage: "network.badge.shield.half.filled")
                     }
@@ -198,7 +203,9 @@ struct LCSettingsView: View {
                         }
                         
                         NavigationLink {
-                            LCJITLessDiagnoseView()
+                            LCLazyNavigationDestination {
+                                LCJITLessDiagnoseView()
+                            }
                         } label: {
                             Text("lc.settings.jitlessDiagnose".loc)
                         }
@@ -212,7 +219,9 @@ struct LCSettingsView: View {
                 if (store != .Unknown && store != .ADP) || LCUtils.isAppGroupAltStoreLike() {
                     Section{
                         NavigationLink {
-                            LCMultiLCManagementView()
+                            LCLazyNavigationDestination {
+                                LCMultiLCManagementView()
+                            }
                         } label: {
                             if sharedModel.multiLCStatus == 0 {
                                 Text("lc.settings.multiLC".loc)
@@ -225,7 +234,9 @@ struct LCSettingsView: View {
                         
                         if(sharedModel.multiLCStatus == 2) {
                             NavigationLink {
-                                LCJITLessDiagnoseView()
+                                LCLazyNavigationDestination {
+                                    LCJITLessDiagnoseView()
+                                }
                             } label: {
                                 Text("lc.settings.jitlessDiagnose".loc)
                             }
@@ -238,7 +249,9 @@ struct LCSettingsView: View {
                 if #available(iOS 16.1, *) {
                     Section {
                         NavigationLink {
-                            LCMultitaskSettingView()
+                            LCLazyNavigationDestination {
+                                LCMultitaskSettingView()
+                            }
                         } label: {
                             Text("lc.appBanner.multitask".loc)
                         }
@@ -272,14 +285,19 @@ struct LCSettingsView: View {
                         Text("lc.settings.jitEnabler".loc)
                     }
                     if JITEnabler == .StikJITHeadless || JITEnabler == .StikDebugBuiltIn {
-                        let pairingStatus = LCPairingFileManager.inspectStatus()
                         HStack {
                             Text("内置 StikJIT / StikDebug 配对状态")
                             Spacer()
-                            Text(pairingStatus.summaryText)
-                                .font(.caption)
-                                .foregroundColor(pairingStatus.isReadyForBuiltInStikJIT ? .green : .orange)
-                                .multilineTextAlignment(.trailing)
+                            if let pairingStatus {
+                                Text(pairingStatus.summaryText)
+                                    .font(.caption)
+                                    .foregroundColor(pairingStatus.isReadyForBuiltInStikJIT ? .green : .orange)
+                                    .multilineTextAlignment(.trailing)
+                            } else {
+                                Text("检测中...")
+                                    .font(.caption)
+                                    .foregroundColor(.secondary)
+                            }
                         }
                         if UserDefaults.stikDebugExist() {
                             Button {
@@ -289,12 +307,16 @@ struct LCSettingsView: View {
                             }
                         }
                         NavigationLink {
-                            LCOnDevicePairingView()
+                            LCLazyNavigationDestination {
+                                LCOnDevicePairingView()
+                            }
                         } label: {
                             Label("iOS 27 本机无线自配对（免电脑）", systemImage: "iphone.radiowaves.left.and.right")
                         }
                         NavigationLink {
-                            LCPerformanceJITCenterView()
+                            LCLazyNavigationDestination {
+                                LCPerformanceJITCenterView()
+                            }
                         } label: {
                             Text("管理配对文件、DDI、LocalDevVPN 与游戏脚本")
                         }
@@ -387,13 +409,17 @@ struct LCSettingsView: View {
                 Section {
                     if sharedModel.multiLCStatus != 2 {
                         NavigationLink {
-                            LCStorageManagementView()
+                            LCLazyNavigationDestination {
+                                LCStorageManagementView()
+                            }
                         } label: {
                             Text("lc.settings.storageManagement".loc)
                         }
                     }
                     NavigationLink {
-                        LCDataManagementView()
+                        LCLazyNavigationDestination {
+                            LCDataManagementView()
+                        }
                     } label: {
                         Text("lc.settings.dataManagement".loc)
                     }
@@ -561,6 +587,7 @@ struct LCSettingsView: View {
         }
         .navigationViewStyle(StackNavigationViewStyle())
         .onAppear() {
+            refreshPairingStatusAsync()
             if !isViewAppeared {
                 guard sharedModel.selectedTab == .settings, let link = sharedModel.deepLink else { return }
                 sharedModel.deepLink = nil
@@ -568,10 +595,30 @@ struct LCSettingsView: View {
                 isViewAppeared = true
             }
         }
+        .onChange(of: sharedModel.selectedTab) { newTab in
+            if newTab == .settings {
+                refreshPairingStatusAsync()
+            }
+        }
+        .onChange(of: JITEnabler) { _ in
+            refreshPairingStatusAsync()
+        }
         .onChange(of: sharedModel.deepLink) { link in
             guard sharedModel.selectedTab == .settings, let link else { return }
             sharedModel.deepLink = nil
             handleURL(url: link)
+        }
+    }
+
+    private func refreshPairingStatusAsync() {
+        guard JITEnabler == .StikJITHeadless || JITEnabler == .StikDebugBuiltIn else {
+            return
+        }
+        DispatchQueue.global(qos: .userInitiated).async {
+            let status = LCPairingFileManager.inspectStatus()
+            DispatchQueue.main.async {
+                self.pairingStatus = status
+            }
         }
     }
     

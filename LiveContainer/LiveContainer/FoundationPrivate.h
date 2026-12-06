@@ -30,6 +30,9 @@
 + (BOOL)hasGetTaskAllowEntitlement;
 + (BOOL)isCurrentProcessDebugged;
 + (NSDictionary *)inspectHostEntitlementsAndMemory;
++ (NSDictionary *)inspectHostEntitlementsAndMemoryFast;
++ (NSDictionary *)detectLocalDevVPNInterface;
++ (BOOL)hasActiveInteractiveJITForPID:(pid_t)pid;
 + (NSString *)spawnStikJITWithHostURLScheme:(NSString *)lcAppUrlScheme docPath:(NSString *)docPath script:(NSString *)script;
 + (NSString *)spawnStikJITWithHostURLScheme:(NSString *)lcAppUrlScheme
                                     docPath:(NSString *)docPath

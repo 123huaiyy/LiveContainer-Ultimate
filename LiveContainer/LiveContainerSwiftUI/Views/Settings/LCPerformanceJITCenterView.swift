@@ -13,7 +13,7 @@ import UniformTypeIdentifiers
 struct LCPerformanceJITCenterView: View {
     @EnvironmentObject private var sharedModel: SharedModel
 
-    @State private var snapshot = LCUltimateDiagnosticSnapshot.capture()
+    @State private var snapshot = LCUltimateDiagnosticSnapshot.capture(includeVPNProbe: false)
     @State private var isBusy = false
     @State private var busyStatus = ""
     @State private var alertTitle = ""
@@ -100,7 +100,7 @@ struct LCPerformanceJITCenterView: View {
                 row("StikJIT 版本", snapshot.stikJITVersion)
                 row("当前进程 CS_DEBUGGED", snapshot.csDebugged ? "已激活" : "未激活（启动 JIT 游戏时按需激活）")
                 row("TXM / SPTM 状态", snapshot.txmLabel)
-                row("当前网络环境", snapshot.loopbackProbe.networkSummaryText)
+                row("当前网络环境", snapshot.vpnProbeCompleted ? snapshot.loopbackProbe.networkSummaryText : "正在检测...")
                 row("10.7.0.1 本地回环", vpnSummary)
                 row("回环与 VPN 策略", loopbackPolicy.shortName)
                 row("流量自动飞行模式", cellularAutoAirplaneJIT ? "已开启（\(cellularShortcutName.isEmpty ? LCCellularJITSettings.defaultShortcutName : cellularShortcutName)）" : "未开启")
@@ -145,7 +145,9 @@ struct LCPerformanceJITCenterView: View {
                 }
 
                 NavigationLink {
-                    LCLoopbackProxyGuideView()
+                    LCLazyNavigationDestination {
+                        LCLoopbackProxyGuideView()
+                    }
                 } label: {
                     Label("本地回环检测与代理共存 / 流量指南", systemImage: "network.badge.shield.half.filled")
                 }
@@ -153,7 +155,9 @@ struct LCPerformanceJITCenterView: View {
                 Toggle("纯流量自动飞行模式开 JIT（快捷指令联动）", isOn: $cellularAutoAirplaneJIT)
 
                 NavigationLink {
-                    LCCellularAirplaneShortcutView()
+                    LCLazyNavigationDestination {
+                        LCCellularAirplaneShortcutView()
+                    }
                 } label: {
                     Label("配置流量自动飞行模式快捷指令", systemImage: "airplane.circle.fill")
                 }
@@ -187,7 +191,7 @@ struct LCPerformanceJITCenterView: View {
                         if newMode == .bundled {
                             seedBundledDDINow(forceOverwrite: false, silent: true)
                         } else {
-                            snapshot = LCUltimateDiagnosticSnapshot.capture()
+                            refreshSnapshotAsync()
                         }
                     }
 
@@ -229,21 +233,28 @@ struct LCPerformanceJITCenterView: View {
                 }
 
                 Button("刷新并检查内存权限") {
-                    snapshot = LCUltimateDiagnosticSnapshot.capture()
-                    presentInfo(
-                        title: "权限与内存核对完成",
-                        message: "物理内存：\(LCUltimateDiagnosticSnapshot.formatBytes(snapshot.physicalMemoryBytes))\n"
-                            + "当前占用：\(LCUltimateDiagnosticSnapshot.formatBytes(snapshot.footprintBytes))\n"
-                            + "剩余可用：\(LCUltimateDiagnosticSnapshot.formatBytes(snapshot.availableMemoryBytes))\n"
-                            + "Increased Memory Limit：签名=\(snapshot.signedIncreasedMemory ? "有" : "无") / 描述文件=\(profileBoolText(snapshot.profileIncreasedMemory))\n"
-                            + "Extended Virtual Addressing：签名=\(snapshot.signedExtendedVA ? "有" : "无") / 描述文件=\(profileBoolText(snapshot.profileExtendedVA))\n"
-                            + "Increased Debugging Memory：签名=\(snapshot.signedIncreasedDebugMemory ? "有" : "无") / 描述文件=\(profileBoolText(snapshot.profileIncreasedDebugMemory))"
-                    )
+                    Task {
+                        let fresh = await LCUltimateDiagnosticSnapshot.captureAsync(includeVPNProbe: true)
+                        await MainActor.run {
+                            self.snapshot = fresh
+                            self.presentInfo(
+                                title: "权限与内存核对完成",
+                                message: "物理内存：\(LCUltimateDiagnosticSnapshot.formatBytes(fresh.physicalMemoryBytes))\n"
+                                    + "当前占用：\(LCUltimateDiagnosticSnapshot.formatBytes(fresh.footprintBytes))\n"
+                                    + "剩余可用：\(LCUltimateDiagnosticSnapshot.formatBytes(fresh.availableMemoryBytes))\n"
+                                    + "Increased Memory Limit：签名=\(fresh.signedIncreasedMemory ? "有" : "无") / 描述文件=\(self.profileBoolText(fresh.profileIncreasedMemory))\n"
+                                    + "Extended Virtual Addressing：签名=\(fresh.signedExtendedVA ? "有" : "无") / 描述文件=\(self.profileBoolText(fresh.profileExtendedVA))\n"
+                                    + "Increased Debugging Memory：签名=\(fresh.signedIncreasedDebugMemory ? "有" : "无") / 描述文件=\(self.profileBoolText(fresh.profileIncreasedDebugMemory))"
+                            )
+                        }
+                    }
                 }
 
                 // Pairing file actions
                 NavigationLink {
-                    LCOnDevicePairingView()
+                    LCLazyNavigationDestination {
+                        LCOnDevicePairingView()
+                    }
                 } label: {
                     Label("iOS 27 本机无线自配对（免电脑）", systemImage: "iphone.radiowaves.left.and.right")
                         .font(.headline)
@@ -256,7 +267,7 @@ struct LCPerformanceJITCenterView: View {
                     Button("一键复用内置 SideStore 配对文件") {
                         do {
                             let kind = try LCPairingFileManager.copyFromBuiltInSideStore()
-                            snapshot = LCUltimateDiagnosticSnapshot.capture()
+                            refreshSnapshotAsync()
                             presentInfo(title: "复用成功", message: "已从内置 SideStore 复制配对文件（格式：\(kind.rawValue)）至 Documents/StikJIT/pairingFile.plist。")
                         } catch {
                             presentInfo(title: "操作失败", message: error.localizedDescription)
@@ -272,7 +283,7 @@ struct LCPerformanceJITCenterView: View {
                     Button("删除已导入的 StikJIT 配对文件", role: .destructive) {
                         do {
                             try LCPairingFileManager.removeStikJITPairingFile()
-                            snapshot = LCUltimateDiagnosticSnapshot.capture()
+                            refreshSnapshotAsync()
                             presentInfo(title: "已删除", message: "已移除 Documents/StikJIT/pairingFile.plist 并重置就绪状态。")
                         } catch {
                             presentInfo(title: "删除失败", message: error.localizedDescription)
@@ -281,14 +292,16 @@ struct LCPerformanceJITCenterView: View {
                 }
 
                 NavigationLink {
-                    LCJITScriptsManagerView()
+                    LCLazyNavigationDestination {
+                        LCJITScriptsManagerView()
+                    }
                 } label: {
                     Text("管理各游戏 JIT 脚本")
                 }
 
                 Button("清理可安全释放的启动器缓存") {
                     let result = LCPerformanceOptimizer.releaseLauncherResources(clearTemporaryFiles: true)
-                    snapshot = LCUltimateDiagnosticSnapshot.capture()
+                    refreshSnapshotAsync()
                     presentInfo(
                         title: "缓存已清理",
                         message: "清理前内存占用：\(LCUltimateDiagnosticSnapshot.formatBytes(result.beforeBytes))\n清理后内存占用：\(LCUltimateDiagnosticSnapshot.formatBytes(result.afterBytes))\n（仅清理启动器图片/网络缓存与临时文件，不触碰游戏存档与模组。）"
@@ -306,8 +319,19 @@ struct LCPerformanceJITCenterView: View {
                 }
 
                 Button("导出脱敏诊断日志") {
-                    reportText = snapshot.sanitizedReportText()
-                    showReportSheet = true
+                    if snapshot.vpnProbeCompleted {
+                        reportText = snapshot.sanitizedReportText()
+                        showReportSheet = true
+                    } else {
+                        Task {
+                            let fresh = await LCUltimateDiagnosticSnapshot.captureAsync(includeVPNProbe: true)
+                            await MainActor.run {
+                                self.snapshot = fresh
+                                self.reportText = fresh.sanitizedReportText()
+                                self.showReportSheet = true
+                            }
+                        }
+                    }
                 }
             } header: {
                 Text("诊断与管理操作")
@@ -330,9 +354,14 @@ struct LCPerformanceJITCenterView: View {
         .navigationTitle("性能与 JIT 中心")
         .navigationBarTitleDisplayMode(.inline)
         .onAppear {
-            snapshot = LCUltimateDiagnosticSnapshot.capture()
-            if ddiSourceMode == .bundled && snapshot.ddiBundledAvailable && snapshot.ddiCachedFilesCount < snapshot.ddiRequiredFilesCount && !isBusy {
-                seedBundledDDINow(forceOverwrite: false, silent: true)
+            Task {
+                let fresh = await LCUltimateDiagnosticSnapshot.captureAsync(includeVPNProbe: true)
+                await MainActor.run {
+                    self.snapshot = fresh
+                    if self.ddiSourceMode == .bundled && fresh.ddiBundledAvailable && fresh.ddiCachedFilesCount < fresh.ddiRequiredFilesCount && !self.isBusy {
+                        self.seedBundledDDINow(forceOverwrite: false, silent: true)
+                    }
+                }
             }
         }
         .fileImporter(
@@ -345,7 +374,7 @@ struct LCPerformanceJITCenterView: View {
                 guard let url = urls.first else { return }
                 do {
                     let kind = try LCPairingFileManager.importPairingFile(from: url)
-                    snapshot = LCUltimateDiagnosticSnapshot.capture()
+                    refreshSnapshotAsync()
                     let extraHint = kind == .lockdown
                         ? "\n\n注意：该文件为旧版 Lockdown 格式，StikJIT 2.0.1 需要 RemotePairing 格式，建议在上方使用「iOS 27 本机无线自配对」重新生成。"
                         : ""
@@ -378,7 +407,19 @@ struct LCPerformanceJITCenterView: View {
         "\(snapshot.caDisableMinFrameDuration ? "已启用" : "未配置") · 屏幕上限 \(snapshot.maxScreenFPS) Hz"
     }
 
+    private func refreshSnapshotAsync(includeVPNProbe: Bool = true) {
+        Task {
+            let fresh = await LCUltimateDiagnosticSnapshot.captureAsync(includeVPNProbe: includeVPNProbe)
+            await MainActor.run {
+                self.snapshot = fresh
+            }
+        }
+    }
+
     private var vpnSummary: String {
+        if !snapshot.vpnProbeCompleted {
+            return "正在检测 10.7.0.1 本地回环..."
+        }
         let probe = snapshot.loopbackProbe
         if probe.isReachable {
             return probe.summaryText
@@ -395,7 +436,7 @@ struct LCPerformanceJITCenterView: View {
         LCUtils.openSideStoreWithLoopbackCheck(autoRefreshAll: true) { msg in
             self.isBusy = false
             self.busyStatus = ""
-            self.snapshot = LCUltimateDiagnosticSnapshot.capture()
+            self.refreshSnapshotAsync()
             if msg.contains("未安装 LocalDevVPN") || msg.contains("仅代理本地回环") {
                 self.presentInfo(title: "本地回环与 SideStore", message: msg)
             }
@@ -480,64 +521,67 @@ struct LCPerformanceJITCenterView: View {
         let docPath = LCPath.docPath.path
         DispatchQueue.global(qos: .userInitiated).async {
             let result = (NSExtension.runStikJITUtilityOperation(operation, docPath: docPath, timeout: 5.0) as? [String: Any]) ?? [:]
-            DispatchQueue.main.async {
-                self.isBusy = false
-                self.busyStatus = ""
-                self.snapshot = LCUltimateDiagnosticSnapshot.capture()
+            Task {
+                let fresh = await LCUltimateDiagnosticSnapshot.captureAsync(includeVPNProbe: true)
+                await MainActor.run {
+                    self.isBusy = false
+                    self.busyStatus = ""
+                    self.snapshot = fresh
 
-                let ok = (result["success"] as? Bool) ?? false
-                let readiness = (result["readiness"] as? String) ?? ""
-                let reason = (result["reason"] as? String) ?? (result["error"] as? String) ?? ""
-                let txm = (result["txmState"] as? String) ?? "unknown"
-                let mounted = (result["ddiMounted"] as? Bool) ?? false
+                    let ok = (result["success"] as? Bool) ?? false
+                    let readiness = (result["readiness"] as? String) ?? ""
+                    let reason = (result["reason"] as? String) ?? (result["error"] as? String) ?? ""
+                    let txm = (result["txmState"] as? String) ?? "unknown"
+                    let mounted = (result["ddiMounted"] as? Bool) ?? false
 
-                if operation == "prepareDevice" {
-                    if readiness == "ready" || ok {
-                        self.presentInfo(
-                            title: "内置 StikJIT 环境就绪",
-                            message: "10.7.0.1 本地回环连通正常（\(self.snapshot.loopbackProbe.summaryText)），DDI 已挂载。\nTXM/SPTM 状态：\(txm)\nStikJIT 版本：\(LCEditionInfo.stikJITVersion)"
-                        )
-                    } else if readiness == "unreachable" {
-                        self.presentInfo(
-                            title: "设备暂不可达 (Unreachable)",
-                            message: "未能连接到 10.7.0.1 RSD 隧道：\n\(reason)\n\n请确认代理本地回环（10.7.0.1）或 LocalDevVPN 已开启，且系统已开启开发者模式。"
-                        )
-                    } else {
-                        self.presentInfo(
-                            title: "准备未完成",
-                            message: reason.isEmpty ? "未知错误" : reason
-                        )
-                    }
-                } else if operation == "checkDDI" {
-                    if ok {
-                        self.presentInfo(
-                            title: "DDI 状态检测结果",
-                            message: "DDI 挂载状态：\(mounted ? "已挂载" : "未挂载")\nTXM/SPTM：\(txm)"
-                        )
-                    } else {
-                        self.presentInfo(title: "DDI 检测失败", message: reason.isEmpty ? "无法连接设备或配对文件不可用" : reason)
-                    }
-                } else if operation == "downloadDDI" {
-                    if ok {
-                        self.ddiSourceMode = .online
-                        self.presentInfo(
-                            title: "在线 DDI 下载完成",
-                            message: "已从 GitHub 下载并写入当前系统对应的最新 DDI（本地缓存 \(self.snapshot.ddiCachedFilesCount)/\(self.snapshot.ddiRequiredFilesCount) 个文件），来源模式已切换为「在线下载」。\n\n如需切回离线包，随时可点击「使用 / 恢复内置离线 DDI」。"
-                        )
-                    } else {
-                        self.presentInfo(
-                            title: "在线 DDI 下载失败",
-                            message: "\(reason.isEmpty ? "无法连接 GitHub 下载 DDI" : reason)\n\n可直接点击「使用 / 恢复内置离线 DDI（免下载）」继续使用内置 DDI。"
-                        )
-                    }
-                } else if operation == "resetDDI" {
-                    if ok {
-                        let nextHint = self.ddiSourceMode == .bundled
-                            ? "当前为「内置离线 DDI」模式，下次准备或启动 JIT 时将自动秒速恢复内置离线 DDI（无需下载）。"
-                            : "当前为「在线下载」模式，下次准备或点击「单独在线下载最新 DDI」时将从 GitHub 重新下载。"
-                        self.presentInfo(title: "DDI 缓存已重置", message: "已清除本地缓存文件。\n\(nextHint)")
-                    } else {
-                        self.presentInfo(title: "重置失败", message: reason)
+                    if operation == "prepareDevice" {
+                        if readiness == "ready" || ok {
+                            self.presentInfo(
+                                title: "内置 StikJIT 环境就绪",
+                                message: "10.7.0.1 本地回环连通正常（\(fresh.loopbackProbe.summaryText)），DDI 已挂载。\nTXM/SPTM 状态：\(txm)\nStikJIT 版本：\(LCEditionInfo.stikJITVersion)"
+                            )
+                        } else if readiness == "unreachable" {
+                            self.presentInfo(
+                                title: "设备暂不可达 (Unreachable)",
+                                message: "未能连接到 10.7.0.1 RSD 隧道：\n\(reason)\n\n请确认代理本地回环（10.7.0.1）或 LocalDevVPN 已开启，且系统已开启开发者模式。"
+                            )
+                        } else {
+                            self.presentInfo(
+                                title: "准备未完成",
+                                message: reason.isEmpty ? "未知错误" : reason
+                            )
+                        }
+                    } else if operation == "checkDDI" {
+                        if ok {
+                            self.presentInfo(
+                                title: "DDI 状态检测结果",
+                                message: "DDI 挂载状态：\(mounted ? "已挂载" : "未挂载")\nTXM/SPTM：\(txm)"
+                            )
+                        } else {
+                            self.presentInfo(title: "DDI 检测失败", message: reason.isEmpty ? "无法连接设备或配对文件不可用" : reason)
+                        }
+                    } else if operation == "downloadDDI" {
+                        if ok {
+                            self.ddiSourceMode = .online
+                            self.presentInfo(
+                                title: "在线 DDI 下载完成",
+                                message: "已从 GitHub 下载并写入当前系统对应的最新 DDI（本地缓存 \(fresh.ddiCachedFilesCount)/\(fresh.ddiRequiredFilesCount) 个文件），来源模式已切换为「在线下载」。\n\n如需切回离线包，随时可点击「使用 / 恢复内置离线 DDI」。"
+                            )
+                        } else {
+                            self.presentInfo(
+                                title: "在线 DDI 下载失败",
+                                message: "\(reason.isEmpty ? "无法连接 GitHub 下载 DDI" : reason)\n\n可直接点击「使用 / 恢复内置离线 DDI（免下载）」继续使用内置 DDI。"
+                            )
+                        }
+                    } else if operation == "resetDDI" {
+                        if ok {
+                            let nextHint = self.ddiSourceMode == .bundled
+                                ? "当前为「内置离线 DDI」模式，下次准备或启动 JIT 时将自动秒速恢复内置离线 DDI（无需下载）。"
+                                : "当前为「在线下载」模式，下次准备或点击「单独在线下载最新 DDI」时将从 GitHub 重新下载。"
+                            self.presentInfo(title: "DDI 缓存已重置", message: "已清除本地缓存文件。\n\(nextHint)")
+                        } else {
+                            self.presentInfo(title: "重置失败", message: reason)
+                        }
                     }
                 }
             }
@@ -550,25 +594,28 @@ struct LCPerformanceJITCenterView: View {
         let docPath = LCPath.docPath.path
         DispatchQueue.global(qos: .userInitiated).async {
             let res = (NSExtension.seedBundledDDIIfNeeded(withDocPath: docPath, forceOverwrite: forceOverwrite) as? [String: Any]) ?? [:]
-            DispatchQueue.main.async {
-                self.isBusy = false
-                self.busyStatus = ""
-                let ok = (res["success"] as? Bool) ?? false
-                if ok && forceOverwrite {
-                    self.ddiSourceMode = .bundled
-                }
-                self.snapshot = LCUltimateDiagnosticSnapshot.capture()
-                if !silent {
-                    if ok {
-                        let suite = (res["suite"] as? String) ?? LCPairingFileManager.expectedDDISuiteName
-                        let count = (res["fileCount"] as? Int) ?? self.snapshot.ddiCachedFilesCount
-                        self.presentInfo(
-                            title: "内置离线 DDI 已就绪",
-                            message: "已将安装包自带的 \(suite)（\(count) 个文件）写入本地缓存并同步给内置 StikJIT / StikDebug，无需从 GitHub 下载。\n\n注：重启设备后首次挂载 DDI 时，iOS 仍会向苹果官方 TSS 服务器请求几 KB 的一次性签名票据。"
-                        )
-                    } else {
-                        let err = (res["error"] as? String) ?? "未知错误"
-                        self.presentInfo(title: "恢复内置 DDI 失败", message: err)
+            let ok = (res["success"] as? Bool) ?? false
+            Task {
+                let fresh = await LCUltimateDiagnosticSnapshot.captureAsync(includeVPNProbe: true)
+                await MainActor.run {
+                    self.isBusy = false
+                    self.busyStatus = ""
+                    if ok && forceOverwrite {
+                        self.ddiSourceMode = .bundled
+                    }
+                    self.snapshot = fresh
+                    if !silent {
+                        if ok {
+                            let suite = (res["suite"] as? String) ?? LCPairingFileManager.expectedDDISuiteName
+                            let count = (res["fileCount"] as? Int) ?? fresh.ddiCachedFilesCount
+                            self.presentInfo(
+                                title: "内置离线 DDI 已就绪",
+                                message: "已将安装包自带的 \(suite)（\(count) 个文件）写入本地缓存并同步给内置 StikJIT / StikDebug，无需从 GitHub 下载。\n\n注：重启设备后首次挂载 DDI 时，iOS 仍会向苹果官方 TSS 服务器请求几 KB 的一次性签名票据。"
+                            )
+                        } else {
+                            let err = (res["error"] as? String) ?? "未知错误"
+                            self.presentInfo(title: "恢复内置 DDI 失败", message: err)
+                        }
                     }
                 }
             }
@@ -794,7 +841,7 @@ struct LCAppJITScriptEditorSheet: View {
 
 struct LCOnDevicePairingView: View {
     @ObservedObject private var controller = LCOnDevicePairingController.shared
-    @State private var currentStatus = LCPairingFileManager.inspectStatus()
+    @State private var currentStatus: LCPairingFileStatus? = nil
 
     var body: some View {
         Form {
@@ -802,10 +849,16 @@ struct LCOnDevicePairingView: View {
                 HStack {
                     Text("当前配对状态")
                     Spacer()
-                    Text(currentStatus.summaryText)
-                        .font(.caption)
-                        .foregroundColor(currentStatus.isReadyForBuiltInStikJIT ? .green : .orange)
-                        .multilineTextAlignment(.trailing)
+                    if let currentStatus {
+                        Text(currentStatus.summaryText)
+                            .font(.caption)
+                            .foregroundColor(currentStatus.isReadyForBuiltInStikJIT ? .green : .orange)
+                            .multilineTextAlignment(.trailing)
+                    } else {
+                        Text("检测中...")
+                            .font(.caption)
+                            .foregroundColor(.secondary)
+                    }
                 }
                 HStack {
                     Text("系统版本")
@@ -856,10 +909,19 @@ struct LCOnDevicePairingView: View {
         .navigationTitle("iOS 27 本机自配对")
         .navigationBarTitleDisplayMode(.inline)
         .onAppear {
-            currentStatus = LCPairingFileManager.inspectStatus()
+            refreshPairingStatusAsync()
         }
         .onChange(of: controller.phase) { _ in
-            currentStatus = LCPairingFileManager.inspectStatus()
+            refreshPairingStatusAsync()
+        }
+    }
+
+    private func refreshPairingStatusAsync() {
+        DispatchQueue.global(qos: .userInitiated).async {
+            let status = LCPairingFileManager.inspectStatus()
+            DispatchQueue.main.async {
+                self.currentStatus = status
+            }
         }
     }
 
@@ -1220,7 +1282,9 @@ struct LCLoopbackProxyGuideView: View {
                 }
                 Toggle("纯流量自动飞行模式开 JIT（快捷指令联动）", isOn: $cellularAutoAirplaneJIT)
                 NavigationLink {
-                    LCCellularAirplaneShortcutView()
+                    LCLazyNavigationDestination {
+                        LCCellularAirplaneShortcutView()
+                    }
                 } label: {
                     Label("配置流量自动飞行模式快捷指令", systemImage: "airplane.circle.fill")
                 }
@@ -1510,7 +1574,9 @@ struct LCLoopbackProxyGuideView: View {
             // MARK: Cellular Data (No Wi-Fi) Guide
             Section {
                 NavigationLink {
-                    LCCellularAirplaneShortcutView()
+                    LCLazyNavigationDestination {
+                        LCCellularAirplaneShortcutView()
+                    }
                 } label: {
                     Label("配置「纯流量自动飞行模式开 JIT」（推荐）", systemImage: "airplane.circle.fill")
                         .font(.headline)

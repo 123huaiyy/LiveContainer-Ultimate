@@ -1198,11 +1198,28 @@ struct LCAppListView : View, LCAppBannerDelegate, LCAppModelDelegate {
         if JITEnablerType(rawValue: rawEnabler) == .StikJITHeadless || JITEnablerType(rawValue: rawEnabler) == .StikDebugBuiltIn {
             let hostScheme = LCUtils.appUrlScheme() ?? "livecontainer"
             let docPath = LCPath.docPath.path
-            let forceScript = defaults.bool(forKey: "LCStikJITForceScript")
+            let matchedModel = (sharedModel.apps + sharedModel.hiddenApps).first {
+                $0.appInfo.displayName() == appName || $0.appInfo.bundleIdentifier() == appName
+            }
+            let appForceScript = (matchedModel?.appInfo.info()?["lcForceJITScript"] as? Bool) ?? false
+            let forceScript = appForceScript || defaults.bool(forKey: "LCStikJITForceScript")
             var resolvedScript = script ?? ""
-            if resolvedScript == "auto" || (JITEnablerType(rawValue: rawEnabler) == .StikDebugBuiltIn && resolvedScript.isEmpty) {
-                resolvedScript = NSExtension.autoStikDebugScript(forAppName: appName) ?? ""
-                if resolvedScript == "auto" { resolvedScript = "" }
+            if resolvedScript == "auto" || resolvedScript.isEmpty {
+                let candidates = [
+                    appName,
+                    matchedModel?.appInfo.bundleIdentifier() ?? "",
+                    (matchedModel?.appInfo.info()?["CFBundleName"] as? String) ?? "",
+                    (matchedModel?.appInfo.info()?["CFBundleExecutable"] as? String) ?? "",
+                ]
+                var autoMatched = ""
+                for cand in candidates where !cand.isEmpty {
+                    let s = NSExtension.autoStikDebugScript(forAppName: cand) ?? ""
+                    if !s.isEmpty {
+                        autoMatched = s
+                        break
+                    }
+                }
+                resolvedScript = autoMatched
             }
             let finalScript = resolvedScript
             let errText: String? = await withCheckedContinuation { continuation in

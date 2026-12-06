@@ -473,15 +473,17 @@ static NSString* invokeAppMain(NSString *selectedApp, NSString *selectedContaine
     NSUserDefaults *sharedDefaults = NSUserDefaults.lcSharedDefaults ?: lcUserDefaults;
     NSInteger jitEnablerType = [sharedDefaults objectForKey:@"LCJITEnablerType"]
         ? [sharedDefaults integerForKey:@"LCJITEnablerType"]
-        : 7; // Default to Built-in StikJIT on Ultimate Edition
+        : 8; // Default to Built-in StikDebug (matching LCEditionInfo.defaultJITEnabler) on Ultimate Edition
 
     if (!isJitEnabled && appNeedsJIT && !isSideStore && !isStikDebug && !isLiveProcess && (jitEnablerType == 7 || jitEnablerType == 8)) {
         NSString *scriptValue = guestAppInfo[@"jitLaunchScriptJs"] ?: @"";
-        if ([scriptValue isEqualToString:@"auto"] || (jitEnablerType == 8 && scriptValue.length == 0)) {
+        if ([scriptValue isEqualToString:@"auto"] || scriptValue.length == 0) {
             NSArray<NSString *> *nameCandidates = @[
                 appBundle.infoDictionary[@"CFBundleDisplayName"] ?: @"",
                 appBundle.infoDictionary[@"CFBundleName"] ?: @"",
                 appBundle.infoDictionary[@"CFBundleExecutable"] ?: @"",
+                appBundle.bundleIdentifier ?: @"",
+                guestAppInfo[@"LCOrignalBundleIdentifier"] ?: @"",
             ];
             NSString *autoScript = @"";
             for (NSString *cand in nameCandidates) {

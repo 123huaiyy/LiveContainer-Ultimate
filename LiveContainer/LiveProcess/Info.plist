@@ -21,6 +21,16 @@
 			</array>
 		</dict>
 	</array>
+	<key>LSApplicationQueriesSchemes</key>
+	<array>
+		<string>livecontainer</string>
+		<string>livecontainer2</string>
+		<string>livecontainer3</string>
+		<string>stikdebug</string>
+		<string>stikjit</string>
+		<string>localdevvpn</string>
+		<string>sidestore</string>
+	</array>
 	<key>GCSupportedGameControllers</key>
 	<array>
 		<dict>

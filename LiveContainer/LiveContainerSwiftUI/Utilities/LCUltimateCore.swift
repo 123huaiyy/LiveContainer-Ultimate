@@ -555,7 +555,7 @@ enum LCPerformanceOptimizer {
     }
 
     static func currentFootprintBytes() -> UInt64 {
-        let dict = NSExtension.inspectHostEntitlementsAndMemory() as? [String: Any]
+        let dict = NSExtension.inspectHostEntitlementsAndMemoryFast() as? [String: Any]
         return (dict?["footprintBytes"] as? NSNumber)?.uint64Value ?? 0
     }
 
@@ -828,8 +828,7 @@ final class LCLocalDevVPNCoordinator: ObservableObject {
     nonisolated static func probeLoopbackAsync() async -> LCLoopbackProbeResult {
         await withCheckedContinuation { continuation in
             DispatchQueue.global(qos: .userInitiated).async {
-                let info = NSExtension.inspectHostEntitlementsAndMemory() as? [String: Any]
-                let vpn = (info?["vpn"] as? [String: Any]) ?? [:]
+                let vpn = (NSExtension.detectLocalDevVPNInterface() as? [String: Any]) ?? [:]
                 continuation.resume(returning: LCLoopbackProbeResult.from(vpnDict: vpn))
             }
         }
@@ -841,8 +840,7 @@ final class LCLocalDevVPNCoordinator: ObservableObject {
     }
 
     func isLocalDevVPNTunnelActive() -> Bool {
-        let info = NSExtension.inspectHostEntitlementsAndMemory() as? [String: Any]
-        let vpn = (info?["vpn"] as? [String: Any]) ?? [:]
+        let vpn = (NSExtension.detectLocalDevVPNInterface() as? [String: Any]) ?? [:]
         return LCLoopbackProbeResult.from(vpnDict: vpn).isReachable
     }
 
@@ -1072,6 +1070,7 @@ struct LCUltimateDiagnosticSnapshot {
     let vpnTunnelActive: Bool
     let vpnAnyUtunActive: Bool
     let vpnInterfaceName: String
+    let vpnProbeCompleted: Bool
     let loopbackProbe: LCLoopbackProbeResult
     let loopbackPolicy: LCLoopbackPolicy
     let localDevVPNInstalled: Bool
@@ -1090,8 +1089,55 @@ struct LCUltimateDiagnosticSnapshot {
     let lastJITTimestamp: Date?
     let lastJITLogs: [String]
 
-    static func capture() -> LCUltimateDiagnosticSnapshot {
-        let raw = (NSExtension.inspectHostEntitlementsAndMemory() as? [String: Any]) ?? [:]
+    static func capture(includeVPNProbe: Bool = false) -> LCUltimateDiagnosticSnapshot {
+        let localDevInstalled = URL(string: "localdevvpn://").map { UIApplication.shared.canOpenURL($0) } ?? false
+        let stikDebugInstalled = ["stikdebug://", "stikjit://"].contains { s in
+            URL(string: s).map { UIApplication.shared.canOpenURL($0) } ?? false
+        }
+        let iosVer = "\(UIDevice.current.systemVersion) (\(UIDevice.current.buildVersion ?? "unknown"))"
+        let maxFPS = UIScreen.main.maximumFramesPerSecond
+        return buildSnapshot(
+            includeVPNProbe: includeVPNProbe,
+            iosVersion: iosVer,
+            maxScreenFPS: maxFPS,
+            localDevVPNInstalled: localDevInstalled,
+            stikDebugInstalled: stikDebugInstalled
+        )
+    }
+
+    @MainActor
+    static func captureAsync(includeVPNProbe: Bool = true) async -> LCUltimateDiagnosticSnapshot {
+        let localDevInstalled = URL(string: "localdevvpn://").map { UIApplication.shared.canOpenURL($0) } ?? false
+        let stikDebugInstalled = ["stikdebug://", "stikjit://"].contains { s in
+            URL(string: s).map { UIApplication.shared.canOpenURL($0) } ?? false
+        }
+        let iosVer = "\(UIDevice.current.systemVersion) (\(UIDevice.current.buildVersion ?? "unknown"))"
+        let maxFPS = UIScreen.main.maximumFramesPerSecond
+        return await withCheckedContinuation { continuation in
+            DispatchQueue.global(qos: .userInitiated).async {
+                let snap = buildSnapshot(
+                    includeVPNProbe: includeVPNProbe,
+                    iosVersion: iosVer,
+                    maxScreenFPS: maxFPS,
+                    localDevVPNInstalled: localDevInstalled,
+                    stikDebugInstalled: stikDebugInstalled
+                )
+                continuation.resume(returning: snap)
+            }
+        }
+    }
+
+    private static func buildSnapshot(
+        includeVPNProbe: Bool,
+        iosVersion: String,
+        maxScreenFPS: Int,
+        localDevVPNInstalled: Bool,
+        stikDebugInstalled: Bool
+    ) -> LCUltimateDiagnosticSnapshot {
+        let rawObj = includeVPNProbe
+            ? NSExtension.inspectHostEntitlementsAndMemory()
+            : NSExtension.inspectHostEntitlementsAndMemoryFast()
+        let raw = (rawObj as? [String: Any]) ?? [:]
         let signed = (raw["signedEntitlements"] as? [String: Any]) ?? [:]
         let profile = (raw["profileEntitlements"] as? [String: Any]) ?? [:]
         let info = (raw["infoPlist"] as? [String: Any]) ?? [:]
@@ -1124,11 +1170,6 @@ struct LCUltimateDiagnosticSnapshot {
         let ddiRequiredCount = LCPairingFileManager.requiredDDIFilenames.count
         let ddiCount = LCPairingFileManager.countCachedRequiredDDIFiles()
 
-        let localDevInstalled = URL(string: "localdevvpn://").map { UIApplication.shared.canOpenURL($0) } ?? false
-        let stikDebugInstalled = ["stikdebug://", "stikjit://"].contains { s in
-            URL(string: s).map { UIApplication.shared.canOpenURL($0) } ?? false
-        }
-
         let thermalRaw = (raw["thermalState"] as? Int) ?? ProcessInfo.processInfo.thermalState.rawValue
         let thermal = ProcessInfo.ThermalState(rawValue: thermalRaw) ?? .nominal
 
@@ -1139,7 +1180,7 @@ struct LCUltimateDiagnosticSnapshot {
             editionName: LCEditionInfo.editionName,
             appVersion: (info["CFBundleShortVersionString"] as? String) ?? "3.8.14",
             bundleID: (info["CFBundleIdentifier"] as? String) ?? "",
-            iosVersion: "\(UIDevice.current.systemVersion) (\(UIDevice.current.buildVersion ?? "unknown"))",
+            iosVersion: iosVersion,
             physicalMemoryBytes: (raw["physicalMemoryBytes"] as? NSNumber)?.uint64Value ?? ProcessInfo.processInfo.physicalMemory,
             footprintBytes: (raw["footprintBytes"] as? NSNumber)?.uint64Value ?? 0,
             peakFootprintBytes: (raw["peakFootprintBytes"] as? NSNumber)?.uint64Value ?? 0,
@@ -1159,7 +1200,7 @@ struct LCUltimateDiagnosticSnapshot {
             gcSupportsGameMode: (info["GCSupportsGameMode"] as? Bool) ?? false,
             appCategoryType: (info["LSApplicationCategoryType"] as? String) ?? "",
             caDisableMinFrameDuration: (info["CADisableMinimumFrameDurationOnPhone"] as? Bool) ?? false,
-            maxScreenFPS: UIScreen.main.maximumFramesPerSecond,
+            maxScreenFPS: maxScreenFPS,
             currentJITEnabler: enabler,
             stikJITVersion: (raw["stikJITVersion"] as? String) ?? LCEditionInfo.stikJITVersion,
             builtInStikJITCompiled: (raw["builtInStikJITCompiled"] as? Bool) ?? LCEditionInfo.hasBuiltInStikJIT,
@@ -1169,9 +1210,10 @@ struct LCUltimateDiagnosticSnapshot {
             vpnTunnelActive: probe.isReachable,
             vpnAnyUtunActive: probe.anyUtunActive,
             vpnInterfaceName: probe.interfaceName,
+            vpnProbeCompleted: includeVPNProbe,
             loopbackProbe: probe,
             loopbackPolicy: loopbackPolicy,
-            localDevVPNInstalled: localDevInstalled,
+            localDevVPNInstalled: localDevVPNInstalled,
             stikDebugInstalled: stikDebugInstalled,
             pairingStatus: LCPairingFileManager.inspectStatus(),
             ddiSourceMode: ddiSourceMode,
