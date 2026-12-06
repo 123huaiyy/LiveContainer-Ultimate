@@ -207,6 +207,26 @@ extension LCUtils {
         }
     }
     
+    @MainActor
+    public static func isExternalStikDebugInstalled() -> Bool {
+        for scheme in ["stikdebug://", "stikjit://"] {
+            if let url = URL(string: scheme), UIApplication.shared.canOpenURL(url) {
+                return true
+            }
+        }
+        return false
+    }
+
+    static func shouldUseBuiltInStikJIT(for enabler: JITEnablerType, externalStikDebugInstalled: Bool) -> Bool {
+        if enabler == .StikJITHeadless || enabler == .StikDebugBuiltIn {
+            return true
+        }
+        if LCEditionInfo.hasBuiltInStikJIT && (enabler == .StikJIT || enabler == .StikJITLC) && !externalStikDebugInstalled {
+            return true
+        }
+        return false
+    }
+
     public static func askForJIT(withScript script: String? = nil, appName: String? = nil, classicMode: UInt = 0, onServerMessage: ((String) -> Void)? = nil) async -> Bool {
         // if LiveContainer is installed by TrollStore
         let tsPath = "\(Bundle.main.bundlePath)/../_TrollStore"
@@ -226,8 +246,9 @@ extension LCUtils {
         }
 
         let externalScript = LCPerformanceOptimizer.externalJITScriptData(from: script)
+        let externalStikDebugInstalled = await MainActor.run { isExternalStikDebugInstalled() }
 
-        if jitEnabler == .StikJITHeadless || jitEnabler == .StikDebugBuiltIn {
+        if shouldUseBuiltInStikJIT(for: jitEnabler, externalStikDebugInstalled: externalStikDebugInstalled) {
             await MainActor.run {
                 LCLocalDevVPNCoordinator.shared.clearPendingLaunch()
             }
@@ -301,6 +322,7 @@ extension LCUtils {
                 return false
             }
             await MainActor.run {
+                UserDefaults.standard.set(true, forKey: "LCUseBuiltInStikJITForNextLaunch")
                 LCPerformanceOptimizer.prepareForGuestLaunchIfEnabled()
                 LCSharedUtils.launchToGuestApp(withClassicMode: classicMode)
             }

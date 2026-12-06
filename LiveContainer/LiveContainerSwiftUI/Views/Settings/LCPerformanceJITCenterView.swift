@@ -1094,11 +1094,11 @@ struct LCLoopbackProxyGuideView: View {
     @State private var alertMessage = ""
     @State private var showAlert = false
 
-    private let shadowrocketRawURL = "https://raw.githubusercontent.com/123huaiyy/LiveContainer-Ultimate/main/loopback-overrides/shadowrocket-loopback.sgmodule"
-    private let surgeRawURL = "https://raw.githubusercontent.com/123huaiyy/LiveContainer-Ultimate/main/loopback-overrides/surge-loopback.sgmodule"
-    private let loonRawURL = "https://raw.githubusercontent.com/123huaiyy/LiveContainer-Ultimate/main/loopback-overrides/loon-loopback.lpx"
-    private let clashRawURL = "https://raw.githubusercontent.com/123huaiyy/LiveContainer-Ultimate/main/loopback-overrides/clashmi-mihomo-loopback.yaml"
-    private let stashRawURL = "https://raw.githubusercontent.com/123huaiyy/LiveContainer-Ultimate/main/loopback-overrides/stash-loopback.stoverride"
+    private let shadowrocketRawURL = "https://cdn.jsdelivr.net/gh/123huaiyy/LiveContainer-Ultimate@main/loopback-overrides/shadowrocket-loopback.sgmodule"
+    private let surgeRawURL = "https://cdn.jsdelivr.net/gh/123huaiyy/LiveContainer-Ultimate@main/loopback-overrides/surge-loopback.sgmodule"
+    private let loonRawURL = "https://cdn.jsdelivr.net/gh/123huaiyy/LiveContainer-Ultimate@main/loopback-overrides/loon-loopback.lpx"
+    private let clashRawURL = "https://cdn.jsdelivr.net/gh/123huaiyy/LiveContainer-Ultimate@main/loopback-overrides/clashmi-mihomo-loopback.yaml"
+    private let stashRawURL = "https://cdn.jsdelivr.net/gh/123huaiyy/LiveContainer-Ultimate@main/loopback-overrides/stash-loopback.stoverride"
 
     private let shadowrocketSnippet = """
     #!name=LiveContainer / SideStore 本地回环 (10.7.0.1)
@@ -1149,14 +1149,16 @@ struct LCLoopbackProxyGuideView: View {
     """
 
     private let stashSnippet = """
-    name: LiveContainer / SideStore 本地回环 (10.7.0.1)
-    desc: 追加 TUN 10.7.0.1 本地回环并关闭隧道 IPv6 干扰（导入启用后需断开重连 Stash）。
+    name: 'LiveContainer / SideStore 本地回环 (10.7.0.1)'
+    desc: '追加 TUN 10.7.0.1 本地回环、关闭隧道 IPv6 并直连 10.7.0.1/32（导入启用后需断开重连 Stash）。'
 
     ipv6: false
     tun:
       enable: true
       loopback-address:
         - 10.7.0.1
+    rules:
+      - IP-CIDR,10.7.0.1/32,DIRECT,no-resolve
     """
 
     private func isAppInstalled(scheme: String) -> Bool {
@@ -1194,7 +1196,7 @@ struct LCLoopbackProxyGuideView: View {
                 if isProbing {
                     HStack(spacing: 10) {
                         ProgressView()
-                        Text("正在实测 10.7.0.1 本地回环（UDP + TCP lockdownd）...")
+                        Text("正在实测 10.7.0.1 本地回环（UDP + TCP 闭环 / lockdownd）...")
                             .font(.subheadline)
                             .foregroundColor(.secondary)
                     }
@@ -1217,9 +1219,11 @@ struct LCLoopbackProxyGuideView: View {
                         ok: probe.udpOK
                     )
                     probeRow(
-                        title: "TCP 10.7.0.1:62078 lockdownd",
-                        value: probe.tcpLockdownOK ? "握手成功 (零误报)" : "未响应",
-                        ok: probe.tcpLockdownOK
+                        title: "TCP 10.7.0.1 本地回环",
+                        value: probe.tcpLockdownOK
+                            ? "实测闭环 + lockdownd 握手成功"
+                            : (probe.tcpSelfEchoOK ? "实测 TCP 闭环通过 (零误报)" : "未响应"),
+                        ok: probe.tcpOK
                     )
                     probeRow(
                         title: "综合判定",
@@ -1267,7 +1271,7 @@ struct LCLoopbackProxyGuideView: View {
             } header: {
                 Text("实时本地回环检测（10.7.0.1）")
             } footer: {
-                Text("同时探测 UDP 回环与 TCP 10.7.0.1:62078 真实 lockdownd 握手，避免普通代理 TUN 假建连误报。只有本页出现绿勾，代理回环才算真正生效。")
+                Text("同时实测 UDP 回环、TCP 10.7.0.1 随机凭证自环闭环（支持 Stash 自带回环/Surge/Loon/小火箭/ClashMi/Karing，零误报）与 TCP 62078 lockdownd 握手。只要本页出现绿勾，续签和开 JIT 均会自动免切 LocalDevVPN。")
             }
 
             // MARK: Policy Selection
@@ -1299,10 +1303,10 @@ struct LCLoopbackProxyGuideView: View {
                 VStack(alignment: .leading, spacing: 5) {
                     Text("生效必看 4 步（此前“写了没效果”几乎都卡在这几步）：")
                         .font(.caption.bold())
-                    Text("① 一键导入链接来自 GitHub，请先开启代理再点导入；没开代理请直接点右侧分享图标（↗）离线导出文件给对应代理 App。")
+                    Text("① 一键导入已切换为 jsDelivr CDN 加速链接（国内直连也可下载）；若仍因网络波动下载失败，点右侧分享图标（↗）可直接离线发送文件给对应代理 App 导入。")
                     Text("② 导入后务必在代理软件里「勾选启用」该模块/覆写（ClashMi 还需在当前订阅的「编辑配置」里勾选绑定）。")
-                    Text("③ 必须彻底断开并重新连接一次代理（且客户端需满足下方标注的最低版本，旧版会静默忽略 reflect）。")
-                    Text("④ 回到本页点「立即重新检测」，看到 UDP 或 TCP lockdownd 变绿勾才算成功。")
+                    Text("③ 必须彻底断开并重新连接一次代理（Stash 若已开启自带回环，无需装覆写，直接点上方检测即可识别）。")
+                    Text("④ 回到本页点「立即重新检测」，看到 UDP 或 TCP 本地回环变绿勾才算成功。")
                 }
                 .font(.caption)
                 .foregroundColor(.secondary)
@@ -1465,9 +1469,9 @@ struct LCLoopbackProxyGuideView: View {
                 // 5. Stash
                 oneTapOverrideCard(
                     tag: "stash",
-                    appName: "Stash（一键覆写 .stoverride）",
+                    appName: "Stash（自带回环直连 / 一键覆写 .stoverride）",
                     installed: isAppInstalled(scheme: "stash"),
-                    note: "导入后在「覆写」页勾选启用并断开重连 Stash；若部分旧版 Stash 内核未支持 loopback-address，可改用小火箭/Surge/Loon/ClashMi 或 LocalDevVPN 兜底。",
+                    note: "若 Stash 已开启自带本地回环，无需额外覆写，直接点上方「立即重新检测」即可自动识别免切 LocalDevVPN；若需覆写，现已切换 jsDelivr CDN 加速下载（也可点右侧分享图标离线导入 .stoverride）。",
                     actionTitle: "一键导入 Stash 覆写",
                     rawURL: stashRawURL,
                     exportFilename: "stash-loopback.stoverride",
@@ -1479,7 +1483,7 @@ struct LCLoopbackProxyGuideView: View {
                         schemePrefix: "stash://install-override?url=",
                         rawURL: stashRawURL,
                         fallbackAppName: "Stash",
-                        postStepsHint: "请在 Stash 的覆写页面粘贴链接导入并启用，然后重连 Stash。"
+                        postStepsHint: "请在 Stash 的覆写页面粘贴链接导入并启用，然后断开重连 Stash。"
                     )
                 }
 
@@ -1531,7 +1535,7 @@ struct LCLoopbackProxyGuideView: View {
             } header: {
                 Text("一键覆写回环配置（不影响原代理翻墙）")
             } footer: {
-                Text("说明：若点击一键导入后代理软件提示下载失败（常见于未开梯子直连 GitHub），直接点每张卡片右侧的「分享图标」即可离线发送配置文件到对应代理 App 导入。")
+                Text("说明：一键导入链接已默认走 jsDelivr CDN 加速（国内直连可下载）；若仍因网络波动下载失败，直接点每张卡片右侧的「分享图标」即可离线发送配置文件到对应代理 App 导入。")
             }
 
             // MARK: Manual Snippets & Other Proxies
@@ -1564,6 +1568,13 @@ struct LCLoopbackProxyGuideView: View {
                     title: "ClashMi / Mihomo 手动覆写片段",
                     desc: "导入后别忘了在当前订阅的「编辑配置」中勾选启用本覆写：",
                     code: clashSnippet
+                )
+
+                snippetCard(
+                    tag: "stash_manual",
+                    title: "Stash 手动覆写片段 (.stoverride)",
+                    desc: "如 Stash 未开启自带回环且在线下载不便，可在 Stash 新建本地覆写粘贴以下内容，启用后重连：",
+                    code: stashSnippet
                 )
             } header: {
                 Text("手动配置片段与兼容说明")

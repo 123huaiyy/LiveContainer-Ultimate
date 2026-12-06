@@ -179,21 +179,21 @@ jobs:
           ls -la LiveContainer/Dependencies
           ls -la LiveContainer/Dependencies/StikPairFFI.xcframework
 
-      - name: Cache Built-in LCAnimeTheme v1.3.9 & LCModHub v1.6.1
+      - name: Cache Built-in LCAnimeTheme v1.3.10 & LCModHub v1.6.1
         id: modules-cache
         uses: actions/cache@v4
         with:
           path: dist/builtin-modules
-          key: builtin-modules-lcat-139-lcmh-161-v1
+          key: builtin-modules-lcat-1310-lcmh-161-v1
 
-      - name: Fetch LCAnimeTheme v1.3.9 & LCModHub v1.6.1 Release Artifacts
+      - name: Fetch LCAnimeTheme v1.3.10 & LCModHub v1.6.1 Release Artifacts
         if: steps.modules-cache.outputs.cache-hit != 'true'
         run: |
           mkdir -p dist/builtin-modules
           curl -fsSL -o dist/builtin-modules/LCAnimeTheme.dylib \
-            "https://github.com/123huaiyy/LCAnimeTheme/releases/download/v1.3.9/LCAnimeTheme.dylib"
+            "https://github.com/123huaiyy/LCAnimeTheme/releases/download/v1.3.10/LCAnimeTheme.dylib"
           curl -fsSL -o dist/builtin-modules/KanameRana_Default.lctheme \
-            "https://github.com/123huaiyy/LCAnimeTheme/releases/download/v1.3.9/KanameRana_Default.lctheme"
+            "https://github.com/123huaiyy/LCAnimeTheme/releases/download/v1.3.10/KanameRana_Default.lctheme"
           curl -fsSL -o dist/builtin-modules/LCModHub.dylib \
             "https://github.com/123huaiyy/LCModHub/releases/download/v1.6.1/LCModHub.dylib"
           ls -lh dist/builtin-modules
@@ -279,4 +279,4 @@ jobs:
             dist/releases/LiveContainer-SideStore-3.8.15-Ultimate-ThemeMod.ipa \
             dist/releases/SHA256SUMS.txt \
             --title "LiveContainer 3.8.15 Ultimate ($TAG)" \
-            --notes "LiveContainer 3.8.15 Ultimate (Security.framework signer, ZSign/OpenSSL removed; Pure + Built-in LCAnimeTheme v1.3.9 & LCModHub v1.6.1 Editions) + Patched & zh-Hans Localized SideStore 0.7.0 (6c257acf) + Built-in StikDebug 3.2.2 / StikJIT 2.0.1 + Bundled Offline DDI + Loopback-First Proxy Detection & One-Tap Overrides."
+            --notes "LiveContainer 3.8.15 Ultimate (Security.framework signer, ZSign/OpenSSL removed; Pure + Built-in LCAnimeTheme v1.3.10 & LCModHub v1.6.1 Editions) + Patched & zh-Hans Localized SideStore 0.7.0 (6c257acf) + Built-in StikDebug 3.2.2 / StikJIT 2.0.1 + Bundled Offline DDI + Enhanced Emulator Built-in JIT Interception & Multitask IPC + Stash Loopback TCP Self-Echo Detection & jsDelivr CDN Overrides."

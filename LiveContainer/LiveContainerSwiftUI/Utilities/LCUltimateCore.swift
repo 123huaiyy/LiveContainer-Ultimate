@@ -60,6 +60,92 @@ enum LCBuiltInModulesManager {
             }
             NotificationCenter.default.post(name: Notification.Name("com.lcanimetheme.settingsDidChange"), object: nil)
             NotificationCenter.default.post(name: themeModeDidChangeNotification, object: nil)
+            DispatchQueue.main.async {
+                Self.resetSecondaryAppearanceAfterThemeToggle(enabled: newValue)
+            }
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.12) {
+                Self.resetSecondaryAppearanceAfterThemeToggle(enabled: newValue)
+            }
+        }
+    }
+
+    private static let lcatBackdropTag = 0x4C434154
+
+    private static func resetSecondaryAppearanceAfterThemeToggle(enabled: Bool) {
+        let windows = UIApplication.shared.connectedScenes
+            .compactMap { $0 as? UIWindowScene }
+            .flatMap { $0.windows }
+        for window in windows {
+            if window.overrideUserInterfaceStyle != .unspecified {
+                window.overrideUserInterfaceStyle = .unspecified
+            }
+            if let root = window.rootViewController {
+                walkViewControllerForAppearanceReset(root, enabled: enabled, visited: NSHashTable<UIViewController>.weakObjects())
+            }
+        }
+    }
+
+    private static func walkViewControllerForAppearanceReset(
+        _ vc: UIViewController,
+        enabled: Bool,
+        visited: NSHashTable<UIViewController>
+    ) {
+        if visited.contains(vc) { return }
+        visited.add(vc)
+
+        let clsName = NSStringFromClass(type(of: vc))
+        let isLCATLauncher = clsName.hasPrefix("LCAT")
+        if !isLCATLauncher && vc.overrideUserInterfaceStyle != .unspecified {
+            vc.overrideUserInterfaceStyle = .unspecified
+        }
+        if !enabled {
+            if let nav = vc as? UINavigationController {
+                nav.navigationBar.tintColor = nil
+            }
+            if let view = vc.viewIfLoaded, !isLCATLauncher {
+                restoreClearedScrollViews(in: view)
+            }
+        }
+        if let tab = vc as? UITabBarController, let vcs = tab.viewControllers {
+            for child in vcs {
+                walkViewControllerForAppearanceReset(child, enabled: enabled, visited: visited)
+            }
+        }
+        if let nav = vc as? UINavigationController {
+            for child in nav.viewControllers {
+                walkViewControllerForAppearanceReset(child, enabled: enabled, visited: visited)
+            }
+        }
+        for child in vc.children {
+            walkViewControllerForAppearanceReset(child, enabled: enabled, visited: visited)
+        }
+        if let presented = vc.presentedViewController {
+            walkViewControllerForAppearanceReset(presented, enabled: enabled, visited: visited)
+        }
+    }
+
+    private static func restoreClearedScrollViews(in view: UIView) {
+        for sub in view.subviews {
+            if sub.tag == lcatBackdropTag {
+                sub.removeFromSuperview()
+                continue
+            }
+            if let cv = sub as? UICollectionView {
+                if cv.backgroundView?.tag == lcatBackdropTag {
+                    cv.backgroundView = nil
+                }
+                if cv.backgroundColor == nil || cv.backgroundColor == .clear {
+                    cv.backgroundColor = .systemGroupedBackground
+                }
+            } else if let tv = sub as? UITableView {
+                if tv.backgroundView?.tag == lcatBackdropTag {
+                    tv.backgroundView = nil
+                }
+                if tv.backgroundColor == nil || tv.backgroundColor == .clear {
+                    tv.backgroundColor = .systemGroupedBackground
+                }
+            }
+            restoreClearedScrollViews(in: sub)
         }
     }
 
@@ -708,6 +794,7 @@ enum LCLoopbackPolicy: Int, CaseIterable, Identifiable {
 struct LCLoopbackProbeResult {
     let isReachable: Bool
     let udpOK: Bool
+    let tcpSelfEchoOK: Bool
     let tcpLockdownOK: Bool
     let source: String // "localdevvpn" | "proxy_loopback" | "other_vpn_no_loopback" | "none"
     let interfaceName: String
@@ -717,6 +804,10 @@ struct LCLoopbackProbeResult {
     let cellularActive: Bool
     let isCellularOnly: Bool
     let isOffline: Bool
+
+    var tcpOK: Bool {
+        tcpSelfEchoOK || tcpLockdownOK
+    }
 
     var isProxyLoopback: Bool {
         isReachable && source == "proxy_loopback"
@@ -740,8 +831,9 @@ struct LCLoopbackProbeResult {
     }
 
     var protocolSummary: String {
-        if udpOK && tcpLockdownOK { return "UDP + TCP lockdownd 均已通" }
-        if tcpLockdownOK { return "TCP lockdownd 已通" }
+        if udpOK && tcpOK { return "UDP + TCP 回环均已通" }
+        if tcpLockdownOK { return "TCP 回环已通 (lockdownd)" }
+        if tcpSelfEchoOK { return "TCP 本地回环实测已通" }
         if udpOK { return "UDP 回环已通" }
         return "UDP / TCP 均未通"
     }
@@ -770,7 +862,8 @@ struct LCLoopbackProbeResult {
     static func from(vpnDict: [String: Any]) -> LCLoopbackProbeResult {
         let reachable = (vpnDict["loopbackVerified"] as? Bool) ?? (vpnDict["localDevVPNActive"] as? Bool) ?? false
         let udpOK = (vpnDict["udpLoopbackVerified"] as? Bool) ?? false
-        let tcpOK = (vpnDict["tcpLockdownVerified"] as? Bool) ?? false
+        let tcpSelfOK = (vpnDict["tcpSelfEchoVerified"] as? Bool) ?? false
+        let tcpLockdownOK = (vpnDict["tcpLockdownVerified"] as? Bool) ?? false
         let source = (vpnDict["loopbackSource"] as? String) ?? (reachable ? "localdevvpn" : "none")
         let iface = (vpnDict["interfaceName"] as? String) ?? ""
         let routeIP = (vpnDict["routeLocalIP"] as? String) ?? ""
@@ -783,7 +876,8 @@ struct LCLoopbackProbeResult {
         return LCLoopbackProbeResult(
             isReachable: reachable,
             udpOK: udpOK,
-            tcpLockdownOK: tcpOK,
+            tcpSelfEchoOK: tcpSelfOK,
+            tcpLockdownOK: tcpLockdownOK,
             source: source,
             interfaceName: iface,
             localIP: routeIP.isEmpty ? matchedIP : routeIP,
@@ -988,9 +1082,120 @@ final class LCLocalDevVPNCoordinator: ObservableObject {
         }
         if let mode = pendingClassicMode {
             clearPendingLaunch()
+            UserDefaults.standard.set(true, forKey: "LCUseBuiltInStikJITForNextLaunch")
             LCPerformanceOptimizer.prepareForGuestLaunchIfEnabled()
             LCSharedUtils.launchToGuestApp(withClassicMode: mode)
         }
+    }
+}
+
+// MARK: - Host-Side Multitask Built-In StikJIT Darwin IPC Listener
+
+/// Listens for built-in StikDebug/StikJIT activation requests posted over Darwin notifications
+/// by guest emulators running inside Multitask LiveProcess.appex extensions (where iOS blocks
+/// both nested NSExtension spawning and UIApplication.openURL:).
+final class LCBuiltInJITMultitaskIPC {
+    static let shared = LCBuiltInJITMultitaskIPC()
+
+    private let queue = DispatchQueue(label: "com.kdt.livecontainer.stikjit.ipc", qos: .userInitiated)
+    private var isListening = false
+    private var lastHandledNonce: String = ""
+
+    private init() {}
+
+    static func startListening() {
+        shared.start()
+    }
+
+    private func start() {
+        guard !isListening else { return }
+        isListening = true
+        let observer = Unmanaged.passUnretained(self).toOpaque()
+        CFNotificationCenterAddObserver(
+            CFNotificationCenterGetDarwinNotifyCenter(),
+            observer,
+            { _, obs, _, _, _ in
+                guard let obs else { return }
+                let ipc = Unmanaged<LCBuiltInJITMultitaskIPC>.fromOpaque(obs).takeUnretainedValue()
+                ipc.handleIncomingRequest()
+            },
+            "com.kdt.livecontainer.stikjit.request" as CFString,
+            nil,
+            .deliverImmediately
+        )
+    }
+
+    private func handleIncomingRequest() {
+        queue.async { [weak self] in
+            guard let self else { return }
+            let sharedDefaults = LCUtils.appGroupUserDefault
+            sharedDefaults.synchronize()
+            guard let req = sharedDefaults.dictionary(forKey: "LCBuiltInJITMultitaskRequest") else { return }
+            let nonce = (req["nonce"] as? String) ?? ""
+            guard !nonce.isEmpty, nonce != self.lastHandledNonce else { return }
+            let ts = (req["timestamp"] as? Double) ?? 0
+            if ts > 0 && abs(CFAbsoluteTimeGetCurrent() - ts) > 30.0 {
+                return
+            }
+            self.lastHandledNonce = nonce
+
+            let pid = (req["pid"] as? Int) ?? 0
+            guard pid > 0 else {
+                self.postReply(nonce: nonce, success: false, error: "Invalid target PID.")
+                return
+            }
+
+            var script = ((req["script"] as? String) ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+            let appName = (req["appName"] as? String) ?? ""
+            let bundleId = (req["bundleId"] as? String) ?? ""
+            var forceScript = (req["forceScript"] as? Bool) ?? false
+
+            if script.isEmpty {
+                for cand in [appName, bundleId] where !cand.isEmpty {
+                    if let auto = NSExtension.autoStikDebugScript(forAppName: cand), !auto.isEmpty {
+                        script = auto
+                        break
+                    }
+                }
+            }
+            if script.isEmpty && NSExtension.isTXMDevice() {
+                script = "/Frameworks/StikJIT.framework/universal.js"
+            }
+            if !script.isEmpty {
+                forceScript = true
+            }
+
+            let hostScheme = LCUtils.appUrlScheme() ?? "livecontainer"
+            let docPath = LCPath.docPath.path
+            let errText = NSExtension.spawnStikJIT(
+                withHostURLScheme: hostScheme,
+                docPath: docPath,
+                script: script,
+                forceScript: forceScript,
+                targetPID: pid_t(pid)
+            )
+            let ok = (errText == nil || errText?.isEmpty == true)
+            self.postReply(nonce: nonce, success: ok, error: errText ?? "")
+        }
+    }
+
+    private func postReply(nonce: String, success: Bool, error: String) {
+        let sharedDefaults = LCUtils.appGroupUserDefault
+        sharedDefaults.set([
+            "nonce": nonce,
+            "success": success,
+            "error": error,
+            "timestamp": CFAbsoluteTimeGetCurrent(),
+        ], forKey: "LCBuiltInJITMultitaskReply")
+        sharedDefaults.synchronize()
+        let replyName = "com.kdt.livecontainer.stikjit.reply.\(nonce)" as CFString
+        CFNotificationCenterPostNotification(
+            CFNotificationCenterGetDarwinNotifyCenter(),
+            CFNotificationName(replyName),
+            nil,
+            nil,
+            true
+        )
     }
 }
 
@@ -1305,7 +1510,7 @@ struct LCUltimateDiagnosticSnapshot {
             "TXM/SPTM: \(txmLabel)",
             "本地回环策略: \(loopbackPolicy.shortName) | SideStore 自动检测=\(LCLoopbackPolicy.isSideStoreAutoCheckEnabled)",
             "当前网络环境: \(loopbackProbe.networkSummaryText) | 流量自动飞行模式开JIT=\(LCCellularJITSettings.isAutoAirplaneEnabled) (快捷指令=\(LCCellularJITSettings.shortcutName))",
-            "10.7.0.1 本地回环检测: \(loopbackProbe.summaryText) | source=\(loopbackProbe.source) | UDP=\(loopbackProbe.udpOK) | TCP_lockdownd=\(loopbackProbe.tcpLockdownOK) | LocalDevVPN已安装=\(localDevVPNInstalled)",
+            "10.7.0.1 本地回环检测: \(loopbackProbe.summaryText) | source=\(loopbackProbe.source) | UDP=\(loopbackProbe.udpOK) | TCP_self=\(loopbackProbe.tcpSelfEchoOK) | TCP_lockdownd=\(loopbackProbe.tcpLockdownOK) | LocalDevVPN已安装=\(localDevVPNInstalled)",
             "外置 StikDebug 已安装: \(stikDebugInstalled)",
             "配对文件状态: \(pairingStatus.summaryText) (内容已脱敏，未导出)",
             "DDI 来源模式: \(ddiSourceMode.shortName) | 内置离线包可用: \(ddiBundledAvailable) | 规格: \(ddiUsesCryptex ? "Cryptex(5)" : "Personalized(3)")",

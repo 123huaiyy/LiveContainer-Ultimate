@@ -1151,7 +1151,9 @@ struct LCAppListView : View, LCAppBannerDelegate, LCAppModelDelegate {
         let rawEnabler = defaults.object(forKey: "LCJITEnablerType") != nil
             ? defaults.integer(forKey: "LCJITEnablerType")
             : LCEditionInfo.defaultJITEnabler.rawValue
-        if JITEnablerType(rawValue: rawEnabler) == .StikJITHeadless || JITEnablerType(rawValue: rawEnabler) == .StikDebugBuiltIn {
+        let externalInstalled = await MainActor.run { LCUtils.isExternalStikDebugInstalled() }
+        if let enabler = JITEnablerType(rawValue: rawEnabler),
+           LCUtils.shouldUseBuiltInStikJIT(for: enabler, externalStikDebugInstalled: externalInstalled) {
             var failureMessage = ""
             let ok = await LCUtils.askForJIT(withScript: script, appName: appName, classicMode: classicMode) { msg in
                 failureMessage = msg
@@ -1195,7 +1197,9 @@ struct LCAppListView : View, LCAppBannerDelegate, LCAppModelDelegate {
         let rawEnabler = defaults.object(forKey: "LCJITEnablerType") != nil
             ? defaults.integer(forKey: "LCJITEnablerType")
             : LCEditionInfo.defaultJITEnabler.rawValue
-        if JITEnablerType(rawValue: rawEnabler) == .StikJITHeadless || JITEnablerType(rawValue: rawEnabler) == .StikDebugBuiltIn {
+        let externalInstalled = await MainActor.run { LCUtils.isExternalStikDebugInstalled() }
+        if let enabler = JITEnablerType(rawValue: rawEnabler),
+           LCUtils.shouldUseBuiltInStikJIT(for: enabler, externalStikDebugInstalled: externalInstalled) {
             let hostScheme = LCUtils.appUrlScheme() ?? "livecontainer"
             let docPath = LCPath.docPath.path
             let matchedModel = (sharedModel.apps + sharedModel.hiddenApps).first {
@@ -1205,8 +1209,12 @@ struct LCAppListView : View, LCAppBannerDelegate, LCAppModelDelegate {
             let forceScript = appForceScript || defaults.bool(forKey: "LCStikJITForceScript")
             var resolvedScript = script ?? ""
             if resolvedScript == "auto" || resolvedScript.isEmpty {
+                let bundleDirName = matchedModel?.appInfo.bundlePath().map {
+                    URL(fileURLWithPath: $0).deletingPathExtension().lastPathComponent
+                } ?? ""
                 let candidates = [
                     appName,
+                    bundleDirName,
                     matchedModel?.appInfo.bundleIdentifier() ?? "",
                     (matchedModel?.appInfo.info()?["CFBundleName"] as? String) ?? "",
                     (matchedModel?.appInfo.info()?["CFBundleExecutable"] as? String) ?? "",

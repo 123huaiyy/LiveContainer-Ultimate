@@ -136,12 +136,28 @@ int NSExtensionMain(int argc, char *argv[], char *envp[], char *apple[]) {
 
     NSString *appGroup = LCSharedUtils.appGroupID;
 
-    NSString *service = LCLivePlugInServiceName(appGroup, expectedHostPID);
-    mach_port_t port = MACH_PORT_NULL;
-    kern_return_t status = bootstrap_look_up(bootstrap_port, service.UTF8String, &port);
-    if (status == KERN_SUCCESS && MACH_PORT_VALID(port)) {
-        mach_port_deallocate(mach_task_self(), port);
-        return LivePlugInMain(argc, argv, envp, apple);
+    BOOL isBuiltInStikJITSpawn = NO;
+    if (appGroup.length > 0 && ![appGroup isEqualToString:@"Unknown"]) {
+        NSUserDefaults *shared = [[NSUserDefaults alloc] initWithSuiteName:appGroup];
+        NSNumber *spawnHost = [shared objectForKey:@"LCBuiltInStikJITSpawnHostPID"];
+        NSNumber *spawnTS = [shared objectForKey:@"LCBuiltInStikJITSpawnTimestamp"];
+        double nowTS = CFAbsoluteTimeGetCurrent();
+        if (spawnHost && spawnHost.intValue == (int)expectedHostPID &&
+            spawnTS && fabs(nowTS - spawnTS.doubleValue) < 15.0) {
+            isBuiltInStikJITSpawn = YES;
+            [shared removeObjectForKey:@"LCBuiltInStikJITSpawnHostPID"];
+            [shared removeObjectForKey:@"LCBuiltInStikJITSpawnTimestamp"];
+        }
+    }
+
+    if (!isBuiltInStikJITSpawn) {
+        NSString *service = LCLivePlugInServiceName(appGroup, expectedHostPID);
+        mach_port_t port = MACH_PORT_NULL;
+        kern_return_t status = bootstrap_look_up(bootstrap_port, service.UTF8String, &port);
+        if (status == KERN_SUCCESS && MACH_PORT_VALID(port)) {
+            mach_port_deallocate(mach_task_self(), port);
+            return LivePlugInMain(argc, argv, envp, apple);
+        }
     }
     
 #pragma clang diagnostic push

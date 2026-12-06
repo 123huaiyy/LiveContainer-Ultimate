@@ -17,6 +17,7 @@
 + (NSDictionary *)inspectHostEntitlementsAndMemory;
 + (NSDictionary *)inspectHostEntitlementsAndMemoryFast;
 + (BOOL)hasActiveInteractiveJITForPID:(pid_t)pid;
++ (BOOL)isTXMDevice;
 @end
 
 UIInterfaceOrientation LCOrientationLock = UIInterfaceOrientationUnknown;
@@ -42,7 +43,36 @@ static NSUInteger gDiagDumpCount = 0;
 - (BOOL)hook_canOpenURL:(NSURL *)url;
 - (BOOL)hook_openURL:(NSURL *)url;
 - (void)hook_openURL:(NSURL *)url options:(NSDictionary<NSString *,id> *)options completionHandler:(void (^)(_Bool))completion;
+- (void)hook_openURL:(NSURL *)url withCompletionHandler:(void (^)(BOOL))completion;
+- (void)hook__openURL:(NSURL *)url originatingView:(id)view completionHandler:(void (^)(BOOL))completion;
 @end
+
+@interface LCLSWorkspaceHookShim : NSObject
+- (BOOL)hook_ls_openURL:(NSURL *)url withOptions:(NSDictionary *)options;
+- (BOOL)hook_ls_openSensitiveURL:(NSURL *)url withOptions:(NSDictionary *)options;
+- (void)hook_ls_openURL:(NSURL *)url configuration:(id)config completionHandler:(void (^)(NSDictionary *result, NSError *error))completion;
+@end
+
+@interface LCUIWindowSceneHookShim : NSObject
+- (void)hook_ws_openURL:(NSURL *)url options:(UISceneOpenExternalURLOptions *)options completionHandler:(void (^)(BOOL success))completion;
+@end
+
+static void LCSafeSwizzleMethod(Class targetCls, SEL origSel, Class srcCls, SEL hookSel) {
+    if (!targetCls || !srcCls) return;
+    Method origM = class_getInstanceMethod(targetCls, origSel);
+    Method hookM = class_getInstanceMethod(srcCls, hookSel);
+    if (!origM || !hookM) return;
+    class_addMethod(targetCls, origSel, method_getImplementation(origM), method_getTypeEncoding(origM));
+    class_addMethod(targetCls, hookSel, method_getImplementation(hookM), method_getTypeEncoding(hookM));
+    Method targetOrig = class_getInstanceMethod(targetCls, origSel);
+    Method targetHook = class_getInstanceMethod(targetCls, hookSel);
+    if (targetOrig && targetHook && targetOrig != targetHook) {
+        method_exchangeImplementations(targetOrig, targetHook);
+    }
+}
+
+static BOOL LCHandleBuiltInStikDebugOpenURL(NSURL *url, void (^completion)(BOOL success));
+static BOOL LCShouldInterceptBuiltInStikDebugURL(NSURL *url, UIApplication *appForFallbackCheck);
 
 static void LCWindowFixLog(NSString *format, ...) {
     if (!gFixWindowSceneBlackScreen) return;
@@ -367,14 +397,37 @@ static void UIKitGuestHooksInit() {
     swizzle(UIApplication.class, @selector(openURL:options:completionHandler:), @selector(hook_openURL:options:completionHandler:));
 #pragma clang diagnostic push
 #pragma clang diagnostic ignored "-Wdeprecated-declarations"
+#pragma clang diagnostic ignored "-Wundeclared-selector"
     if (class_getInstanceMethod(UIApplication.class, @selector(openURL:))) {
         swizzle(UIApplication.class, @selector(openURL:), @selector(hook_openURL:));
+    }
+    if (class_getInstanceMethod(UIApplication.class, @selector(openURL:withCompletionHandler:))) {
+        swizzle(UIApplication.class, @selector(openURL:withCompletionHandler:), @selector(hook_openURL:withCompletionHandler:));
+    }
+    if (class_getInstanceMethod(UIApplication.class, @selector(_openURL:originatingView:completionHandler:))) {
+        swizzle(UIApplication.class, @selector(_openURL:originatingView:completionHandler:), @selector(hook__openURL:originatingView:completionHandler:));
     }
 #pragma clang diagnostic pop
     swizzle(UIApplication.class, @selector(canOpenURL:), @selector(hook_canOpenURL:));
     swizzle(UIApplication.class, @selector(setDelegate:), @selector(hook_setDelegate:));
     swizzle(UIScene.class, @selector(scene:didReceiveActions:fromTransitionContext:), @selector(hook_scene:didReceiveActions:fromTransitionContext:));
     swizzle(UIScene.class, @selector(openURL:options:completionHandler:), @selector(hook_openURL:options:completionHandler:));
+    if (UIWindowScene.class) {
+        Method sceneOpenM = class_getInstanceMethod(UIScene.class, @selector(openURL:options:completionHandler:));
+        Method wsOpenM = class_getInstanceMethod(UIWindowScene.class, @selector(openURL:options:completionHandler:));
+        if (wsOpenM && sceneOpenM && method_getImplementation(wsOpenM) != method_getImplementation(sceneOpenM)) {
+            LCSafeSwizzleMethod(UIWindowScene.class, @selector(openURL:options:completionHandler:), LCUIWindowSceneHookShim.class, @selector(hook_ws_openURL:options:completionHandler:));
+        }
+    }
+    Class wsClass = objc_lookUpClass("LSApplicationWorkspace");
+    if (wsClass) {
+#pragma clang diagnostic push
+#pragma clang diagnostic ignored "-Wundeclared-selector"
+        LCSafeSwizzleMethod(wsClass, @selector(openURL:withOptions:), LCLSWorkspaceHookShim.class, @selector(hook_ls_openURL:withOptions:));
+        LCSafeSwizzleMethod(wsClass, @selector(openSensitiveURL:withOptions:), LCLSWorkspaceHookShim.class, @selector(hook_ls_openSensitiveURL:withOptions:));
+        LCSafeSwizzleMethod(wsClass, @selector(openURL:configuration:completionHandler:), LCLSWorkspaceHookShim.class, @selector(hook_ls_openURL:configuration:completionHandler:));
+#pragma clang diagnostic pop
+    }
     if (gFixWindowSceneBlackScreen) {
         LCWindowFixLog(@"init: guestApp=%@ isLiveProcess=%d spoofSDK=0x%x classicMode=%d",
                        NSUserDefaults.lcGuestAppId,
@@ -502,15 +555,21 @@ void LCShowSwitchAppConfirmation(NSURL *url, NSString* bundleId, bool isSharedAp
 }
 
 void LCShowAlert(NSString* message) {
-    UIWindow *window = [[UIWindow alloc] initWithFrame:UIScreen.mainScreen.bounds];
+    UIWindowScene *activeScene = LCPreferredWindowSceneForWindow(nil, nil);
+    UIWindow *window = activeScene
+        ? [[UIWindow alloc] initWithWindowScene:activeScene]
+        : [[UIWindow alloc] initWithFrame:UIScreen.mainScreen.bounds];
     UIAlertController *alert = [UIAlertController alertControllerWithTitle:@"LiveContainer" message:message preferredStyle:UIAlertControllerStyleAlert];
     UIAlertAction* okAction = [UIAlertAction actionWithTitle:@"lc.common.ok".loc style:UIAlertActionStyleDefault handler:^(UIAlertAction * action) {
+        window.hidden = YES;
         window.windowScene = nil;
     }];
     [alert addAction:okAction];
     window.rootViewController = [UIViewController new];
-    window.windowLevel = UIApplication.sharedApplication.windows.lastObject.windowLevel + 1;
-    window.windowScene = (id)UIApplication.sharedApplication.connectedScenes.anyObject;
+    window.windowLevel = UIWindowLevelAlert + 10;
+    if (!window.windowScene) {
+        window.windowScene = activeScene ?: (id)UIApplication.sharedApplication.connectedScenes.anyObject;
+    }
     [window makeKeyAndVisible];
     [window.rootViewController presentViewController:alert animated:YES completion:nil];
     objc_setAssociatedObject(alert, @"window", window, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
@@ -883,6 +942,33 @@ static LCControlAppURLHandling LCHandleControlAppURL(NSURL *url, NSString** modi
     return LCControlAppURLHandlingStop;
 }
 
+@interface LCMultitaskJITReplyObserver : NSObject
+@property (nonatomic, copy) void (^onReply)(void);
+@property (nonatomic, assign) CFNotificationName darwinName;
+@end
+
+@implementation LCMultitaskJITReplyObserver
+- (void)dealloc {
+    if (_darwinName) {
+        CFNotificationCenterRemoveObserver(CFNotificationCenterGetDarwinNotifyCenter(), (__bridge const void *)self, _darwinName, NULL);
+        CFRelease(_darwinName);
+        _darwinName = NULL;
+    }
+}
+@end
+
+static void LCMultitaskJITReplyCallback(CFNotificationCenterRef center,
+                                        void *observer,
+                                        CFNotificationName name,
+                                        const void *object,
+                                        CFDictionaryRef userInfo) {
+    (void)center; (void)name; (void)object; (void)userInfo;
+    LCMultitaskJITReplyObserver *obs = (__bridge LCMultitaskJITReplyObserver *)observer;
+    if (obs.onReply) {
+        obs.onReply();
+    }
+}
+
 // Handler for AppDelegate
 @implementation UIApplication(LiveContainerHook)
 - (void)hook__applicationOpenURLAction:(id)action payload:(NSDictionary *)payload origin:(id)origin {
@@ -1015,22 +1101,34 @@ static BOOL LCShouldInterceptBuiltInStikDebugURL(NSURL *url, UIApplication *appF
         if (t == 7 || t == 8) {
             return YES;
         }
-        // If the user explicitly selected an external JIT enabler (or upgraded from vanilla LC where
-        // LCJITEnablerType was left at 4 = external StikDebug), respect standalone StikDebug when installed,
-        // and seamlessly fall back to built-in StikDebug when standalone StikDebug is NOT installed.
-        UIApplication *app = appForFallbackCheck ?: UIApplication.sharedApplication;
-        if (app && [app hook_canOpenURL:url]) {
-            return NO;
+        // If the user explicitly selected an external JIT enabler (e.g. LCJITEnablerType = 1 external StikDebug),
+        // respect standalone StikDebug when installed, and seamlessly fall back to built-in StikDebug when
+        // standalone StikDebug is NOT installed.
+        if (NSThread.isMainThread) {
+            UIApplication *app = appForFallbackCheck ?: UIApplication.sharedApplication;
+            if (app && [app hook_canOpenURL:url]) {
+                return NO;
+            }
         }
         return YES;
     }
     return YES;
 }
 
+static _Thread_local BOOL gLCInStikDebugIntercept = NO;
+
 static NSString *LCNormalizeBase64URLString(NSString *raw) {
     if (raw.length == 0) return @"";
-    NSString *s = [[raw stringByReplacingOccurrencesOfString:@"-" withString:@"+"]
-                   stringByReplacingOccurrencesOfString:@"_" withString:@"/"];
+    NSString *decoded = raw;
+    if ([decoded containsString:@"%"]) {
+        NSString *un = [decoded stringByRemovingPercentEncoding];
+        if (un.length > 0) decoded = un;
+    }
+    NSString *s = [[[[decoded stringByReplacingOccurrencesOfString:@" " withString:@"+"]
+                              stringByReplacingOccurrencesOfString:@"-" withString:@"+"]
+                              stringByReplacingOccurrencesOfString:@"_" withString:@"/"]
+                              stringByReplacingOccurrencesOfString:@"\r" withString:@""];
+    s = [s stringByReplacingOccurrencesOfString:@"\n" withString:@""];
     NSUInteger rem = s.length % 4;
     if (rem > 0) {
         s = [s stringByPaddingToLength:s.length + (4 - rem) withString:@"=" startingAtIndex:0];
@@ -1072,7 +1170,28 @@ static NSString *LCResolveNamedStikDebugScript(NSString *scriptName, NSString *d
     return @"/Frameworks/StikJIT.framework/universal.js";
 }
 
+static void LCNotifyEmulatorJITActivatedOnMain(void) {
+    // Many iOS emulators (DolphiniOS, MeloNX, Manic EMU, Folium, Provenance, etc.) re-check csops(CS_DEBUGGED)
+    // in UIApplicationDidBecomeActiveNotification / UISceneDidActivateNotification after calling stikdebug://,
+    // expecting external StikDebug to background and return to the app. Since built-in StikDebug activates JIT
+    // in-process without backgrounding, post foreground-return notifications once JIT is attached.
+    dispatch_async(dispatch_get_main_queue(), ^{
+        UIApplication *app = UIApplication.sharedApplication;
+        NSNotificationCenter *nc = NSNotificationCenter.defaultCenter;
+        [nc postNotificationName:UIApplicationWillEnterForegroundNotification object:app];
+        [nc postNotificationName:UIApplicationDidBecomeActiveNotification object:app];
+        UIWindowScene *scene = LCPreferredWindowSceneForWindow(nil, nil);
+        if (scene) {
+            [nc postNotificationName:UISceneWillEnterForegroundNotification object:scene];
+            [nc postNotificationName:UISceneDidActivateNotification object:scene];
+        }
+    });
+}
+
 static BOOL LCHandleBuiltInStikDebugOpenURL(NSURL *url, void (^completion)(BOOL success)) {
+    if (gLCInStikDebugIntercept) {
+        return NO;
+    }
     if (!LCShouldInterceptBuiltInStikDebugURL(url, nil)) {
         return NO;
     }
@@ -1081,9 +1200,16 @@ static BOOL LCHandleBuiltInStikDebugOpenURL(NSURL *url, void (^completion)(BOOL 
     BOOL isJITAction = (host.length == 0)
         || [host isEqualToString:@"enable-jit"]
         || [host isEqualToString:@"enablejit"]
+        || [host isEqualToString:@"enable"]
         || [host isEqualToString:@"jit"]
         || [host isEqualToString:@"attach"]
+        || [host isEqualToString:@"attach-jit"]
+        || [host isEqualToString:@"debug"]
         || [host isEqualToString:@"run"]
+        || [host isEqualToString:@"launch"]
+        || [host isEqualToString:@"launch-app"]
+        || [host isEqualToString:@"connect"]
+        || [host isEqualToString:@"start"]
         || [path containsString:@"enable-jit"]
         || [path containsString:@"enablejit"];
     if (!isJITAction) {
@@ -1134,6 +1260,7 @@ static BOOL LCHandleBuiltInStikDebugOpenURL(NSURL *url, void (^completion)(BOOL 
         ?: @"";
 
     Class extCls = NSClassFromString(@"NSExtension");
+    BOOL isTXM = [extCls respondsToSelector:@selector(isTXMDevice)] ? [extCls isTXMDevice] : NO;
     NSString *scriptArg = @"";
     if (scriptDataB64.length > 0) {
         scriptArg = scriptDataB64;
@@ -1146,10 +1273,12 @@ static BOOL LCHandleBuiltInStikDebugOpenURL(NSURL *url, void (^completion)(BOOL 
         if (configuredScript.length > 0 && ![configuredScript isEqualToString:@"auto"]) {
             scriptArg = configuredScript;
         } else if ([extCls respondsToSelector:@selector(autoStikDebugScriptForAppName:)]) {
+            NSString *bundleDirName = NSBundle.mainBundle.bundlePath.lastPathComponent.stringByDeletingPathExtension ?: @"";
             NSArray<NSString *> *candidates = @[
                 NSBundle.mainBundle.infoDictionary[@"CFBundleDisplayName"] ?: @"",
                 NSBundle.mainBundle.infoDictionary[@"CFBundleName"] ?: @"",
                 NSBundle.mainBundle.infoDictionary[@"CFBundleExecutable"] ?: @"",
+                bundleDirName,
                 NSBundle.mainBundle.bundleIdentifier ?: @"",
                 NSUserDefaults.lcGuestAppId ?: @"",
                 queryBundleId ?: @"",
@@ -1166,6 +1295,13 @@ static BOOL LCHandleBuiltInStikDebugOpenURL(NSURL *url, void (^completion)(BOOL 
         }
     }
 
+    // On iOS 26/27 TXM devices, when an emulator explicitly requests StikDebug without specifying
+    // a custom script and wasn't matched by name (e.g. localized Chinese name or new emulator),
+    // automatically use universal.js so TXM brk #0xf00d / 0x68 traps are serviced instead of detaching immediately.
+    if (isTXM && scriptArg.length == 0) {
+        scriptArg = @"/Frameworks/StikJIT.framework/universal.js";
+    }
+
     BOOL forceScript = explicitForceScript
         || (scriptArg.length > 0)
         || [NSUserDefaults.guestAppInfo[@"lcForceJITScript"] boolValue]
@@ -1174,57 +1310,93 @@ static BOOL LCHandleBuiltInStikDebugOpenURL(NSURL *url, void (^completion)(BOOL 
     // If our built-in interactive debugger (e.g. universal.js) is already attached to this PID,
     // succeed immediately instead of spawning a conflicting second vAttach session.
     if ([extCls respondsToSelector:@selector(hasActiveInteractiveJITForPID:)] && [extCls hasActiveInteractiveJITForPID:targetPID]) {
-        if (completion) {
-            dispatch_async(dispatch_get_main_queue(), ^{ completion(YES); });
-        }
+        dispatch_async(dispatch_get_main_queue(), ^{
+            if (completion) completion(YES);
+            LCNotifyEmulatorJITActivatedOnMain();
+        });
         return YES;
     }
 
-    // If current process already has CS_DEBUGGED and no interactive script is needed, succeed immediately.
-    if (targetPID == getpid() && scriptArg.length == 0 && !forceScript) {
+    // On non-TXM devices (where no interactive script is needed), sticky CS_DEBUGGED alone means JIT is active.
+    // On TXM devices, sticky CS_DEBUGGED without an attached debugger cannot service brk #0xf00d, so still attach.
+    if (!isTXM && targetPID == getpid() && scriptArg.length == 0 && !forceScript) {
         int csFlags = 0;
         csops(getpid(), 0, &csFlags, sizeof(csFlags));
         if ((csFlags & CS_DEBUGGED) != 0) {
-            if (completion) {
-                dispatch_async(dispatch_get_main_queue(), ^{ completion(YES); });
-            }
+            dispatch_async(dispatch_get_main_queue(), ^{
+                if (completion) completion(YES);
+                LCNotifyEmulatorJITActivatedOnMain();
+            });
             return YES;
         }
     }
 
     // In Multitask Mode (LiveProcess.appex), an App Extension cannot host/spawn another NSExtension
-    // and may not have sandbox access to Documents/StikJIT. Forward the JIT request to the running host LiveContainer.
+    // AND iOS blocks UIApplication.openURL: from extensions. Use App Group + Darwin notification IPC
+    // to ask the running host LiveContainer to attach built-in StikJIT to this PID silently in-place!
     if (NSUserDefaults.isLiveProcess) {
-        NSString *targetHostScheme = [NSUserDefaults.lcUserDefaults stringForKey:@"hostUrlScheme"];
-        if (targetHostScheme.length == 0 || [targetHostScheme isEqualToString:@"liveprocess"]) {
-            targetHostScheme = @"livecontainer";
-        }
-        NSURLComponents *fwd = [NSURLComponents new];
-        fwd.scheme = targetHostScheme;
-        fwd.host = @"enable-jit-pid";
-        NSMutableArray<NSURLQueryItem *> *qItems = [NSMutableArray arrayWithObject:
-            [NSURLQueryItem queryItemWithName:@"pid" value:[NSString stringWithFormat:@"%d", (int)targetPID]]
-        ];
-        if (scriptArg.length > 0) {
-            [qItems addObject:[NSURLQueryItem queryItemWithName:@"script" value:scriptArg]];
-        }
-        if (appDisplayName.length > 0) {
-            [qItems addObject:[NSURLQueryItem queryItemWithName:@"app-name" value:appDisplayName]];
-        }
-        if (guestBundleId.length > 0) {
-            [qItems addObject:[NSURLQueryItem queryItemWithName:@"bundle-id" value:guestBundleId]];
-        }
-        if (forceScript) {
-            [qItems addObject:[NSURLQueryItem queryItemWithName:@"force" value:@"1"]];
-        }
-        fwd.queryItems = qItems;
-        NSURL *fwdURL = fwd.URL;
-        if (fwdURL) {
+        NSString *nonce = NSUUID.UUID.UUIDString;
+        NSUserDefaults *shared = NSUserDefaults.lcSharedDefaults;
+        NSDictionary *reqPayload = @{
+            @"pid": @(targetPID),
+            @"script": scriptArg ?: @"",
+            @"appName": appDisplayName ?: @"",
+            @"bundleId": guestBundleId ?: @"",
+            @"forceScript": @(forceScript),
+            @"nonce": nonce,
+            @"timestamp": @(CFAbsoluteTimeGetCurrent()),
+        };
+        [shared setObject:reqPayload forKey:@"LCBuiltInJITMultitaskRequest"];
+        [shared synchronize];
+
+        dispatch_async(dispatch_get_global_queue(QOS_CLASS_USER_INITIATED, 0), ^{
+            dispatch_semaphore_t replySem = dispatch_semaphore_create(0);
+            LCMultitaskJITReplyObserver *obs = [LCMultitaskJITReplyObserver new];
+            NSString *replyNameStr = [NSString stringWithFormat:@"com.kdt.livecontainer.stikjit.reply.%@", nonce];
+            CFStringRef cfReplyName = (CFStringRef)CFBridgingRetain(replyNameStr);
+            obs.darwinName = cfReplyName;
+            obs.onReply = ^{
+                dispatch_semaphore_signal(replySem);
+            };
+            CFNotificationCenterAddObserver(
+                CFNotificationCenterGetDarwinNotifyCenter(),
+                (__bridge const void *)obs,
+                LCMultitaskJITReplyCallback,
+                cfReplyName,
+                NULL,
+                CFNotificationSuspensionBehaviorDeliverImmediately
+            );
+
+            CFNotificationCenterPostNotification(
+                CFNotificationCenterGetDarwinNotifyCenter(),
+                CFSTR("com.kdt.livecontainer.stikjit.request"),
+                NULL,
+                NULL,
+                true
+            );
+
+            long waited = dispatch_semaphore_wait(replySem, dispatch_time(DISPATCH_TIME_NOW, (int64_t)(18 * NSEC_PER_SEC)));
+            obs = nil;
+
+            [shared synchronize];
+            NSDictionary *replyDict = [shared dictionaryForKey:@"LCBuiltInJITMultitaskReply"];
+            BOOL matchedReply = (waited == 0 && [replyDict[@"nonce"] isEqualToString:nonce]);
+            BOOL ok = matchedReply && [replyDict[@"success"] boolValue];
+            NSString *errText = matchedReply
+                ? ([replyDict[@"error"] isKindOfClass:NSString.class] ? replyDict[@"error"] : @"")
+                : @"宿主 LiveContainer 未及时响应多任务内置 JIT 请求，请确认配对文件与本地回环已就绪。";
+
             dispatch_async(dispatch_get_main_queue(), ^{
-                [UIApplication.sharedApplication hook_openURL:fwdURL options:@{} completionHandler:completion];
+                if (!ok && errText.length > 0) {
+                    LCShowAlert([@"内置 StikDebug 多任务启用 JIT 失败：" stringByAppendingString:errText]);
+                }
+                if (completion) completion(ok);
+                if (ok) {
+                    LCNotifyEmulatorJITActivatedOnMain();
+                }
             });
-            return YES;
-        }
+        });
+        return YES;
     }
 
     NSString *hostScheme = NSUserDefaults.lcAppUrlScheme ?: @"livecontainer";
@@ -1240,6 +1412,7 @@ static BOOL LCHandleBuiltInStikDebugOpenURL(NSURL *url, void (^completion)(BOOL 
                 if (completion) completion(NO);
             } else {
                 if (completion) completion(YES);
+                LCNotifyEmulatorJITActivatedOnMain();
             }
         });
     });
@@ -1253,7 +1426,36 @@ static BOOL LCHandleBuiltInStikDebugOpenURL(NSURL *url, void (^completion)(BOOL 
     if (LCHandleBuiltInStikDebugOpenURL(url, nil)) {
         return YES;
     }
-    return [self hook_openURL:url];
+    gLCInStikDebugIntercept = YES;
+    BOOL res = [self hook_openURL:url];
+    gLCInStikDebugIntercept = NO;
+    return res;
+}
+
+- (void)hook_openURL:(NSURL *)url withCompletionHandler:(void (^)(BOOL))completion {
+    if (NSUserDefaults.isSideStore && ![url.scheme isEqualToString:@"livecontainer"]) {
+        [self hook_openURL:url withCompletionHandler:completion];
+        return;
+    }
+    if (LCHandleBuiltInStikDebugOpenURL(url, completion)) {
+        return;
+    }
+    gLCInStikDebugIntercept = YES;
+    [self hook_openURL:url withCompletionHandler:completion];
+    gLCInStikDebugIntercept = NO;
+}
+
+- (void)hook__openURL:(NSURL *)url originatingView:(id)view completionHandler:(void (^)(BOOL))completion {
+    if (NSUserDefaults.isSideStore && ![url.scheme isEqualToString:@"livecontainer"]) {
+        [self hook__openURL:url originatingView:view completionHandler:completion];
+        return;
+    }
+    if (LCHandleBuiltInStikDebugOpenURL(url, completion)) {
+        return;
+    }
+    gLCInStikDebugIntercept = YES;
+    [self hook__openURL:url originatingView:view completionHandler:completion];
+    gLCInStikDebugIntercept = NO;
 }
 
 - (void)hook_openURL:(NSURL *)url options:(NSDictionary<NSString *,id> *)options completionHandler:(void (^)(_Bool))completion {
@@ -1267,6 +1469,7 @@ static BOOL LCHandleBuiltInStikDebugOpenURL(NSURL *url, void (^completion)(BOOL 
     
     BOOL openSelf = canAppOpenItself(url);
     BOOL redirectToHost = shouldRedirectOpenURLToHost(url);;
+    gLCInStikDebugIntercept = YES;
     if(openSelf || redirectToHost) {
         NSString* schemeToUse = openSelf ? NSUserDefaults.lcAppUrlScheme : @"livecontainer";
         NSData *data = [url.absoluteString dataUsingEncoding:NSUTF8StringEncoding];
@@ -1277,6 +1480,7 @@ static BOOL LCHandleBuiltInStikDebugOpenURL(NSURL *url, void (^completion)(BOOL 
     } else {
         [self hook_openURL:url options:options completionHandler:completion];
     }
+    gLCInStikDebugIntercept = NO;
 }
 - (BOOL)hook_canOpenURL:(NSURL *) url {
     return LCShouldInterceptBuiltInStikDebugURL(url, self) || canAppOpenItself(url) || shouldRedirectOpenURLToHost(url) || [self hook_canOpenURL:url];
@@ -1350,6 +1554,7 @@ static BOOL LCHandleBuiltInStikDebugOpenURL(NSURL *url, void (^completion)(BOOL 
     }
     BOOL openSelf = canAppOpenItself(url);
     BOOL redirectToHost = shouldRedirectOpenURLToHost(url);
+    gLCInStikDebugIntercept = YES;
     if(openSelf || redirectToHost) {
         NSString* schemeToUse = openSelf ? NSUserDefaults.lcAppUrlScheme : @"livecontainer";
         NSData *data = [url.absoluteString dataUsingEncoding:NSUTF8StringEncoding];
@@ -1360,6 +1565,49 @@ static BOOL LCHandleBuiltInStikDebugOpenURL(NSURL *url, void (^completion)(BOOL 
     } else {
         [self hook_openURL:url options:options completionHandler:completion];
     }
+    gLCInStikDebugIntercept = NO;
+}
+@end
+
+@implementation LCUIWindowSceneHookShim
+- (void)hook_ws_openURL:(NSURL *)url options:(UISceneOpenExternalURLOptions *)options completionHandler:(void (^)(BOOL success))completion {
+    if (LCHandleBuiltInStikDebugOpenURL(url, completion)) {
+        return;
+    }
+    gLCInStikDebugIntercept = YES;
+    [self hook_ws_openURL:url options:options completionHandler:completion];
+    gLCInStikDebugIntercept = NO;
+}
+@end
+
+@implementation LCLSWorkspaceHookShim
+- (BOOL)hook_ls_openURL:(NSURL *)url withOptions:(NSDictionary *)options {
+    if (!gLCInStikDebugIntercept && LCHandleBuiltInStikDebugOpenURL(url, nil)) {
+        return YES;
+    }
+    return [self hook_ls_openURL:url withOptions:options];
+}
+
+- (BOOL)hook_ls_openSensitiveURL:(NSURL *)url withOptions:(NSDictionary *)options {
+    if (!gLCInStikDebugIntercept && LCHandleBuiltInStikDebugOpenURL(url, nil)) {
+        return YES;
+    }
+    return [self hook_ls_openSensitiveURL:url withOptions:options];
+}
+
+- (void)hook_ls_openURL:(NSURL *)url configuration:(id)config completionHandler:(void (^)(NSDictionary *result, NSError *error))completion {
+    if (!gLCInStikDebugIntercept && LCHandleBuiltInStikDebugOpenURL(url, ^(BOOL success) {
+        if (completion) {
+            if (success) {
+                completion(@{}, nil);
+            } else {
+                completion(nil, [NSError errorWithDomain:@"LCBuiltInStikDebug" code:1 userInfo:@{NSLocalizedDescriptionKey: @"Built-in StikDebug JIT activation failed."}]);
+            }
+        }
+    })) {
+        return;
+    }
+    [self hook_ls_openURL:url configuration:config completionHandler:completion];
 }
 @end
 

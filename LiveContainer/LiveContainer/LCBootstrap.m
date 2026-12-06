@@ -466,8 +466,10 @@ static NSString* invokeAppMain(NSString *selectedApp, NSString *selectedContaine
 #if LC_ENABLE_BUILTIN_STIKJIT
     BOOL forceJITNext = [lcUserDefaults boolForKey:@"LCForceJITForNextLaunch"];
     BOOL skipJITNext = [lcUserDefaults boolForKey:@"LCSkipJITForNextLaunch"];
+    BOOL useBuiltInNext = [lcUserDefaults boolForKey:@"LCUseBuiltInStikJITForNextLaunch"];
     if (forceJITNext) [lcUserDefaults removeObjectForKey:@"LCForceJITForNextLaunch"];
     if (skipJITNext) [lcUserDefaults removeObjectForKey:@"LCSkipJITForNextLaunch"];
+    if (useBuiltInNext) [lcUserDefaults removeObjectForKey:@"LCUseBuiltInStikJITForNextLaunch"];
 
     BOOL appNeedsJIT = (!skipJITNext) && (forceJITNext || [guestAppInfo[@"isJITNeeded"] boolValue] || [guestAppInfo[@"is32bit"] boolValue]);
     NSUserDefaults *sharedDefaults = NSUserDefaults.lcSharedDefaults ?: lcUserDefaults;
@@ -475,13 +477,15 @@ static NSString* invokeAppMain(NSString *selectedApp, NSString *selectedContaine
         ? [sharedDefaults integerForKey:@"LCJITEnablerType"]
         : 8; // Default to Built-in StikDebug (matching LCEditionInfo.defaultJITEnabler) on Ultimate Edition
 
-    if (!isJitEnabled && appNeedsJIT && !isSideStore && !isStikDebug && !isLiveProcess && (jitEnablerType == 7 || jitEnablerType == 8)) {
+    if (!isJitEnabled && appNeedsJIT && !isSideStore && !isStikDebug && !isLiveProcess && (jitEnablerType == 7 || jitEnablerType == 8 || useBuiltInNext)) {
         NSString *scriptValue = guestAppInfo[@"jitLaunchScriptJs"] ?: @"";
         if ([scriptValue isEqualToString:@"auto"] || scriptValue.length == 0) {
+            NSString *bundleDirName = appBundle.bundlePath.lastPathComponent.stringByDeletingPathExtension ?: @"";
             NSArray<NSString *> *nameCandidates = @[
                 appBundle.infoDictionary[@"CFBundleDisplayName"] ?: @"",
                 appBundle.infoDictionary[@"CFBundleName"] ?: @"",
                 appBundle.infoDictionary[@"CFBundleExecutable"] ?: @"",
+                bundleDirName,
                 appBundle.bundleIdentifier ?: @"",
                 guestAppInfo[@"LCOrignalBundleIdentifier"] ?: @"",
             ];
@@ -760,7 +764,8 @@ static NSString* invokeAppMain(NSString *selectedApp, NSString *selectedContaine
     if([guestAppInfo[@"dontInjectTweakLoader"] boolValue] && ![guestAppInfo[@"dontLoadTweakLoader"] boolValue]) {
         tweakLoaderLoaded = true;
         if([guestAppInfo[@"hideLiveContainer"] boolValue]) {
-            dlopen([lcMainBundle.bundlePath stringByAppendingPathComponent:@"Frameworks/TweakLoader.dylib"].UTF8String, RTLD_LAZY|RTLD_GLOBAL);
+            NSString *tlRel = isLiveProcess ? @"../../Frameworks/TweakLoader.dylib" : @"Frameworks/TweakLoader.dylib";
+            dlopen([lcMainBundle.bundlePath stringByAppendingPathComponent:tlRel].UTF8String, RTLD_LAZY|RTLD_GLOBAL);
         } else {
             dlopen("@loader_path/../TweakLoader.dylib", RTLD_LAZY|RTLD_GLOBAL);
         }

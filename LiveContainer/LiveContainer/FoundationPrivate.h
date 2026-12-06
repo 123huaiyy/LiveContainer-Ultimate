@@ -29,6 +29,7 @@
 @interface NSExtension(LiveProcessCustomPayloads)
 + (BOOL)hasGetTaskAllowEntitlement;
 + (BOOL)isCurrentProcessDebugged;
++ (BOOL)isTXMDevice;
 + (NSDictionary *)inspectHostEntitlementsAndMemory;
 + (NSDictionary *)inspectHostEntitlementsAndMemoryFast;
 + (NSDictionary *)detectLocalDevVPNInterface;

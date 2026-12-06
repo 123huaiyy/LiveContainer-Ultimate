@@ -24,6 +24,7 @@
 #import <errno.h>
 #import <string.h>
 #import <stdlib.h>
+#import <dlfcn.h>
 
 static NSString *const kLastJITDiagKey = @"LCUltimateLastJITDiagnostic";
 static NSString *const kDDISourceModeKey = @"LCUltimateDDISourceMode";
@@ -138,6 +139,13 @@ static void LCWriteStikDebugDDIMountMethod(NSString *homePath, NSString *ddiDir,
 }
 
 static NSUserDefaults *LCSharedUserDefaults(void) {
+    // Inside a guest app, NUDGuestHooksInit() redirects newly created NSUserDefaults(suiteName:)
+    // instances into the guest container. Always prefer NSUserDefaults.lcSharedDefaults, which was
+    // initialized against the real App Group before guest hooks ran.
+    if ([NSUserDefaults respondsToSelector:@selector(lcSharedDefaults)]) {
+        NSUserDefaults *preInit = NSUserDefaults.lcSharedDefaults;
+        if (preInit) return preInit;
+    }
     NSString *groupID = [LCSharedUtils appGroupID];
     if (groupID.length > 0 && ![groupID isEqualToString:@"Unknown"]) {
         NSUserDefaults *suite = [[NSUserDefaults alloc] initWithSuiteName:groupID];
@@ -209,65 +217,216 @@ static NSDictionary *LCReadProvisioningProfileEntitlements(NSString **profileSta
     return @{};
 }
 
+// Verifies UDP loopback to 10.7.0.1 using an unconnected listener + separate sender.
+// Works for BOTH L3 IP-swap TUNs (LocalDevVPN, Surge/Loon/Shadowrocket reflect) AND
+// L4 UDP-forwarding proxy loopbacks (Stash / Mihomo / Karing) with zero false positives.
 static BOOL LCTestLocalDevVPNLoopback(const uint32_t *utunAddrs, size_t addrCount, int timeoutMs, NSString **routeLocalIPOut) {
-    if (!utunAddrs || addrCount == 0) return NO;
+    (void)utunAddrs;
+    (void)addrCount;
 
-    int fd = socket(AF_INET, SOCK_DGRAM, IPPROTO_UDP);
-    if (fd < 0) return NO;
+    int recvFD = socket(AF_INET, SOCK_DGRAM, IPPROTO_UDP);
+    if (recvFD < 0) return NO;
+    int sendFD = socket(AF_INET, SOCK_DGRAM, IPPROTO_UDP);
+    if (sendFD < 0) {
+        close(recvFD);
+        return NO;
+    }
 
     BOOL ok = NO;
     do {
-        struct sockaddr_in local = {0};
-        local.sin_len = sizeof(struct sockaddr_in);
-        local.sin_family = AF_INET;
-        if (bind(fd, (struct sockaddr *)&local, sizeof(local)) != 0) break;
+        struct sockaddr_in bindAddr = {0};
+        bindAddr.sin_len = sizeof(struct sockaddr_in);
+        bindAddr.sin_family = AF_INET;
+        bindAddr.sin_addr.s_addr = htonl(INADDR_ANY);
+        bindAddr.sin_port = 0;
+        if (bind(recvFD, (struct sockaddr *)&bindAddr, sizeof(bindAddr)) != 0) break;
 
-        socklen_t len = sizeof(local);
-        if (getsockname(fd, (struct sockaddr *)&local, &len) != 0) break;
+        socklen_t len = sizeof(bindAddr);
+        if (getsockname(recvFD, (struct sockaddr *)&bindAddr, &len) != 0 || bindAddr.sin_port == 0) break;
 
-        // LocalDevVPN and L3 proxy loopbacks swap src/dst IPv4 addresses without changing ports.
         struct sockaddr_in peer = {0};
         peer.sin_len = sizeof(struct sockaddr_in);
         peer.sin_family = AF_INET;
-        peer.sin_port = local.sin_port;
+        peer.sin_port = bindAddr.sin_port;
         if (inet_pton(AF_INET, "10.7.0.1", &peer.sin_addr) != 1) break;
 
-        if (connect(fd, (struct sockaddr *)&peer, sizeof(peer)) != 0) break;
+        if (connect(sendFD, (struct sockaddr *)&peer, sizeof(peer)) != 0) break;
 
+        struct sockaddr_in local = {0};
         len = sizeof(local);
-        if (getsockname(fd, (struct sockaddr *)&local, &len) != 0) break;
-
-        char routeBuf[INET_ADDRSTRLEN] = {0};
-        if (inet_ntop(AF_INET, &local.sin_addr, routeBuf, sizeof(routeBuf)) && routeLocalIPOut) {
-            *routeLocalIPOut = [NSString stringWithUTF8String:routeBuf];
-        }
-
-        BOOL routedThroughUtun = NO;
-        for (size_t i = 0; i < addrCount; i++) {
-            if (local.sin_addr.s_addr == utunAddrs[i]) {
-                routedThroughUtun = YES;
-                break;
+        if (getsockname(sendFD, (struct sockaddr *)&local, &len) == 0) {
+            char routeBuf[INET_ADDRSTRLEN] = {0};
+            if (inet_ntop(AF_INET, &local.sin_addr, routeBuf, sizeof(routeBuf)) && routeLocalIPOut) {
+                *routeLocalIPOut = [NSString stringWithUTF8String:routeBuf];
             }
         }
-        if (!routedThroughUtun) break;
 
         uint8_t nonce[16];
         arc4random_buf(nonce, sizeof(nonce));
-        ssize_t sent = send(fd, nonce, sizeof(nonce), MSG_DONTWAIT);
+        ssize_t sent = send(sendFD, nonce, sizeof(nonce), MSG_DONTWAIT);
         if (sent != (ssize_t)sizeof(nonce)) break;
 
-        struct pollfd pfd = { .fd = fd, .events = POLLIN, .revents = 0 };
+        struct pollfd pfd = { .fd = recvFD, .events = POLLIN, .revents = 0 };
         int pollRes = poll(&pfd, 1, timeoutMs);
         if (pollRes <= 0 || !(pfd.revents & POLLIN)) break;
 
         uint8_t buf[64];
-        ssize_t recvd = recv(fd, buf, sizeof(buf), MSG_DONTWAIT);
+        ssize_t recvd = recv(recvFD, buf, sizeof(buf), MSG_DONTWAIT);
         if (recvd == (ssize_t)sizeof(nonce) && memcmp(buf, nonce, sizeof(nonce)) == 0) {
             ok = YES;
         }
     } while (0);
 
-    close(fd);
+    close(sendFD);
+    close(recvFD);
+    return ok;
+}
+
+// Verifies TCP loopback to 10.7.0.1 directly by binding a local ephemeral TCP listener
+// (0.0.0.0:P), connecting a client socket to 10.7.0.1:P, and verifying a cryptographic
+// 16-byte nonce arrives on the accepted socket.
+// Zero false positives (fake proxy TUNs can never deliver our nonce to our own listener)
+// and detects Stash built-in loopback, Surge/Loon/Shadowrocket reflect, ClashMi/Karing,
+// and LocalDevVPN even when lockdownd:62078 is cold or unused on iOS 27 RemotePairing.
+static BOOL LCTestTCPLoopbackSelfEcho(int timeoutMs, NSString **routeLocalIPOut) {
+    int listenFD = socket(AF_INET, SOCK_STREAM, IPPROTO_TCP);
+    if (listenFD < 0) return NO;
+    int clientFD = -1;
+    int acceptedFD = -1;
+    BOOL ok = NO;
+
+    do {
+        int one = 1;
+        setsockopt(listenFD, SOL_SOCKET, SO_REUSEADDR, &one, sizeof(one));
+        int lflags = fcntl(listenFD, F_GETFL, 0);
+        if (lflags >= 0) fcntl(listenFD, F_SETFL, lflags | O_NONBLOCK);
+
+        struct sockaddr_in laddr = {0};
+        laddr.sin_len = sizeof(struct sockaddr_in);
+        laddr.sin_family = AF_INET;
+        laddr.sin_addr.s_addr = htonl(INADDR_ANY);
+        laddr.sin_port = 0;
+        if (bind(listenFD, (struct sockaddr *)&laddr, sizeof(laddr)) != 0) break;
+        if (listen(listenFD, 2) != 0) break;
+
+        socklen_t llen = sizeof(laddr);
+        if (getsockname(listenFD, (struct sockaddr *)&laddr, &llen) != 0 || laddr.sin_port == 0) break;
+
+        clientFD = socket(AF_INET, SOCK_STREAM, IPPROTO_TCP);
+        if (clientFD < 0) break;
+        setsockopt(clientFD, SOL_SOCKET, SO_NOSIGPIPE, &one, sizeof(one));
+        int cflags = fcntl(clientFD, F_GETFL, 0);
+        if (cflags >= 0) fcntl(clientFD, F_SETFL, cflags | O_NONBLOCK);
+
+        struct sockaddr_in peer = {0};
+        peer.sin_len = sizeof(struct sockaddr_in);
+        peer.sin_family = AF_INET;
+        peer.sin_port = laddr.sin_port;
+        if (inet_pton(AF_INET, "10.7.0.1", &peer.sin_addr) != 1) break;
+
+        int cres = connect(clientFD, (struct sockaddr *)&peer, sizeof(peer));
+        if (cres != 0 && errno != EINPROGRESS) break;
+
+        uint8_t nonce[16];
+        arc4random_buf(nonce, sizeof(nonce));
+        size_t sentBytes = 0;
+        uint8_t recvBuf[32];
+        size_t recvBytes = 0;
+        BOOL clientConnected = (cres == 0);
+        if (clientConnected) {
+            struct sockaddr_in clocal = {0};
+            socklen_t clen = sizeof(clocal);
+            if (getsockname(clientFD, (struct sockaddr *)&clocal, &clen) == 0) {
+                char routeBuf[INET_ADDRSTRLEN] = {0};
+                if (inet_ntop(AF_INET, &clocal.sin_addr, routeBuf, sizeof(routeBuf)) && routeLocalIPOut) {
+                    *routeLocalIPOut = [NSString stringWithUTF8String:routeBuf];
+                }
+            }
+        }
+
+        CFAbsoluteTime deadline = CFAbsoluteTimeGetCurrent() + ((double)timeoutMs / 1000.0);
+        while (CFAbsoluteTimeGetCurrent() < deadline) {
+            int remMs = (int)((deadline - CFAbsoluteTimeGetCurrent()) * 1000.0);
+            if (remMs <= 0) break;
+
+            struct pollfd pfds[3];
+            nfds_t nfds = 0;
+            int idxListen = -1, idxClient = -1, idxAccept = -1;
+
+            if (acceptedFD < 0) {
+                idxListen = (int)nfds;
+                pfds[nfds++] = (struct pollfd){ .fd = listenFD, .events = POLLIN, .revents = 0 };
+            }
+            if (!clientConnected || sentBytes < sizeof(nonce)) {
+                idxClient = (int)nfds;
+                pfds[nfds++] = (struct pollfd){ .fd = clientFD, .events = POLLOUT, .revents = 0 };
+            }
+            if (acceptedFD >= 0 && recvBytes < sizeof(nonce)) {
+                idxAccept = (int)nfds;
+                pfds[nfds++] = (struct pollfd){ .fd = acceptedFD, .events = POLLIN, .revents = 0 };
+            }
+
+            if (nfds == 0) break;
+            int pres = poll(pfds, nfds, remMs);
+            if (pres <= 0) break;
+
+            if (idxClient >= 0 && (pfds[idxClient].revents & (POLLOUT | POLLERR | POLLHUP))) {
+                if (!clientConnected) {
+                    int soErr = 0;
+                    socklen_t soLen = sizeof(soErr);
+                    if (getsockopt(clientFD, SOL_SOCKET, SO_ERROR, &soErr, &soLen) != 0 || soErr != 0) {
+                        break;
+                    }
+                    clientConnected = YES;
+                    struct sockaddr_in clocal = {0};
+                    socklen_t clen = sizeof(clocal);
+                    if (getsockname(clientFD, (struct sockaddr *)&clocal, &clen) == 0) {
+                        char routeBuf[INET_ADDRSTRLEN] = {0};
+                        if (inet_ntop(AF_INET, &clocal.sin_addr, routeBuf, sizeof(routeBuf)) && routeLocalIPOut) {
+                            *routeLocalIPOut = [NSString stringWithUTF8String:routeBuf];
+                        }
+                    }
+                }
+                if (clientConnected && sentBytes < sizeof(nonce)) {
+                    ssize_t n = send(clientFD, nonce + sentBytes, sizeof(nonce) - sentBytes, MSG_DONTWAIT);
+                    if (n > 0) {
+                        sentBytes += (size_t)n;
+                    } else if (n < 0 && errno != EAGAIN && errno != EWOULDBLOCK) {
+                        break;
+                    }
+                }
+            }
+
+            if (idxListen >= 0 && (pfds[idxListen].revents & POLLIN)) {
+                struct sockaddr_in fromAddr = {0};
+                socklen_t fromLen = sizeof(fromAddr);
+                acceptedFD = accept(listenFD, (struct sockaddr *)&fromAddr, &fromLen);
+                if (acceptedFD >= 0) {
+                    int aflags = fcntl(acceptedFD, F_GETFL, 0);
+                    if (aflags >= 0) fcntl(acceptedFD, F_SETFL, aflags | O_NONBLOCK);
+                }
+            }
+
+            if (idxAccept >= 0 && (pfds[idxAccept].revents & (POLLIN | POLLHUP | POLLERR))) {
+                ssize_t n = recv(acceptedFD, recvBuf + recvBytes, sizeof(nonce) - recvBytes, MSG_DONTWAIT);
+                if (n > 0) {
+                    recvBytes += (size_t)n;
+                    if (recvBytes == sizeof(nonce)) {
+                        if (memcmp(recvBuf, nonce, sizeof(nonce)) == 0) {
+                            ok = YES;
+                        }
+                        break;
+                    }
+                } else if (n == 0 || (n < 0 && errno != EAGAIN && errno != EWOULDBLOCK)) {
+                    break;
+                }
+            }
+        }
+    } while (0);
+
+    if (acceptedFD >= 0) close(acceptedFD);
+    if (clientFD >= 0) close(clientFD);
+    close(listenFD);
     return ok;
 }
 
@@ -278,6 +437,8 @@ static BOOL LCTestTCPRealLockdownLoopback(int timeoutMs, NSString **routeLocalIP
     int fd = socket(AF_INET, SOCK_STREAM, IPPROTO_TCP);
     if (fd < 0) return NO;
 
+    int noSigPipe = 1;
+    setsockopt(fd, SOL_SOCKET, SO_NOSIGPIPE, &noSigPipe, sizeof(noSigPipe));
     int flags = fcntl(fd, F_GETFL, 0);
     if (flags >= 0) {
         fcntl(fd, F_SETFL, flags | O_NONBLOCK);
@@ -360,6 +521,15 @@ static BOOL LCTestTCPRealLockdownLoopback(int timeoutMs, NSString **routeLocalIP
             resp[totalRead] = '\0';
             if (strstr((const char *)(resp + 4), "com.apple.mobile.lockdown") != NULL) {
                 ok = YES;
+            } else {
+                NSData *plistData = [NSData dataWithBytes:(resp + 4) length:(totalRead - 4)];
+                id plistObj = [NSPropertyListSerialization propertyListWithData:plistData options:0 format:NULL error:nil];
+                if ([plistObj isKindOfClass:NSDictionary.class]) {
+                    NSString *typeStr = ((NSDictionary *)plistObj)[@"Type"];
+                    if ([typeStr isKindOfClass:NSString.class] && [typeStr containsString:@"lockdown"]) {
+                        ok = YES;
+                    }
+                }
             }
         }
     } while (0);
@@ -445,18 +615,26 @@ static NSDictionary *LCDetectLocalDevVPNInterface(void) {
         freeifaddrs(ifaddr);
     }
 
-    // 1. Fast UDP src/dst-swap loopback probe (<1ms on LocalDevVPN & L3 proxy loopbacks).
+    // 1. Fast UDP unconnected nonce echo probe (<2ms on LocalDevVPN, L3 reflect & L4 UDP loopbacks).
     NSString *routeLocalIP = nil;
-    BOOL udpOK = LCTestLocalDevVPNLoopback(utunAddrs, utunAddrCount, 140, &routeLocalIP);
+    BOOL udpOK = LCTestLocalDevVPNLoopback(utunAddrs, utunAddrCount, 200, &routeLocalIP);
 
-    // 2. TCP lockdownd QueryType handshake probe (catches TCP-only proxy loopbacks with zero false positives,
-    //    and confirms real lockdownd responsiveness even when UDP loopback already succeeded).
-    NSString *tcpRouteIP = nil;
-    BOOL tcpOK = LCTestTCPRealLockdownLoopback(udpOK ? 180 : 220, &tcpRouteIP);
-    if (routeLocalIP.length == 0 && tcpRouteIP.length > 0) {
-        routeLocalIP = tcpRouteIP;
+    // 2. TCP self-listener cryptographic nonce echo (catches Stash built-in loopback, Surge/Loon/Shadowrocket
+    //    reflect, ClashMi/Karing, and LocalDevVPN with zero false positives even when lockdownd:62078 is unused).
+    NSString *tcpSelfRouteIP = nil;
+    BOOL tcpSelfOK = LCTestTCPLoopbackSelfEcho(700, &tcpSelfRouteIP);
+    if (routeLocalIP.length == 0 && tcpSelfRouteIP.length > 0) {
+        routeLocalIP = tcpSelfRouteIP;
     }
 
+    // 3. TCP lockdownd QueryType handshake probe (secondary verification for lockdownd-only forwarders).
+    NSString *tcpLockdownRouteIP = nil;
+    BOOL tcpLockdownOK = LCTestTCPRealLockdownLoopback((udpOK || tcpSelfOK) ? 240 : 650, &tcpLockdownRouteIP);
+    if (routeLocalIP.length == 0 && tcpLockdownRouteIP.length > 0) {
+        routeLocalIP = tcpLockdownRouteIP;
+    }
+
+    BOOL tcpOK = tcpSelfOK || tcpLockdownOK;
     BOOL loopbackOK = udpOK || tcpOK;
     if (routeLocalIP.length > 0 && ipToIfName[routeLocalIP].length > 0) {
         matchedIfName = ipToIfName[routeLocalIP];
@@ -482,7 +660,9 @@ static NSDictionary *LCDetectLocalDevVPNInterface(void) {
         @"localDevVPNActive": @(loopbackOK),
         @"loopbackVerified": @(loopbackOK),
         @"udpLoopbackVerified": @(udpOK),
-        @"tcpLockdownVerified": @(tcpOK),
+        @"tcpSelfEchoVerified": @(tcpSelfOK),
+        @"tcpLockdownVerified": @(tcpLockdownOK),
+        @"tcpLoopbackVerified": @(tcpOK),
         @"loopbackSource": source,
         @"anyUtunActive": @(hasAnyUtunUp),
         @"interfaceName": matchedIfName ?: @"",
@@ -638,6 +818,49 @@ static void LCStikJITDarwinAttachCallback(CFNotificationCenterRef center,
     int flags = 0;
     csops(getpid(), 0, &flags, sizeof(flags));
     return (flags & CS_DEBUGGED) != 0;
+#endif
+}
+
++ (BOOL)isTXMDevice {
+#if TARGET_OS_MACCATALYST || TARGET_OS_SIMULATOR
+    return NO;
+#else
+    static BOOL isTXM = NO;
+    static dispatch_once_t onceToken;
+    dispatch_once(&onceToken, ^{
+        NSOperatingSystemVersion v = NSProcessInfo.processInfo.operatingSystemVersion;
+        if (v.majorVersion < 19) {
+            isTXM = NO;
+            return;
+        }
+        void *iokit = dlopen("/System/Library/Frameworks/IOKit.framework/IOKit", RTLD_LAZY);
+        if (iokit) {
+            typedef uint32_t (*IORegistryEntryFromPathFn)(uint32_t, const char *);
+            typedef CFTypeRef (*IORegistryEntryCreateCFPropertyFn)(uint32_t, CFStringRef, CFAllocatorRef, uint32_t);
+            typedef int (*IOObjectReleaseFn)(uint32_t);
+            IORegistryEntryFromPathFn entryFromPath = (IORegistryEntryFromPathFn)dlsym(iokit, "IORegistryEntryFromPath");
+            IORegistryEntryCreateCFPropertyFn createProp = (IORegistryEntryCreateCFPropertyFn)dlsym(iokit, "IORegistryEntryCreateCFProperty");
+            IOObjectReleaseFn releaseObj = (IOObjectReleaseFn)dlsym(iokit, "IOObjectRelease");
+            if (entryFromPath && createProp && releaseObj) {
+                uint32_t memMap = entryFromPath(0, "IODeviceTree:/chosen/memory-map");
+                if (memMap != 0) {
+                    CFTypeRef keysRef = createProp(memMap, CFSTR("IORegistryEntryPropertyKeys"), kCFAllocatorDefault, 0);
+                    releaseObj(memMap);
+                    if (keysRef) {
+                        if (CFGetTypeID(keysRef) == CFArrayGetTypeID()) {
+                            NSArray *keys = (__bridge NSArray *)keysRef;
+                            isTXM = [keys containsObject:@"TXM"];
+                        }
+                        CFRelease(keysRef);
+                        return;
+                    }
+                }
+            }
+        }
+        // Fallback: iOS 26/27+ modern Apple Silicon devices enforce TXM
+        isTXM = (v.majorVersion >= 26);
+    });
+    return isTXM;
 #endif
 }
 
@@ -962,6 +1185,13 @@ static void LCStikJITDarwinAttachCallback(CFNotificationCenterRef center,
                                                 userInfo:@{NSLocalizedDescriptionKey: @"LiveProcess helper hosting StikJIT exited unexpectedly."}];
         signalDone(nil, interruptErr);
     };
+
+    // Tell LiveProcess/main.m that the upcoming extension launch from this PID is a
+    // Built-in StikJIT helper request (so LivePlugInServer never hijacks it when
+    // helperProcessesSupport is enabled on a guest emulator).
+    [sharedDefaults setObject:@(getpid()) forKey:@"LCBuiltInStikJITSpawnHostPID"];
+    [sharedDefaults setObject:@(CFAbsoluteTimeGetCurrent()) forKey:@"LCBuiltInStikJITSpawnTimestamp"];
+    [sharedDefaults synchronize];
 
     [ext beginExtensionRequestWithInputItems:@[item] completion:^(NSUUID *uuid) {
         if (!uuid) {
@@ -1303,6 +1533,7 @@ static void LCStikJITDarwinAttachCallback(CFNotificationCenterRef center,
             @"flycast": kLegacy,
             @"armsx2": kLegacy,
             @"armsx2 ios": kLegacy,
+            @"armsx3": kUniversal,
             @"play!": kUniversal,
             @"amethyst": kUniversal,
             @"pojavlauncher": kUniversal,
@@ -1313,14 +1544,34 @@ static void LCStikJITDarwinAttachCallback(CFNotificationCenterRef center,
             @"melocafe": kUniversal,
             @"manic emu": kUniversal,
             @"manicemu": kUniversal,
+            @"manic": kUniversal,
             @"folium": kUniversal,
             @"cytrus": kUniversal,
             @"azahar": kUniversal,
+            @"azaharplus": kUniversal,
             @"lime3ds": kUniversal,
             @"limon": kUniversal,
+            @"mandarine": kUniversal,
+            @"borked3ds": kUniversal,
             @"provenance": kUniversal,
             @"retroarch": kUniversal,
             @"ppsspp": kUniversal,
+            @"delta": kUniversal,
+            @"ignited": kUniversal,
+            @"gamma": kUniversal,
+            @"melonds": kUniversal,
+            @"drastic": kUniversal,
+            @"duckstation": kUniversal,
+            @"nethersx2": kUniversal,
+            @"aethersx2": kUniversal,
+            @"pcsx2": kUniversal,
+            @"vita3k": kUniversal,
+            @"sudachi": kUniversal,
+            @"eden": kUniversal,
+            @"suyu": kUniversal,
+            @"yuzu": kUniversal,
+            @"pomelo": kUniversal,
+            @"ryujinx": kUniversal,
             @"dukex": kUniversal,
             @"tachyonu": kUniversal,
             @"touchhle": kUniversal,
@@ -1333,6 +1584,9 @@ static void LCStikJITDarwinAttachCallback(CFNotificationCenterRef center,
             @"henge": kUniversal,
             @"nxnative": kUniversal,
             @"consolight": kUniversal,
+            @"madeira": kUniversal,
+            @"scummvm": kUniversal,
+            @"dosbox": kUniversal,
         };
         // Unambiguous substrings matched against display name, executable name, or bundle identifier
         substringRules = @[
@@ -1341,6 +1595,7 @@ static void LCStikJITDarwinAttachCallback(CFNotificationCenterRef center,
             @[@"dolphinios", kLegacy],
             @[@"flycast", kLegacy],
             @[@"armsx2", kLegacy],
+            @[@"armsx3", kUniversal],
             @[@"utmapp", kLegacy],
             @[@"melonx", kUniversal],
             @[@"melovertex", kUniversal],
@@ -1352,9 +1607,21 @@ static void LCStikJITDarwinAttachCallback(CFNotificationCenterRef center,
             @[@"azahar", kUniversal],
             @[@"lime3ds", kUniversal],
             @[@"limon", kUniversal],
+            @[@"mandarine", kUniversal],
+            @[@"borked3ds", kUniversal],
+            @[@"pablomk7", kUniversal],
             @[@"provenance", kUniversal],
             @[@"retroarch", kUniversal],
             @[@"ppsspp", kUniversal],
+            @[@"melonds", kUniversal],
+            @[@"duckstation", kUniversal],
+            @[@"nethersx2", kUniversal],
+            @[@"aethersx2", kUniversal],
+            @[@"pcsx2", kUniversal],
+            @[@"vita3k", kUniversal],
+            @[@"sudachi", kUniversal],
+            @[@"pomelo", kUniversal],
+            @[@"ryujinx", kUniversal],
             @[@"amethyst", kUniversal],
             @[@"pojav", kUniversal],
             @[@"andarium", kUniversal],
@@ -1368,17 +1635,29 @@ static void LCStikJITDarwinAttachCallback(CFNotificationCenterRef center,
             @[@"aetherps4", kUniversal],
             @[@"nxnative", kUniversal],
             @[@"consolight", kUniversal],
+            @[@"madeira", kUniversal],
+            @[@"scummvm", kUniversal],
+            @[@"dosbox", kUniversal],
             @[@"virtualapplications.play", kUniversal],
         ];
         // Short tokens matched only on word/dot/hyphen boundaries to avoid false positives
         tokenRules = @[
             @[@"utm", kLegacy],
             @[@"dolphin", kLegacy],
+            @[@"manic", kUniversal],
+            @[@"delta", kUniversal],
+            @[@"ignited", kUniversal],
+            @[@"gamma", kUniversal],
             @[@"husk", kUniversal],
             @[@"utsuro", kUniversal],
             @[@"henge", kUniversal],
             @[@"citra", kUniversal],
+            @[@"yuzu", kUniversal],
+            @[@"suyu", kUniversal],
+            @[@"eden", kUniversal],
             @[@"idos", kUniversal],
+            @[@"mgba", kUniversal],
+            @[@"emu", kUniversal],
         ];
     });
 
