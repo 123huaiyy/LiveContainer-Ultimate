@@ -28,7 +28,7 @@
 | 版本 | 文件大小 | 定位与适用场景 | 直接下载 |
 | :--- | :---: | :--- | :---: |
 | **Ultimate 主力版（纯净三合一）** | `42.46 MB` | **原版界面全功能主力版**：LiveContainer 3.8.14 + 完整原生 `ibtool` 编译简体中文 SideStore 0.7.0 + 完整内置 StikDebug 3.2.2 & 无头 StikJIT 2.0.1 + 代理回环优先 / 一键无损覆写配置 / LocalDevVPN 兜底 + 一键刷新 SideStore + 本机无线自配对 + 游戏模式 + 三项内存权限保留 | [下载 Ultimate.ipa](https://github.com/123huaiyy/LiveContainer-Ultimate/releases/download/v3.8.14-ultimate/LiveContainer-SideStore-3.8.14-Ultimate.ipa) |
-| **Ultimate-ThemeMod（内置主题 + Mod 零闪烁版）** | `45.14 MB` | **在 Ultimate 主力版基础上原生内嵌美化与 Mod 模块**：内置 [`LCAnimeTheme v1.3.9`](https://github.com/123huaiyy/LCAnimeTheme/releases/tag/v1.3.9)（自带默认要乐奈主题包 `KanameRana_Default.lctheme`）与 [`LCModHub v1.5.1`](https://github.com/123huaiyy/LCModHub/releases/tag/v1.5.1)。**启动第 1 帧直接进入二次元主题界面、零原版闪烁过渡**；在设置页及主题设置左上角均提供一键开关，随时无损切回纯原版界面或隐藏 Mod 悬浮球 | [下载 Ultimate-ThemeMod.ipa](https://github.com/123huaiyy/LiveContainer-Ultimate/releases/download/v3.8.14-ultimate/LiveContainer-SideStore-3.8.14-Ultimate-ThemeMod.ipa) |
+| **Ultimate-ThemeMod（内置主题 + Mod 零闪烁版）** | `45.14 MB` | **在 Ultimate 主力版基础上原生内嵌美化与 Mod 模块**：内置 [`LCAnimeTheme v1.3.9`](https://github.com/123huaiyy/LCAnimeTheme/releases/tag/v1.3.9)（自带默认要乐奈主题包 `KanameRana_Default.lctheme`）与 [`LCModHub v1.6.0`](https://github.com/123huaiyy/LCModHub/releases/tag/v1.6.0)。**启动第 1 帧直接进入二次元主题界面、零原版闪烁过渡**；在设置页及主题设置左上角均提供一键开关，随时无损切回纯原版界面或隐藏 Mod 悬浮球 | [下载 Ultimate-ThemeMod.ipa](https://github.com/123huaiyy/LiveContainer-Ultimate/releases/download/v3.8.14-ultimate/LiveContainer-SideStore-3.8.14-Ultimate-ThemeMod.ipa) |
 | **SHA-256 校验清单** | `229 B` | 两个正式版 IPA 的 SHA-256 完整性校验文件 | [下载 SHA256SUMS.txt](https://github.com/123huaiyy/LiveContainer-Ultimate/releases/download/v3.8.14-ultimate/SHA256SUMS.txt) |
 
 ---
