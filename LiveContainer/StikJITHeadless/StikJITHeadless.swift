@@ -99,19 +99,49 @@ public final class StikJITWrapper: NSObject {
         }
         (function() {
             const __lcOrigSend = send_command;
+            const __lcOrigPrepare = (typeof prepare_memory_region === 'function') ? prepare_memory_region : null;
             let __lcAttachedNotified = false;
+            let __lcSawVAttach = false;
+            if (__lcOrigPrepare) {
+                globalThis.prepare_memory_region = function(addr, len) {
+                    const a = (typeof addr === 'bigint') ? Number(addr) : addr;
+                    const l = (typeof len === 'bigint') ? Number(len) : len;
+                    const res = __lcOrigPrepare(a, l);
+                    if (typeof res !== 'string' || res.length === 0) {
+                        throw new Error('prepare_memory_region returned empty response');
+                    }
+                    return res;
+                };
+            }
             globalThis.send_command = function(cmd) {
                 const res = __lcOrigSend(cmd);
-                if (!__lcAttachedNotified && typeof cmd === 'string') {
+                if (typeof cmd === 'string') {
                     const __trimmedCmd = cmd.trim();
-                    if (__trimmedCmd.toLowerCase().indexOf('vattach;') === 0) {
-                        if (res && res.indexOf('E') !== 0) {
+                    const __lowerCmd = __trimmedCmd.toLowerCase();
+                    if (__lowerCmd.indexOf('vattach;') === 0) {
+                        __lcSawVAttach = true;
+                        if (typeof res !== 'string' || res.length === 0 || /^E[0-9a-fA-F]{2}(?:[;,].*)?$/.test(res)) {
+                            throw new Error('vAttach failed: ' + (res || 'empty response'));
+                        }
+                        if (!__lcAttachedNotified) {
                             __lcAttachedNotified = true;
                             log('__LC_ATTACHED_OK__');
                         }
-                    } else if (__trimmedCmd === 'c') {
-                        __lcAttachedNotified = true;
-                        log('__LC_ATTACHED_OK__');
+                    } else if (__trimmedCmd === 'c' || __lowerCmd.indexOf('vcont;') === 0) {
+                        if (!__lcAttachedNotified && !__lcSawVAttach) {
+                            __lcAttachedNotified = true;
+                            log('__LC_ATTACHED_OK__');
+                        }
+                        if (typeof res !== 'string' || res.length === 0) {
+                            throw new Error('Debug connection closed on ' + __trimmedCmd);
+                        }
+                        if (/^[WX][0-9a-fA-F]{2}/.test(res)) {
+                            log('Target exited: ' + res);
+                            throw new Error('Target process exited (' + res + ')');
+                        }
+                        if (/^E[0-9a-fA-F]{2}(?:[;,].*)?$/.test(res)) {
+                            throw new Error('Debugserver error on ' + __trimmedCmd + ': ' + res);
+                        }
                     }
                 }
                 return res;
@@ -121,6 +151,99 @@ public final class StikJITWrapper: NSObject {
         """
         let combined = shim + body
         return .customBase64(Data(combined.utf8).base64EncodedString())
+    }
+
+    private final class InteractiveTraceRecorder {
+        private let defaults: UserDefaults?
+        private let pid: Int32
+        private let scriptLabel: String
+        private let hasTXM: Bool
+        private let startedAt: Int64
+        private var status: String = "starting"
+        private var signalCount: Int = 0
+        private var brkCount: Int = 0
+        private var blessedCount: Int = 0
+        private var lastError: String = ""
+        private var logs: [String] = []
+        private var lastFlushTime: CFAbsoluteTime = 0
+
+        init(appGroupID: String?, pid: Int32, scriptLabel: String, hasTXM: Bool) {
+            if let gid = appGroupID, !gid.isEmpty, gid != "Unknown" {
+                self.defaults = UserDefaults(suiteName: gid)
+            } else {
+                self.defaults = nil
+            }
+            self.pid = pid
+            self.scriptLabel = scriptLabel
+            self.hasTXM = hasTXM
+            self.startedAt = Int64(Date().timeIntervalSince1970)
+            flush(force: true)
+        }
+
+        func record(line: String, important: Bool = false) {
+            let clean = StikJITWrapper.sanitizeLogLine(line)
+            guard !clean.isEmpty else { return }
+            let lower = clean.lowercased()
+            var isKeyEvent = important
+            if lower.hasPrefix("handling signal") || lower.hasPrefix("handling breakpoint") {
+                signalCount += 1
+                isKeyEvent = true
+            } else if lower.contains("brk immediate:") {
+                brkCount += 1
+                isKeyEvent = true
+            } else if lower.contains("blessed ") || lower.contains("preparejitpageresponse") || lower.contains("allocated jit page") {
+                if lower.contains("blessed ") {
+                    blessedCount += 1
+                }
+                isKeyEvent = true
+            } else if lower.contains("attach_response")
+                || lower.contains("error")
+                || lower.contains("failed")
+                || lower.contains("skipping")
+                || lower.contains("continuing with signal")
+                || lower.contains("invoking command")
+                || lower.contains("unknown command")
+                || lower.contains("target exited")
+                || lower.contains("putx0response") {
+                isKeyEvent = true
+            }
+            if logs.count >= 25 {
+                logs.removeFirst()
+            }
+            logs.append(clean)
+            flush(force: isKeyEvent)
+        }
+
+        func setStatus(_ newStatus: String, error: String = "") {
+            status = newStatus
+            if !error.isEmpty {
+                lastError = StikJITWrapper.sanitizeLogLine(error)
+            }
+            flush(force: true)
+        }
+
+        private func flush(force: Bool) {
+            guard let defaults else { return }
+            let now = CFAbsoluteTimeGetCurrent()
+            if !force && (now - lastFlushTime) < 0.2 {
+                return
+            }
+            lastFlushTime = now
+            defaults.set([
+                "pid": Int(pid),
+                "status": status,
+                "script": scriptLabel,
+                "hasTXM": hasTXM,
+                "startedAt": startedAt,
+                "updatedAt": Int64(Date().timeIntervalSince1970),
+                "signalCount": signalCount,
+                "brkCount": brkCount,
+                "blessedCount": blessedCount,
+                "lastError": lastError,
+                "logs": logs,
+            ] as [String: Any], forKey: "LCUltimateInteractiveJITTrace")
+            defaults.synchronize()
+        }
     }
 
     private static func resolveScript(_ scriptJs: String?, forceScript: Bool, hasTXM: Bool) -> (script: StikJIT.Script, isInteractive: Bool) {
@@ -206,14 +329,15 @@ public final class StikJITWrapper: NSObject {
         ]
     }
 
-    @objc(enableJITWith:timeout:pairingFile:ddiPath:scriptJs:forceScript:)
+    @objc(enableJITWith:timeout:pairingFile:ddiPath:scriptJs:forceScript:appGroupID:)
     public static func enableJIT(
         with pid: Int32,
         timeout: TimeInterval,
         pairingFile: URL,
         ddiPath: URL,
         scriptJs: String?,
-        forceScript: Bool
+        forceScript: Bool,
+        appGroupID: String?
     ) -> NSDictionary {
         return serialQueue.sync {
             let ddiPaths = DDIPaths.default(in: ddiPath)
@@ -286,6 +410,8 @@ public final class StikJITWrapper: NSObject {
             }
 
             let resolved = resolveScript(scriptJs, forceScript: forceScript, hasTXM: resolvedTXM)
+            let scriptLabel = trimmedInput.count > 64 ? "b64(\(trimmedInput.count))" : (trimmedInput.isEmpty ? (resolved.isInteractive ? "universal.js" : "attach_only") : trimmedInput)
+            let trace = resolved.isInteractive ? InteractiveTraceRecorder(appGroupID: appGroupID, pid: pid, scriptLabel: scriptLabel, hasTXM: resolvedTXM) : nil
 
             do {
                 try StikJIT.enableJIT(
@@ -299,6 +425,7 @@ public final class StikJITWrapper: NSObject {
                         let name = stageName(stage)
                         lastStage = name
                         appendLog("[stage] \(name)")
+                        trace?.record(line: "[stage] \(name)")
                     },
                     progress: { line in
                         if resolved.isInteractive && !didNotifyAttach {
@@ -313,6 +440,7 @@ public final class StikJITWrapper: NSObject {
                                 || lower.contains("waiting for breakpoint")
                             if isAttachSignal {
                                 didNotifyAttach = true
+                                trace?.setStatus("attached_running")
                                 postAttachedNotification(for: pid)
                                 if trimmed == "__LC_ATTACHED_OK__" {
                                     return
@@ -320,8 +448,10 @@ public final class StikJITWrapper: NSObject {
                             }
                         }
                         appendLog(line)
+                        trace?.record(line: line)
                     }
                 )
+                trace?.setStatus("completed")
                 return [
                     "success": true,
                     "error": "",
@@ -336,6 +466,8 @@ public final class StikJITWrapper: NSObject {
             } catch {
                 let errDesc = error.localizedDescription
                 appendLog("[error] \(errDesc)")
+                trace?.record(line: "[error] \(errDesc)", important: true)
+                trace?.setStatus("error", error: errDesc)
                 return [
                     "success": false,
                     "error": errDesc,

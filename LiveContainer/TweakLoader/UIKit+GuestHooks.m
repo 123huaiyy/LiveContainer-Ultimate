@@ -1160,11 +1160,73 @@ static void LCRecordGuestStikDebugEvent(NSString *eventText) {
     LCRecordGuestURLTrace(entry);
 }
 
+static NSString *LCNormalizeBase64URLString(NSString *raw) {
+    if (raw.length == 0) return @"";
+    NSString *decoded = raw;
+    if ([decoded containsString:@"%"]) {
+        NSString *un = [decoded stringByRemovingPercentEncoding];
+        if (un.length > 0) decoded = un;
+    }
+    NSString *s = [[[[decoded stringByReplacingOccurrencesOfString:@" " withString:@"+"]
+                              stringByReplacingOccurrencesOfString:@"-" withString:@"+"]
+                              stringByReplacingOccurrencesOfString:@"_" withString:@"/"]
+                              stringByReplacingOccurrencesOfString:@"\r" withString:@""];
+    s = [s stringByReplacingOccurrencesOfString:@"\n" withString:@""];
+    NSUInteger rem = s.length % 4;
+    if (rem > 0) {
+        s = [s stringByPaddingToLength:s.length + (4 - rem) withString:@"=" startingAtIndex:0];
+    }
+    return s;
+}
+
+static NSURL *LCUnwrapLiveContainerWrappedJITURL(NSURL *url) {
+    if (!url || url.isFileURL) return url;
+    NSString *scheme = url.scheme.lowercaseString ?: @"";
+    NSString *host = url.host.lowercaseString ?: @"";
+    if (![scheme hasPrefix:@"livecontainer"]) {
+        return url;
+    }
+    if (![host isEqualToString:@"open-web-page"] && ![host isEqualToString:@"open-url"]) {
+        return url;
+    }
+    NSURLComponents *comp = [NSURLComponents componentsWithURL:url resolvingAgainstBaseURL:NO];
+    NSString *rawInner = nil;
+    for (NSURLQueryItem *q in comp.queryItems) {
+        if ([q.name.lowercaseString isEqualToString:@"url"] && q.value.length > 0) {
+            rawInner = q.value;
+            break;
+        }
+    }
+    if (rawInner.length == 0) return url;
+    NSString *innerStr = nil;
+    if ([rawInner containsString:@"://"]) {
+        innerStr = rawInner;
+    } else {
+        NSString *norm = LCNormalizeBase64URLString(rawInner);
+        NSData *data = [[NSData alloc] initWithBase64EncodedString:norm options:NSDataBase64DecodingIgnoreUnknownCharacters];
+        if (data.length > 0) {
+            innerStr = [[NSString alloc] initWithData:data encoding:NSUTF8StringEncoding];
+        }
+    }
+    if (innerStr.length == 0) return url;
+    NSURL *innerURL = [NSURL URLWithString:innerStr];
+    if (!innerURL) return url;
+    NSString *innerScheme = innerURL.scheme.lowercaseString ?: @"";
+    NSString *innerHost = innerURL.host.lowercaseString ?: @"";
+    BOOL isInnerJIT = [innerScheme isEqualToString:@"stikdebug"]
+        || [innerScheme isEqualToString:@"stikjit"]
+        || [innerScheme isEqualToString:@"stosdebug"]
+        || (([innerScheme isEqualToString:@"sidestore"] || [innerScheme isEqualToString:@"altstore"])
+            && ([innerHost isEqualToString:@"enable-jit"] || [innerHost isEqualToString:@"enablejit"]));
+    return isInnerJIT ? innerURL : url;
+}
+
 static BOOL LCShouldInterceptBuiltInStikDebugURL(NSURL *url, UIApplication *appForFallbackCheck) {
     if (!url || url.isFileURL) return NO;
     if (NSUserDefaults.isStikDebug || NSUserDefaults.isSideStore) return NO;
-    NSString *scheme = url.scheme.lowercaseString;
-    NSString *host = url.host.lowercaseString ?: @"";
+    NSURL *effectiveURL = LCUnwrapLiveContainerWrappedJITURL(url);
+    NSString *scheme = effectiveURL.scheme.lowercaseString;
+    NSString *host = effectiveURL.host.lowercaseString ?: @"";
     BOOL isStikScheme = [scheme isEqualToString:@"stikdebug"] || [scheme isEqualToString:@"stikjit"];
     BOOL isStosScheme = [scheme isEqualToString:@"stosdebug"];
     BOOL isStoreJITScheme = ([scheme isEqualToString:@"sidestore"] || [scheme isEqualToString:@"altstore"])
@@ -1185,7 +1247,7 @@ static BOOL LCShouldInterceptBuiltInStikDebugURL(NSURL *url, UIApplication *appF
         }
         if (NSThread.isMainThread) {
             UIApplication *app = appForFallbackCheck ?: UIApplication.sharedApplication;
-            if (app && [app hook_canOpenURL:url]) {
+            if (app && [app hook_canOpenURL:effectiveURL]) {
                 return NO;
             }
         }
@@ -1195,7 +1257,7 @@ static BOOL LCShouldInterceptBuiltInStikDebugURL(NSURL *url, UIApplication *appF
         if (t != 7 && t != 8) return NO;
         if (NSThread.isMainThread) {
             UIApplication *app = appForFallbackCheck ?: UIApplication.sharedApplication;
-            if (app && [app hook_canOpenURL:url]) {
+            if (app && [app hook_canOpenURL:effectiveURL]) {
                 return NO;
             }
         }
@@ -1206,25 +1268,6 @@ static BOOL LCShouldInterceptBuiltInStikDebugURL(NSURL *url, UIApplication *appF
 }
 
 static _Thread_local BOOL gLCInStikDebugIntercept = NO;
-
-static NSString *LCNormalizeBase64URLString(NSString *raw) {
-    if (raw.length == 0) return @"";
-    NSString *decoded = raw;
-    if ([decoded containsString:@"%"]) {
-        NSString *un = [decoded stringByRemovingPercentEncoding];
-        if (un.length > 0) decoded = un;
-    }
-    NSString *s = [[[[decoded stringByReplacingOccurrencesOfString:@" " withString:@"+"]
-                              stringByReplacingOccurrencesOfString:@"-" withString:@"+"]
-                              stringByReplacingOccurrencesOfString:@"_" withString:@"/"]
-                              stringByReplacingOccurrencesOfString:@"\r" withString:@""];
-    s = [s stringByReplacingOccurrencesOfString:@"\n" withString:@""];
-    NSUInteger rem = s.length % 4;
-    if (rem > 0) {
-        s = [s stringByPaddingToLength:s.length + (4 - rem) withString:@"=" startingAtIndex:0];
-    }
-    return s;
-}
 
 static NSString *LCResolveNamedStikDebugScript(NSString *scriptName, NSString *docPath) {
     if (scriptName.length == 0) return @"";
@@ -1285,6 +1328,9 @@ static BOOL LCHandleBuiltInStikDebugOpenURL(NSURL *url, void (^completion)(BOOL 
     if (!LCShouldInterceptBuiltInStikDebugURL(url, nil)) {
         return NO;
     }
+    NSURL *effectiveURL = LCUnwrapLiveContainerWrappedJITURL(url);
+    BOOL wasLCWrapped = (effectiveURL != url);
+    url = effectiveURL;
     NSString *host = url.host.lowercaseString ?: @"";
     NSString *path = url.path.lowercaseString ?: @"";
     BOOL isJITAction = (host.length == 0)
@@ -1397,21 +1443,37 @@ static BOOL LCHandleBuiltInStikDebugOpenURL(NSURL *url, void (^completion)(BOOL 
         || [NSUserDefaults.guestAppInfo[@"lcForceJITScript"] boolValue]
         || [NSUserDefaults.lcSharedDefaults boolForKey:@"LCStikJITForceScript"];
 
-    LCRecordGuestStikDebugEvent([NSString stringWithFormat:@"intercept %@://%@ pid=%d txm=%d script=%@",
-                                 url.scheme ?: @"",
-                                 host,
+    LCRecordGuestStikDebugEvent([NSString stringWithFormat:@"intercept%@ %@ pid=%d txm=%d script=%@",
+                                 wasLCWrapped ? @"(lc-unwrapped)" : @"",
+                                 LCSanitizedURLSummary(url),
                                  targetPID,
                                  isTXM ? 1 : 0,
                                  scriptArg.length > 64 ? [NSString stringWithFormat:@"b64(%lu)", (unsigned long)scriptArg.length] : (scriptArg.length > 0 ? scriptArg : @"none")]);
 
     // If our built-in interactive debugger (e.g. universal.js) is already attached to this PID,
-    // succeed immediately instead of spawning a conflicting second vAttach session.
+    // verify its live trace is still healthy before short-circuiting so a dead/errored session can re-attach.
     if ([extCls respondsToSelector:@selector(hasActiveInteractiveJITForPID:)] && [extCls hasActiveInteractiveJITForPID:targetPID]) {
-        dispatch_async(dispatch_get_main_queue(), ^{
-            if (completion) completion(YES);
-            LCNotifyEmulatorJITActivatedOnMain();
-        });
-        return YES;
+        NSDictionary *trace = [NSUserDefaults.lcSharedDefaults dictionaryForKey:@"LCUltimateInteractiveJITTrace"];
+        NSString *traceStatus = [trace[@"status"] isKindOfClass:NSString.class] ? trace[@"status"] : @"";
+        int tracePID = [trace[@"pid"] intValue];
+        BOOL traceDead = (tracePID == (int)targetPID)
+            && ([traceStatus isEqualToString:@"error"]
+                || [traceStatus isEqualToString:@"completed"]
+                || [traceStatus isEqualToString:@"cancelled"]
+                || [traceStatus isEqualToString:@"interrupted"]);
+        if (!traceDead) {
+            LCRecordGuestStikDebugEvent([NSString stringWithFormat:@"already-active pid=%d status=%@ brk=%@ sig=%@",
+                                         targetPID,
+                                         traceStatus.length > 0 ? traceStatus : @"active",
+                                         trace[@"brkCount"] ?: @0,
+                                         trace[@"signalCount"] ?: @0]);
+            dispatch_async(dispatch_get_main_queue(), ^{
+                if (completion) completion(YES);
+                LCNotifyEmulatorJITActivatedOnMain();
+            });
+            return YES;
+        }
+        LCRecordGuestStikDebugEvent([NSString stringWithFormat:@"re-attaching after dead trace status=%@ pid=%d", traceStatus, targetPID]);
     }
 
     // On non-TXM devices (where no interactive script is needed), sticky CS_DEBUGGED alone means JIT is active.

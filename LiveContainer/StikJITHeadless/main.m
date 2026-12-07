@@ -23,7 +23,8 @@
                     pairingFile:(NSURL *)pairing
                         ddiPath:(NSURL *)ddi
                        scriptJs:(NSString *)script
-                    forceScript:(BOOL)forceScript;
+                    forceScript:(BOOL)forceScript
+                     appGroupID:(NSString *)appGroupID;
 + (NSDictionary *)prepareDeviceWithTimeout:(NSTimeInterval)timeout
                                pairingFile:(NSURL *)pairing
                                    ddiPath:(NSURL *)ddi;
@@ -54,6 +55,7 @@ static int StikJITCompleteWithResult(NSDictionary *result, BOOL asCancel, NSStri
     outItem.userInfo = result ?: @{@"success": @YES};
     dispatch_semaphore_t flushed = dispatch_semaphore_create(0);
     [context completeRequestReturningItems:@[outItem] completionHandler:^(BOOL expired) {
+        (void)expired;
         dispatch_semaphore_signal(flushed);
     }];
     // Wait strictly for XPC reply flush (event-driven, bounded only as safety net against dead host)
@@ -69,22 +71,7 @@ static int StikJITExitWithError(NSString *errorMessage, NSDictionary *partialRes
     return StikJITCompleteWithResult(res, YES, errorMessage);
 }
 
-int StikJITHeadlessMain(int argc, char *argv[], char *envp[], char *apple[]) {
-    (void)argc;
-    (void)argv;
-    (void)envp;
-    (void)apple;
-    if (@available(iOS 17.4, *)) {
-        // Supported
-    } else {
-        return StikJITExitWithError(@"Built-in StikJIT requires iOS 17.4 or later.", nil);
-    }
-
-    NSDictionary *appInfo = [NSClassFromString(@"LiveProcessHandler") retrievedAppInfo];
-    if (!appInfo) {
-        return StikJITExitWithError(@"Missing LiveProcess payload dictionary.", nil);
-    }
-
+static int StikJITRunPayload(NSDictionary *appInfo) {
     // Consume all sandbox extension tokens issued by the host (SideStore/Documents and/or Documents/StikJIT)
     NSArray<NSString *> *tokens = appInfo[@"sandboxExtensions"];
     if ([tokens isKindOfClass:NSArray.class]) {
@@ -165,13 +152,15 @@ int StikJITHeadlessMain(int argc, char *argv[], char *envp[], char *apple[]) {
     }
     NSString *scriptJs = appInfo[@"script"];
     BOOL forceScript = [appInfo[@"forceScript"] boolValue];
+    NSString *appGroupID = [appInfo[@"appGroupID"] isKindOfClass:NSString.class] ? appInfo[@"appGroupID"] : @"";
 
     NSDictionary *res = [wrapperClass enableJITWith:pid
                                             timeout:timeout
                                         pairingFile:pairingURL
                                             ddiPath:ddiURL
                                            scriptJs:scriptJs
-                                        forceScript:forceScript];
+                                        forceScript:forceScript
+                                         appGroupID:appGroupID];
     if ([res[@"success"] boolValue]) {
         return StikJITCompleteWithResult(res, NO, nil);
     }
@@ -181,4 +170,40 @@ int StikJITHeadlessMain(int argc, char *argv[], char *envp[], char *apple[]) {
         error = [error stringByAppendingString:@"\n\nPlease verify LocalDevVPN is connected (10.7.0.1 tunnel active) and Developer Mode is enabled."];
     }
     return StikJITExitWithError(error, res);
+}
+
+int StikJITHeadlessMain(int argc, char *argv[], char *envp[], char *apple[]) {
+    (void)argc;
+    (void)argv;
+    (void)envp;
+    (void)apple;
+    if (@available(iOS 17.4, *)) {
+        // Supported
+    } else {
+        return StikJITExitWithError(@"Built-in StikJIT requires iOS 17.4 or later.", nil);
+    }
+
+    NSDictionary *appInfo = [NSClassFromString(@"LiveProcessHandler") retrievedAppInfo];
+    if (!appInfo) {
+        return StikJITExitWithError(@"Missing LiveProcess payload dictionary.", nil);
+    }
+
+    // Run blocking StikJIT/debugserver work off the main thread so LiveProcess.appex's
+    // main CFRunLoop stays alive and responsive to ExtensionFoundation / pkd XPC messages
+    // throughout long-lived interactive TXM universal.js sessions.
+    __block int exitCode = 0;
+    __block BOOL payloadFinished = NO;
+    dispatch_async(dispatch_get_global_queue(QOS_CLASS_USER_INITIATED, 0), ^{
+        @autoreleasepool {
+            exitCode = StikJITRunPayload(appInfo);
+        }
+        dispatch_async(dispatch_get_main_queue(), ^{
+            payloadFinished = YES;
+            CFRunLoopStop(CFRunLoopGetMain());
+        });
+    });
+    while (!payloadFinished) {
+        CFRunLoopRunInMode(kCFRunLoopDefaultMode, 30.0, false);
+    }
+    return exitCode;
 }

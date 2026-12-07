@@ -1082,12 +1082,35 @@ static void LCStikJITDarwinAttachCallback(CFNotificationCenterRef center,
         userInfo[@"sandboxExtension"] = ssToken;
     }
     userInfo[@"ddiPath"] = ddiDirPath;
+    NSString *appGroupID = [LCSharedUtils appGroupID];
+    if (appGroupID.length > 0 && ![appGroupID isEqualToString:@"Unknown"]) {
+        userInfo[@"appGroupID"] = appGroupID;
+    }
 
     NSExtensionItem *item = [NSExtensionItem new];
     item.userInfo = userInfo;
 
     BOOL returnOnAttach = [payload[@"returnOnAttach"] boolValue];
     pid_t targetPID = (pid_t)[payload[@"pid"] intValue];
+
+    void (^recordPostAttachExit)(NSString *, NSString *) = ^(NSString *exitStatus, NSString *exitErr) {
+        if (!returnOnAttach) return;
+        NSUserDefaults *defs = LCSharedUserDefaults();
+        if (!defs) return;
+        NSDictionary *existing = [defs dictionaryForKey:@"LCUltimateInteractiveJITTrace"];
+        NSMutableDictionary *trace = [existing isKindOfClass:NSDictionary.class] ? [existing mutableCopy] : [NSMutableDictionary dictionary];
+        NSString *curStatus = [trace[@"status"] isKindOfClass:NSString.class] ? trace[@"status"] : @"";
+        if ([curStatus isEqualToString:@"attached_running"] || [curStatus isEqualToString:@"starting"] || curStatus.length == 0) {
+            trace[@"pid"] = @(targetPID);
+            trace[@"status"] = exitStatus ?: @"exited";
+            trace[@"updatedAt"] = @((long long)[[NSDate date] timeIntervalSince1970]);
+            if (exitErr.length > 0) {
+                trace[@"lastError"] = exitErr;
+            }
+            [defs setObject:trace forKey:@"LCUltimateInteractiveJITTrace"];
+            [defs synchronize];
+        }
+    };
 
     __block NSDictionary *completedResult = nil;
     __block NSError *completedError = nil;
@@ -1169,17 +1192,20 @@ static void LCStikJITDarwinAttachCallback(CFNotificationCenterRef center,
         releaseInteractiveTracking();
         NSExtensionItem *first = [extensionItems.firstObject isKindOfClass:NSExtensionItem.class] ? extensionItems.firstObject : nil;
         NSDictionary *res = [first.userInfo isKindOfClass:NSDictionary.class] ? first.userInfo : @{@"success": @YES};
+        recordPostAttachExit(@"completed", [res[@"error"] isKindOfClass:NSString.class] ? res[@"error"] : @"");
         signalDone(res, nil);
     };
     ext.requestCancellationBlock = ^(NSUUID *uuid, NSError *jitError) {
         (void)uuid;
         releaseInteractiveTracking();
         NSDictionary *res = [jitError.userInfo[@"stikjitResult"] isKindOfClass:NSDictionary.class] ? jitError.userInfo[@"stikjitResult"] : nil;
+        recordPostAttachExit(@"cancelled", jitError.localizedDescription ?: @"");
         signalDone(res, jitError);
     };
     ext.requestInterruptionBlock = ^(NSUUID *uuid) {
         (void)uuid;
         releaseInteractiveTracking();
+        recordPostAttachExit(@"interrupted", @"LiveProcess helper hosting StikJIT exited unexpectedly.");
         NSError *interruptErr = [NSError errorWithDomain:@"StikJIT"
                                                     code:2
                                                 userInfo:@{NSLocalizedDescriptionKey: @"LiveProcess helper hosting StikJIT exited unexpectedly."}];

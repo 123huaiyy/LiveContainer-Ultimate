@@ -1296,6 +1296,8 @@ struct LCUltimateDiagnosticSnapshot {
     let guestTweakLoaderInit: String
     let guestLastStikDebugIntercept: String
     let guestRecentURLCalls: [String]
+    let interactiveTraceSummary: String
+    let interactiveTraceLogs: [String]
 
     static func capture(includeVPNProbe: Bool = false) -> LCUltimateDiagnosticSnapshot {
         let localDevInstalled = URL(string: "localdevvpn://").map { UIApplication.shared.canOpenURL($0) } ?? false
@@ -1373,6 +1375,28 @@ struct LCUltimateDiagnosticSnapshot {
         let guestTLInit = defaults.string(forKey: "LCGuestLastTweakLoaderInit") ?? ""
         let guestLastIntercept = defaults.string(forKey: "LCGuestLastStikDebugIntercept") ?? ""
         let guestRecentCalls = (defaults.array(forKey: "LCGuestRecentURLCalls") as? [String]) ?? []
+        let traceDict = defaults.dictionary(forKey: "LCUltimateInteractiveJITTrace") ?? [:]
+        let traceSummary: String
+        let traceLogs: [String]
+        if !traceDict.isEmpty {
+            let tPid = (traceDict["pid"] as? NSNumber)?.intValue ?? 0
+            let tStatus = (traceDict["status"] as? String) ?? "unknown"
+            let tScript = (traceDict["script"] as? String) ?? "unknown"
+            let tTXM = (traceDict["hasTXM"] as? NSNumber)?.boolValue ?? false
+            let tSig = (traceDict["signalCount"] as? NSNumber)?.intValue ?? 0
+            let tBrk = (traceDict["brkCount"] as? NSNumber)?.intValue ?? 0
+            let tBlessed = (traceDict["blessedCount"] as? NSNumber)?.intValue ?? 0
+            let tErr = (traceDict["lastError"] as? String) ?? ""
+            var s = "pid=\(tPid) | status=\(tStatus) | script=\(tScript) | txm=\(tTXM) | signals=\(tSig) | brk=\(tBrk) | blessed=\(tBlessed)"
+            if !tErr.isEmpty {
+                s += " | err=\(tErr)"
+            }
+            traceSummary = s
+            traceLogs = (traceDict["logs"] as? [String]) ?? []
+        } else {
+            traceSummary = ""
+            traceLogs = []
+        }
 
         // Count cached DDI files matching current iOS requirement in SideStore/Documents/DMG/DDI (pure read-only)
         let ddiSourceMode = LCDDISourceMode.current
@@ -1441,7 +1465,9 @@ struct LCUltimateDiagnosticSnapshot {
             lastJITLogs: lastLogs,
             guestTweakLoaderInit: guestTLInit,
             guestLastStikDebugIntercept: guestLastIntercept,
-            guestRecentURLCalls: guestRecentCalls
+            guestRecentURLCalls: guestRecentCalls,
+            interactiveTraceSummary: traceSummary,
+            interactiveTraceLogs: traceLogs
         )
     }
 
@@ -1533,10 +1559,18 @@ struct LCUltimateDiagnosticSnapshot {
         }
         lines.append("最近一次客体 TweakLoader 加载: \(guestTweakLoaderInit.isEmpty ? "尚无记录" : guestTweakLoaderInit)")
         lines.append("最近一次客体 App JIT 拦截记录: \(guestLastStikDebugIntercept.isEmpty ? "尚无记录" : guestLastStikDebugIntercept)")
+        if !interactiveTraceSummary.isEmpty {
+            lines.append("交互脚本实时状态: \(interactiveTraceSummary)")
+        }
         if !guestRecentURLCalls.isEmpty {
             lines.append("")
             lines.append("[最近客体 App URL/安装探测记录 (已脱敏)]")
             lines.append(contentsOf: guestRecentURLCalls)
+        }
+        if !interactiveTraceLogs.isEmpty {
+            lines.append("")
+            lines.append("[内置 JIT 交互脚本实时日志 (已脱敏)]")
+            lines.append(contentsOf: interactiveTraceLogs)
         }
         if !lastJITLogs.isEmpty {
             lines.append("")
