@@ -92,10 +92,22 @@ static BOOL LCIsStikDebugBundleID(CFStringRef bundleID) {
     NSString *bid = ((__bridge NSString *)bundleID).lowercaseString;
     return [bid isEqualToString:@"com.stik.sj"]
         || [bid hasPrefix:@"com.stik.sj."]
-        || [bid isEqualToString:@"com.stik.stikdebug"]
-        || [bid hasPrefix:@"com.stik.stikdebug."]
-        || [bid isEqualToString:@"com.stik.stikjit"]
-        || [bid hasPrefix:@"com.stik.stikjit."];
+        || [bid containsString:@"stikdebug"]
+        || [bid containsString:@"stikjit"];
+}
+
+static void LCRecordSBSTrace(NSString *entry) {
+    if (entry.length == 0) return;
+    NSUserDefaults *shared = NSUserDefaults.lcSharedDefaults;
+    if (!shared) return;
+    [shared setObject:entry forKey:@"LCGuestLastStikDebugIntercept"];
+    NSArray *existing = [shared arrayForKey:@"LCGuestRecentURLCalls"];
+    NSMutableArray *list = [existing isKindOfClass:NSArray.class] ? [existing mutableCopy] : [NSMutableArray array];
+    [list addObject:entry];
+    while (list.count > 12) {
+        [list removeObjectAtIndex:0];
+    }
+    [shared setObject:list forKey:@"LCGuestRecentURLCalls"];
 }
 
 static BOOL LCShouldSpoofStikDebugInstalledForSBS(void) {
@@ -111,16 +123,14 @@ static int32_t hook_SBSLaunchApplicationWithIdentifier(CFStringRef bundleID, boo
         NSUserDefaults *shared = NSUserDefaults.lcSharedDefaults;
         NSInteger t = [shared objectForKey:@"LCJITEnablerType"] ? [shared integerForKey:@"LCJITEnablerType"] : 8;
         if (t == 7 || t == 8) {
-            [shared setObject:[NSString stringWithFormat:@"SBS(%@)->9 (built-in)", (__bridge NSString *)bundleID]
-                       forKey:@"LCGuestLastStikDebugIntercept"];
+            LCRecordSBSTrace([NSString stringWithFormat:@"SBS(%@)->9 (built-in)", (__bridge NSString *)bundleID]);
             return 9;
         }
         if (orig_SBSLaunchApplicationWithIdentifier) {
             int32_t realRes = orig_SBSLaunchApplicationWithIdentifier(bundleID, suspended);
             if (realRes == 9) return realRes;
         }
-        [shared setObject:[NSString stringWithFormat:@"SBS(%@)->9 (fallback)", (__bridge NSString *)bundleID]
-                   forKey:@"LCGuestLastStikDebugIntercept"];
+        LCRecordSBSTrace([NSString stringWithFormat:@"SBS(%@)->9 (fallback)", (__bridge NSString *)bundleID]);
         return 9;
     }
     return orig_SBSLaunchApplicationWithIdentifier ? orig_SBSLaunchApplicationWithIdentifier(bundleID, suspended) : 0;
@@ -131,8 +141,7 @@ static int32_t hook_SBSLaunchApplicationWithIdentifierAndLaunchOptions(CFStringR
         NSUserDefaults *shared = NSUserDefaults.lcSharedDefaults;
         NSInteger t = [shared objectForKey:@"LCJITEnablerType"] ? [shared integerForKey:@"LCJITEnablerType"] : 8;
         if (t == 7 || t == 8) {
-            [shared setObject:[NSString stringWithFormat:@"SBSOpts(%@)->9 (built-in)", (__bridge NSString *)bundleID]
-                       forKey:@"LCGuestLastStikDebugIntercept"];
+            LCRecordSBSTrace([NSString stringWithFormat:@"SBSOpts(%@)->9 (built-in)", (__bridge NSString *)bundleID]);
             return 9;
         }
         if (orig_SBSLaunchApplicationWithIdentifierAndLaunchOptions) {

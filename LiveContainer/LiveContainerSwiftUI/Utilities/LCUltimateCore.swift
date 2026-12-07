@@ -1293,6 +1293,9 @@ struct LCUltimateDiagnosticSnapshot {
     let lastJITDDIMounted: Bool?
     let lastJITTimestamp: Date?
     let lastJITLogs: [String]
+    let guestTweakLoaderInit: String
+    let guestLastStikDebugIntercept: String
+    let guestRecentURLCalls: [String]
 
     static func capture(includeVPNProbe: Bool = false) -> LCUltimateDiagnosticSnapshot {
         let localDevInstalled = URL(string: "localdevvpn://").map { UIApplication.shared.canOpenURL($0) } ?? false
@@ -1367,6 +1370,9 @@ struct LCUltimateDiagnosticSnapshot {
         } else {
             lastTS = nil
         }
+        let guestTLInit = defaults.string(forKey: "LCGuestLastTweakLoaderInit") ?? ""
+        let guestLastIntercept = defaults.string(forKey: "LCGuestLastStikDebugIntercept") ?? ""
+        let guestRecentCalls = (defaults.array(forKey: "LCGuestRecentURLCalls") as? [String]) ?? []
 
         // Count cached DDI files matching current iOS requirement in SideStore/Documents/DMG/DDI (pure read-only)
         let ddiSourceMode = LCDDISourceMode.current
@@ -1432,7 +1438,10 @@ struct LCUltimateDiagnosticSnapshot {
             lastJITError: lastError,
             lastJITDDIMounted: lastDDIMounted,
             lastJITTimestamp: lastTS,
-            lastJITLogs: lastLogs
+            lastJITLogs: lastLogs,
+            guestTweakLoaderInit: guestTLInit,
+            guestLastStikDebugIntercept: guestLastIntercept,
+            guestRecentURLCalls: guestRecentCalls
         )
     }
 
@@ -1522,8 +1531,12 @@ struct LCUltimateDiagnosticSnapshot {
         if !lastJITError.isEmpty {
             lines.append("最近一次错误: \(lastJITError)")
         }
-        if let guestIntercept = LCUtils.appGroupUserDefault.string(forKey: "LCGuestLastStikDebugIntercept"), !guestIntercept.isEmpty {
-            lines.append("最近一次客体 App JIT 拦截记录: \(guestIntercept)")
+        lines.append("最近一次客体 TweakLoader 加载: \(guestTweakLoaderInit.isEmpty ? "尚无记录" : guestTweakLoaderInit)")
+        lines.append("最近一次客体 App JIT 拦截记录: \(guestLastStikDebugIntercept.isEmpty ? "尚无记录" : guestLastStikDebugIntercept)")
+        if !guestRecentURLCalls.isEmpty {
+            lines.append("")
+            lines.append("[最近客体 App URL/安装探测记录 (已脱敏)]")
+            lines.append(contentsOf: guestRecentURLCalls)
         }
         if !lastJITLogs.isEmpty {
             lines.append("")

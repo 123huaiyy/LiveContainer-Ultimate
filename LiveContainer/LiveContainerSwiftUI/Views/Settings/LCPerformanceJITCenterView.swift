@@ -10,6 +10,11 @@ import SwiftUI
 import UIKit
 import UniformTypeIdentifiers
 
+private struct LCReportSheetPayload: Identifiable {
+    let id = UUID()
+    let text: String
+}
+
 struct LCPerformanceJITCenterView: View {
     @EnvironmentObject private var sharedModel: SharedModel
 
@@ -21,8 +26,7 @@ struct LCPerformanceJITCenterView: View {
     @State private var showAlert = false
 
     @State private var showPairingImporter = false
-    @State private var showReportSheet = false
-    @State private var reportText = ""
+    @State private var reportSheetPayload: LCReportSheetPayload? = nil
 
     @AppStorage("LCJITEnablerType", store: LCUtils.appGroupUserDefault) var jitEnabler: JITEnablerType = LCEditionInfo.defaultJITEnabler
     @AppStorage("LCStikJITForceScript", store: LCUtils.appGroupUserDefault) var globalForceScript = false
@@ -109,6 +113,20 @@ struct LCPerformanceJITCenterView: View {
                 row("DDI 状态", ddiSummary)
                 row("辅助进程 (LiveProcess)", snapshot.helperAvailable ? "可用（无需额外 App ID）" : "缺失（请保留扩展重新安装）")
                 row("最近一次 JIT 结果", lastResultSummary)
+                if !snapshot.guestTweakLoaderInit.isEmpty {
+                    row("客体 TweakLoader", snapshot.guestTweakLoaderInit)
+                }
+                if !snapshot.guestLastStikDebugIntercept.isEmpty {
+                    VStack(alignment: .leading, spacing: 4) {
+                        Text("最近客体 JIT 拦截")
+                            .font(.caption)
+                            .foregroundColor(.secondary)
+                        Text(snapshot.guestLastStikDebugIntercept)
+                            .font(.caption2)
+                            .foregroundColor(.blue)
+                            .textSelection(.enabled)
+                    }
+                }
                 if !snapshot.lastJITError.isEmpty {
                     VStack(alignment: .leading, spacing: 4) {
                         Text("最近一次错误")
@@ -320,15 +338,13 @@ struct LCPerformanceJITCenterView: View {
 
                 Button("导出脱敏诊断日志") {
                     if snapshot.vpnProbeCompleted {
-                        reportText = snapshot.sanitizedReportText()
-                        showReportSheet = true
+                        reportSheetPayload = LCReportSheetPayload(text: snapshot.sanitizedReportText())
                     } else {
                         Task {
                             let fresh = await LCUltimateDiagnosticSnapshot.captureAsync(includeVPNProbe: true)
                             await MainActor.run {
                                 self.snapshot = fresh
-                                self.reportText = fresh.sanitizedReportText()
-                                self.showReportSheet = true
+                                self.reportSheetPayload = LCReportSheetPayload(text: fresh.sanitizedReportText())
                             }
                         }
                     }
@@ -391,8 +407,8 @@ struct LCPerformanceJITCenterView: View {
         } message: {
             Text(alertMessage)
         }
-        .sheet(isPresented: $showReportSheet) {
-            LCSanitizedReportSheet(reportText: reportText)
+        .sheet(item: $reportSheetPayload) { payload in
+            LCSanitizedReportSheet(reportText: payload.text)
         }
     }
 

@@ -52,6 +52,9 @@ static NSUInteger gDiagDumpCount = 0;
 - (BOOL)hook_ls_openSensitiveURL:(NSURL *)url withOptions:(NSDictionary *)options;
 - (void)hook_ls_openURL:(NSURL *)url configuration:(id)config completionHandler:(void (^)(NSDictionary *result, NSError *error))completion;
 - (BOOL)hook_ls_isApplicationAvailableToOpenURL:(NSURL *)url error:(NSError **)error;
+- (BOOL)hook_ls_applicationIsInstalled:(NSString *)bundleID;
+- (NSArray *)hook_ls_applicationsAvailableForOpeningURL:(NSURL *)url;
+- (BOOL)hook_ls_openApplicationWithBundleID:(NSString *)bundleID;
 @end
 
 @interface LCUIWindowSceneHookShim : NSObject
@@ -392,6 +395,13 @@ static void LCInstallWindowSceneFixObservers(void) {
 __attribute__((constructor))
 static void UIKitGuestHooksInit() {
     if(!NSUserDefaults.lcGuestAppId) return;
+    if (!NSUserDefaults.isSideStore && !NSUserDefaults.isStikDebug) {
+        NSString *initInfo = [NSString stringWithFormat:@"%@ (mt=%d, pid=%d)",
+                              NSUserDefaults.lcGuestAppId ?: @"guest",
+                              NSUserDefaults.isLiveProcess ? 1 : 0,
+                              getpid()];
+        [NSUserDefaults.lcSharedDefaults setObject:initInfo forKey:@"LCGuestLastTweakLoaderInit"];
+    }
     gFixWindowSceneBlackScreen = [NSUserDefaults.guestAppInfo[@"fixWindowSceneBlackScreen"] boolValue];
     swizzle(UIApplication.class, @selector(_applicationOpenURLAction:payload:origin:), @selector(hook__applicationOpenURLAction:payload:origin:));
     swizzle(UIApplication.class, @selector(_connectUISceneFromFBSScene:transitionContext:), @selector(hook__connectUISceneFromFBSScene:transitionContext:));
@@ -428,6 +438,9 @@ static void UIKitGuestHooksInit() {
         LCSafeSwizzleMethod(wsClass, @selector(openSensitiveURL:withOptions:), LCLSWorkspaceHookShim.class, @selector(hook_ls_openSensitiveURL:withOptions:));
         LCSafeSwizzleMethod(wsClass, @selector(openURL:configuration:completionHandler:), LCLSWorkspaceHookShim.class, @selector(hook_ls_openURL:configuration:completionHandler:));
         LCSafeSwizzleMethod(wsClass, @selector(isApplicationAvailableToOpenURL:error:), LCLSWorkspaceHookShim.class, @selector(hook_ls_isApplicationAvailableToOpenURL:error:));
+        LCSafeSwizzleMethod(wsClass, @selector(applicationIsInstalled:), LCLSWorkspaceHookShim.class, @selector(hook_ls_applicationIsInstalled:));
+        LCSafeSwizzleMethod(wsClass, @selector(applicationsAvailableForOpeningURL:), LCLSWorkspaceHookShim.class, @selector(hook_ls_applicationsAvailableForOpeningURL:));
+        LCSafeSwizzleMethod(wsClass, @selector(openApplicationWithBundleID:), LCLSWorkspaceHookShim.class, @selector(hook_ls_openApplicationWithBundleID:));
 #pragma clang diagnostic pop
     }
     if (gFixWindowSceneBlackScreen) {
@@ -1085,6 +1098,54 @@ static BOOL LCBuiltInStikJITIsCompiled(void) {
     return compiled;
 }
 
+static void LCRecordGuestURLTrace(NSString *entry) {
+    if (entry.length == 0 || NSUserDefaults.isSideStore || NSUserDefaults.isStikDebug) return;
+    NSUserDefaults *shared = NSUserDefaults.lcSharedDefaults;
+    if (!shared) return;
+    NSArray *existing = [shared arrayForKey:@"LCGuestRecentURLCalls"];
+    NSMutableArray *list = [existing isKindOfClass:NSArray.class] ? [existing mutableCopy] : [NSMutableArray array];
+    if (![list.lastObject isEqualToString:entry]) {
+        [list addObject:entry];
+        while (list.count > 12) {
+            [list removeObjectAtIndex:0];
+        }
+        [shared setObject:list forKey:@"LCGuestRecentURLCalls"];
+    }
+}
+
+static NSString *LCSanitizedURLSummary(NSURL *url) {
+    if (!url) return @"nil";
+    NSString *scheme = url.scheme.lowercaseString ?: @"";
+    NSString *host = url.host ?: @"";
+    NSURLComponents *comp = [NSURLComponents componentsWithURL:url resolvingAgainstBaseURL:NO];
+    NSMutableArray<NSString *> *keys = [NSMutableArray array];
+    for (NSURLQueryItem *q in comp.queryItems) {
+        if (q.name.length > 0) [keys addObject:q.name];
+    }
+    if (keys.count > 0) {
+        return [NSString stringWithFormat:@"%@://%@?[%@]", scheme, host, [keys componentsJoinedByString:@","]];
+    }
+    return [NSString stringWithFormat:@"%@://%@", scheme, host];
+}
+
+static BOOL LCShouldTraceScheme(NSString *scheme) {
+    if (scheme.length == 0) return NO;
+    NSString *s = scheme.lowercaseString;
+    if ([s isEqualToString:@"http"] || [s isEqualToString:@"https"] || [s isEqualToString:@"file"] || [s isEqualToString:@"data"] || [s isEqualToString:@"about"]) {
+        return NO;
+    }
+    return YES;
+}
+
+static BOOL LCIsStikDebugBundleIDStr(NSString *bundleID) {
+    if (![bundleID isKindOfClass:NSString.class] || bundleID.length == 0) return NO;
+    NSString *bid = bundleID.lowercaseString;
+    return [bid isEqualToString:@"com.stik.sj"]
+        || [bid hasPrefix:@"com.stik.sj."]
+        || [bid containsString:@"stikdebug"]
+        || [bid containsString:@"stikjit"];
+}
+
 static void LCRecordGuestStikDebugEvent(NSString *eventText) {
     if (eventText.length == 0) return;
     NSUserDefaults *shared = NSUserDefaults.lcSharedDefaults;
@@ -1096,6 +1157,7 @@ static void LCRecordGuestStikDebugEvent(NSString *eventText) {
                        NSUserDefaults.isLiveProcess ? 1 : 0,
                        eventText];
     [shared setObject:entry forKey:@"LCGuestLastStikDebugIntercept"];
+    LCRecordGuestURLTrace(entry);
 }
 
 static BOOL LCShouldInterceptBuiltInStikDebugURL(NSURL *url, UIApplication *appForFallbackCheck) {
@@ -1504,6 +1566,9 @@ static BOOL LCHandleBuiltInStikDebugOpenURL(NSURL *url, void (^completion)(BOOL 
     if (LCHandleBuiltInStikDebugOpenURL(url, completion)) {
         return;
     }
+    if (LCShouldTraceScheme(url.scheme)) {
+        LCRecordGuestURLTrace([NSString stringWithFormat:@"openURL(opt) passthrough %@", LCSanitizedURLSummary(url)]);
+    }
     
     BOOL openSelf = canAppOpenItself(url);
     BOOL redirectToHost = shouldRedirectOpenURLToHost(url);;
@@ -1521,7 +1586,12 @@ static BOOL LCHandleBuiltInStikDebugOpenURL(NSURL *url, void (^completion)(BOOL 
     gLCInStikDebugIntercept = NO;
 }
 - (BOOL)hook_canOpenURL:(NSURL *) url {
-    return LCShouldInterceptBuiltInStikDebugURL(url, self) || canAppOpenItself(url) || shouldRedirectOpenURLToHost(url) || [self hook_canOpenURL:url];
+    BOOL intercept = LCShouldInterceptBuiltInStikDebugURL(url, self);
+    BOOL ans = intercept || canAppOpenItself(url) || shouldRedirectOpenURLToHost(url) || [self hook_canOpenURL:url];
+    if (LCShouldTraceScheme(url.scheme)) {
+        LCRecordGuestURLTrace([NSString stringWithFormat:@"canOpenURL %@ -> %d (ic=%d)", LCSanitizedURLSummary(url), ans ? 1 : 0, intercept ? 1 : 0]);
+    }
+    return ans;
 }
 
 - (void)hook_setDelegate:(id<UIApplicationDelegate>)delegate {
@@ -1650,10 +1720,61 @@ static BOOL LCHandleBuiltInStikDebugOpenURL(NSURL *url, void (^completion)(BOOL 
 
 - (BOOL)hook_ls_isApplicationAvailableToOpenURL:(NSURL *)url error:(NSError **)error {
     if (!gLCInStikDebugIntercept && LCShouldInterceptBuiltInStikDebugURL(url, nil)) {
+        LCRecordGuestURLTrace([NSString stringWithFormat:@"LS.isAvailable %@ -> YES", LCSanitizedURLSummary(url)]);
         if (error) *error = nil;
         return YES;
     }
-    return [self hook_ls_isApplicationAvailableToOpenURL:url error:error];
+    BOOL ans = [self hook_ls_isApplicationAvailableToOpenURL:url error:error];
+    if (LCShouldTraceScheme(url.scheme)) {
+        LCRecordGuestURLTrace([NSString stringWithFormat:@"LS.isAvailable %@ -> %d", LCSanitizedURLSummary(url), ans ? 1 : 0]);
+    }
+    return ans;
+}
+
+- (BOOL)hook_ls_applicationIsInstalled:(NSString *)bundleID {
+    if (!gLCInStikDebugIntercept && LCBuiltInStikJITIsCompiled() && LCIsStikDebugBundleIDStr(bundleID)) {
+        NSUserDefaults *shared = NSUserDefaults.lcSharedDefaults;
+        NSInteger t = [shared objectForKey:@"LCJITEnablerType"] ? [shared integerForKey:@"LCJITEnablerType"] : 8;
+        if (t == 7 || t == 8) {
+            LCRecordGuestURLTrace([NSString stringWithFormat:@"LS.isInstalled(%@) -> YES (built-in)", bundleID]);
+            return YES;
+        }
+    }
+    BOOL ans = [self hook_ls_applicationIsInstalled:bundleID];
+    if (LCIsStikDebugBundleIDStr(bundleID)) {
+        LCRecordGuestURLTrace([NSString stringWithFormat:@"LS.isInstalled(%@) -> %d", bundleID, ans ? 1 : 0]);
+    }
+    return ans;
+}
+
+- (NSArray *)hook_ls_applicationsAvailableForOpeningURL:(NSURL *)url {
+    NSArray *orig = [self hook_ls_applicationsAvailableForOpeningURL:url];
+    if (!gLCInStikDebugIntercept && orig.count == 0 && LCShouldInterceptBuiltInStikDebugURL(url, nil)) {
+        Class proxyCls = objc_lookUpClass("LSApplicationProxy");
+        NSString *hostBid = NSUserDefaults.lcMainBundle.bundleIdentifier;
+#pragma clang diagnostic push
+#pragma clang diagnostic ignored "-Wundeclared-selector"
+        if (proxyCls && hostBid.length > 0 && [proxyCls respondsToSelector:@selector(applicationProxyForIdentifier:)]) {
+            id proxy = [proxyCls performSelector:@selector(applicationProxyForIdentifier:) withObject:hostBid];
+            if (proxy) {
+                LCRecordGuestURLTrace([NSString stringWithFormat:@"LS.appsForURL %@ -> [hostProxy]", LCSanitizedURLSummary(url)]);
+                return @[proxy];
+            }
+        }
+#pragma clang diagnostic pop
+    }
+    return orig;
+}
+
+- (BOOL)hook_ls_openApplicationWithBundleID:(NSString *)bundleID {
+    if (!gLCInStikDebugIntercept && LCBuiltInStikJITIsCompiled() && LCIsStikDebugBundleIDStr(bundleID)) {
+        NSURL *synthetic = [NSURL URLWithString:[NSString stringWithFormat:@"stikdebug://enable-jit?pid=%d", getpid()]];
+        if (LCHandleBuiltInStikDebugOpenURL(synthetic, nil)) {
+            LCRecordGuestURLTrace([NSString stringWithFormat:@"LS.openApp(%@) -> built-in JIT", bundleID]);
+            return YES;
+        }
+    }
+    return [self hook_ls_openApplicationWithBundleID:bundleID];
 }
 @end
 
