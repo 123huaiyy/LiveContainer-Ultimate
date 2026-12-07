@@ -81,6 +81,72 @@ static inline int translateImageIndex(int origin) {
     return origin;
 }
 
+#if LC_ENABLE_BUILTIN_STIKJIT
+static int32_t (*orig_SBSLaunchApplicationWithIdentifier)(CFStringRef, bool) = NULL;
+static int32_t (*orig_SBSLaunchApplicationWithIdentifierAndLaunchOptions)(CFStringRef, CFDictionaryRef, bool) = NULL;
+
+static BOOL LCIsStikDebugBundleID(CFStringRef bundleID) {
+    if (!bundleID || CFGetTypeID(bundleID) != CFStringGetTypeID() || NSUserDefaults.isStikDebug) {
+        return NO;
+    }
+    NSString *bid = ((__bridge NSString *)bundleID).lowercaseString;
+    return [bid isEqualToString:@"com.stik.sj"]
+        || [bid hasPrefix:@"com.stik.sj."]
+        || [bid isEqualToString:@"com.stik.stikdebug"]
+        || [bid hasPrefix:@"com.stik.stikdebug."]
+        || [bid isEqualToString:@"com.stik.stikjit"]
+        || [bid hasPrefix:@"com.stik.stikjit."];
+}
+
+static BOOL LCShouldSpoofStikDebugInstalledForSBS(void) {
+    NSUserDefaults *shared = NSUserDefaults.lcSharedDefaults;
+    id rawType = [shared objectForKey:@"LCJITEnablerType"];
+    if (!rawType) return YES;
+    NSInteger t = [rawType integerValue];
+    return (t == 7 || t == 8 || t == 1 || t == 3);
+}
+
+static int32_t hook_SBSLaunchApplicationWithIdentifier(CFStringRef bundleID, bool suspended) {
+    if (LCIsStikDebugBundleID(bundleID) && LCShouldSpoofStikDebugInstalledForSBS()) {
+        NSUserDefaults *shared = NSUserDefaults.lcSharedDefaults;
+        NSInteger t = [shared objectForKey:@"LCJITEnablerType"] ? [shared integerForKey:@"LCJITEnablerType"] : 8;
+        if (t == 7 || t == 8) {
+            [shared setObject:[NSString stringWithFormat:@"SBS(%@)->9 (built-in)", (__bridge NSString *)bundleID]
+                       forKey:@"LCGuestLastStikDebugIntercept"];
+            return 9;
+        }
+        if (orig_SBSLaunchApplicationWithIdentifier) {
+            int32_t realRes = orig_SBSLaunchApplicationWithIdentifier(bundleID, suspended);
+            if (realRes == 9) return realRes;
+        }
+        [shared setObject:[NSString stringWithFormat:@"SBS(%@)->9 (fallback)", (__bridge NSString *)bundleID]
+                   forKey:@"LCGuestLastStikDebugIntercept"];
+        return 9;
+    }
+    return orig_SBSLaunchApplicationWithIdentifier ? orig_SBSLaunchApplicationWithIdentifier(bundleID, suspended) : 0;
+}
+
+static int32_t hook_SBSLaunchApplicationWithIdentifierAndLaunchOptions(CFStringRef bundleID, CFDictionaryRef options, bool suspended) {
+    if (LCIsStikDebugBundleID(bundleID) && LCShouldSpoofStikDebugInstalledForSBS()) {
+        NSUserDefaults *shared = NSUserDefaults.lcSharedDefaults;
+        NSInteger t = [shared objectForKey:@"LCJITEnablerType"] ? [shared integerForKey:@"LCJITEnablerType"] : 8;
+        if (t == 7 || t == 8) {
+            [shared setObject:[NSString stringWithFormat:@"SBSOpts(%@)->9 (built-in)", (__bridge NSString *)bundleID]
+                       forKey:@"LCGuestLastStikDebugIntercept"];
+            return 9;
+        }
+        if (orig_SBSLaunchApplicationWithIdentifierAndLaunchOptions) {
+            int32_t realRes = orig_SBSLaunchApplicationWithIdentifierAndLaunchOptions(bundleID, options, suspended);
+            if (realRes == 9) return realRes;
+        }
+        return 9;
+    }
+    return orig_SBSLaunchApplicationWithIdentifierAndLaunchOptions
+        ? orig_SBSLaunchApplicationWithIdentifierAndLaunchOptions(bundleID, options, suspended)
+        : 0;
+}
+#endif
+
 void* hook_dlsym(void * __handle, const char * __symbol) {
     if(__handle == (void*)RTLD_MAIN_ONLY) {
         if(strcmp(__symbol, MH_EXECUTE_SYM) == 0) {
@@ -96,6 +162,18 @@ void* hook_dlsym(void * __handle, const char * __symbol) {
         if(!ans) {
             return 0;
         }
+#if LC_ENABLE_BUILTIN_STIKJIT
+        if (__symbol) {
+            if (strcmp(__symbol, "SBSLaunchApplicationWithIdentifier") == 0) {
+                orig_SBSLaunchApplicationWithIdentifier = (int32_t (*)(CFStringRef, bool))ans;
+                return (void *)&hook_SBSLaunchApplicationWithIdentifier;
+            }
+            if (strcmp(__symbol, "SBSLaunchApplicationWithIdentifierAndLaunchOptions") == 0) {
+                orig_SBSLaunchApplicationWithIdentifierAndLaunchOptions = (int32_t (*)(CFStringRef, CFDictionaryRef, bool))ans;
+                return (void *)&hook_SBSLaunchApplicationWithIdentifierAndLaunchOptions;
+            }
+        }
+#endif
         for(int i = 0; i < gRebindCount; i++) {
             global_rebind rebind = gRebinds[i];
             if(ans == rebind.replacee) {

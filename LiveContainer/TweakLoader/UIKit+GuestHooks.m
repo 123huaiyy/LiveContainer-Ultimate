@@ -51,6 +51,7 @@ static NSUInteger gDiagDumpCount = 0;
 - (BOOL)hook_ls_openURL:(NSURL *)url withOptions:(NSDictionary *)options;
 - (BOOL)hook_ls_openSensitiveURL:(NSURL *)url withOptions:(NSDictionary *)options;
 - (void)hook_ls_openURL:(NSURL *)url configuration:(id)config completionHandler:(void (^)(NSDictionary *result, NSError *error))completion;
+- (BOOL)hook_ls_isApplicationAvailableToOpenURL:(NSURL *)url error:(NSError **)error;
 @end
 
 @interface LCUIWindowSceneHookShim : NSObject
@@ -426,6 +427,7 @@ static void UIKitGuestHooksInit() {
         LCSafeSwizzleMethod(wsClass, @selector(openURL:withOptions:), LCLSWorkspaceHookShim.class, @selector(hook_ls_openURL:withOptions:));
         LCSafeSwizzleMethod(wsClass, @selector(openSensitiveURL:withOptions:), LCLSWorkspaceHookShim.class, @selector(hook_ls_openSensitiveURL:withOptions:));
         LCSafeSwizzleMethod(wsClass, @selector(openURL:configuration:completionHandler:), LCLSWorkspaceHookShim.class, @selector(hook_ls_openURL:configuration:completionHandler:));
+        LCSafeSwizzleMethod(wsClass, @selector(isApplicationAvailableToOpenURL:error:), LCLSWorkspaceHookShim.class, @selector(hook_ls_isApplicationAvailableToOpenURL:error:));
 #pragma clang diagnostic pop
     }
     if (gFixWindowSceneBlackScreen) {
@@ -1083,11 +1085,29 @@ static BOOL LCBuiltInStikJITIsCompiled(void) {
     return compiled;
 }
 
+static void LCRecordGuestStikDebugEvent(NSString *eventText) {
+    if (eventText.length == 0) return;
+    NSUserDefaults *shared = NSUserDefaults.lcSharedDefaults;
+    if (!shared) return;
+    NSString *appId = NSUserDefaults.lcGuestAppId ?: NSBundle.mainBundle.bundleIdentifier ?: @"guest";
+    NSString *entry = [NSString stringWithFormat:@"[%@] t=%.0f (mt=%d): %@",
+                       appId,
+                       CFAbsoluteTimeGetCurrent(),
+                       NSUserDefaults.isLiveProcess ? 1 : 0,
+                       eventText];
+    [shared setObject:entry forKey:@"LCGuestLastStikDebugIntercept"];
+}
+
 static BOOL LCShouldInterceptBuiltInStikDebugURL(NSURL *url, UIApplication *appForFallbackCheck) {
     if (!url || url.isFileURL) return NO;
-    if (NSUserDefaults.isStikDebug) return NO;
+    if (NSUserDefaults.isStikDebug || NSUserDefaults.isSideStore) return NO;
     NSString *scheme = url.scheme.lowercaseString;
-    if (![scheme isEqualToString:@"stikdebug"] && ![scheme isEqualToString:@"stikjit"]) {
+    NSString *host = url.host.lowercaseString ?: @"";
+    BOOL isStikScheme = [scheme isEqualToString:@"stikdebug"] || [scheme isEqualToString:@"stikjit"];
+    BOOL isStosScheme = [scheme isEqualToString:@"stosdebug"];
+    BOOL isStoreJITScheme = ([scheme isEqualToString:@"sidestore"] || [scheme isEqualToString:@"altstore"])
+        && ([host isEqualToString:@"enable-jit"] || [host isEqualToString:@"enablejit"]);
+    if (!isStikScheme && !isStosScheme && !isStoreJITScheme) {
         return NO;
     }
     if (!LCBuiltInStikJITIsCompiled()) {
@@ -1096,14 +1116,11 @@ static BOOL LCShouldInterceptBuiltInStikDebugURL(NSURL *url, UIApplication *appF
     // Check user selected JIT engine (default nil, 7 = Built-in StikJIT, 8 = Built-in StikDebug)
     NSUserDefaults *sharedDefaults = NSUserDefaults.lcSharedDefaults;
     id rawType = [sharedDefaults objectForKey:@"LCJITEnablerType"];
-    if (rawType != nil) {
-        NSInteger t = [rawType integerValue];
+    NSInteger t = rawType ? [rawType integerValue] : 8;
+    if (isStikScheme) {
         if (t == 7 || t == 8) {
             return YES;
         }
-        // If the user explicitly selected an external JIT enabler (e.g. LCJITEnablerType = 1 external StikDebug),
-        // respect standalone StikDebug when installed, and seamlessly fall back to built-in StikDebug when
-        // standalone StikDebug is NOT installed.
         if (NSThread.isMainThread) {
             UIApplication *app = appForFallbackCheck ?: UIApplication.sharedApplication;
             if (app && [app hook_canOpenURL:url]) {
@@ -1112,7 +1129,18 @@ static BOOL LCShouldInterceptBuiltInStikDebugURL(NSURL *url, UIApplication *appF
         }
         return YES;
     }
-    return YES;
+    if (isStosScheme) {
+        if (t != 7 && t != 8) return NO;
+        if (NSThread.isMainThread) {
+            UIApplication *app = appForFallbackCheck ?: UIApplication.sharedApplication;
+            if (app && [app hook_canOpenURL:url]) {
+                return NO;
+            }
+        }
+        return YES;
+    }
+    // sidestore://enable-jit or altstore://enable-jit when built-in JIT is active
+    return (t == 7 || t == 8);
 }
 
 static _Thread_local BOOL gLCInStikDebugIntercept = NO;
@@ -1307,6 +1335,13 @@ static BOOL LCHandleBuiltInStikDebugOpenURL(NSURL *url, void (^completion)(BOOL 
         || [NSUserDefaults.guestAppInfo[@"lcForceJITScript"] boolValue]
         || [NSUserDefaults.lcSharedDefaults boolForKey:@"LCStikJITForceScript"];
 
+    LCRecordGuestStikDebugEvent([NSString stringWithFormat:@"intercept %@://%@ pid=%d txm=%d script=%@",
+                                 url.scheme ?: @"",
+                                 host,
+                                 targetPID,
+                                 isTXM ? 1 : 0,
+                                 scriptArg.length > 64 ? [NSString stringWithFormat:@"b64(%lu)", (unsigned long)scriptArg.length] : (scriptArg.length > 0 ? scriptArg : @"none")]);
+
     // If our built-in interactive debugger (e.g. universal.js) is already attached to this PID,
     // succeed immediately instead of spawning a conflicting second vAttach session.
     if ([extCls respondsToSelector:@selector(hasActiveInteractiveJITForPID:)] && [extCls hasActiveInteractiveJITForPID:targetPID]) {
@@ -1387,6 +1422,7 @@ static BOOL LCHandleBuiltInStikDebugOpenURL(NSURL *url, void (^completion)(BOOL 
                 : @"宿主 LiveContainer 未及时响应多任务内置 JIT 请求，请确认配对文件与本地回环已就绪。";
 
             dispatch_async(dispatch_get_main_queue(), ^{
+                LCRecordGuestStikDebugEvent(ok ? @"multitask-ipc OK" : [NSString stringWithFormat:@"multitask-ipc FAIL: %@", errText]);
                 if (!ok && errText.length > 0) {
                     LCShowAlert([@"内置 StikDebug 多任务启用 JIT 失败：" stringByAppendingString:errText]);
                 }
@@ -1408,9 +1444,11 @@ static BOOL LCHandleBuiltInStikDebugOpenURL(NSURL *url, void (^completion)(BOOL 
                                                    targetPID:targetPID];
         dispatch_async(dispatch_get_main_queue(), ^{
             if (err.length > 0) {
+                LCRecordGuestStikDebugEvent([NSString stringWithFormat:@"single-task FAIL: %@", err]);
                 LCShowAlert([@"内置 StikDebug 启用 JIT 失败：" stringByAppendingString:err]);
                 if (completion) completion(NO);
             } else {
+                LCRecordGuestStikDebugEvent(@"single-task OK");
                 if (completion) completion(YES);
                 LCNotifyEmulatorJITActivatedOnMain();
             }
@@ -1608,6 +1646,14 @@ static BOOL LCHandleBuiltInStikDebugOpenURL(NSURL *url, void (^completion)(BOOL 
         return;
     }
     [self hook_ls_openURL:url configuration:config completionHandler:completion];
+}
+
+- (BOOL)hook_ls_isApplicationAvailableToOpenURL:(NSURL *)url error:(NSError **)error {
+    if (!gLCInStikDebugIntercept && LCShouldInterceptBuiltInStikDebugURL(url, nil)) {
+        if (error) *error = nil;
+        return YES;
+    }
+    return [self hook_ls_isApplicationAvailableToOpenURL:url error:error];
 }
 @end
 

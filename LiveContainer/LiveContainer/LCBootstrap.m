@@ -501,6 +501,12 @@ static NSString* invokeAppMain(NSString *selectedApp, NSString *selectedContaine
             } else if ([scriptValue isEqualToString:@"auto"]) {
                 scriptValue = @"";
             }
+            // On iOS 26/27 TXM devices, Built-in StikDebug (type 8) defaults unmatched apps
+            // (e.g. KYNS or localized emulator names) to universal.js so TXM brk #0xf00d/#0x69
+            // traps are always serviced instead of detaching immediately.
+            if (scriptValue.length == 0 && (jitEnablerType == 8 || useBuiltInNext) && [NSExtension isTXMDevice]) {
+                scriptValue = @"/Frameworks/StikJIT.framework/universal.js";
+            }
         }
         BOOL forceScript = [guestAppInfo[@"lcForceJITScript"] boolValue] || [sharedDefaults boolForKey:@"LCStikJITForceScript"];
         NSString *errorString = [NSExtension spawnStikJITWithHostURLScheme:lcAppUrlScheme

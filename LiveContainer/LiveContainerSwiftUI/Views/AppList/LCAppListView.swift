@@ -1227,6 +1227,9 @@ struct LCAppListView : View, LCAppBannerDelegate, LCAppModelDelegate {
                         break
                     }
                 }
+                if autoMatched.isEmpty && enabler != .StikJITHeadless && NSExtension.isTXMDevice() {
+                    autoMatched = "/Frameworks/StikJIT.framework/universal.js"
+                }
                 resolvedScript = autoMatched
             }
             let finalScript = resolvedScript

@@ -1,0 +1,36 @@
+diff --git a/Sources/Services/DeviceConnectionManager.swift b/Sources/Services/DeviceConnectionManager.swift
+index 1111111..2222222 100644
+--- a/Sources/Services/DeviceConnectionManager.swift
++++ b/Sources/Services/DeviceConnectionManager.swift
+@@ -206,11 +206,18 @@ actor DeviceConnectionManager {
+     static func resolveCandidateTunnels(from interfaces: Set<NetInfo>) -> [TunnelNetInfo] {
+         interfaces
+             .compactMap { $0 as? TunnelNetInfo }
+-            .filter { 
+-                $0.tunnelType == .utun && 
+-                !$0.interfaceAddresses.v4.isEmpty && $0.interfaceAddresses.v6.isEmpty 
++            .filter {
++                $0.tunnelType == .utun &&
++                !$0.interfaceAddresses.v4.isEmpty
+             }
+-            .sorted { $0.name < $1.name }
++            .sorted { lhs, rhs in
++                let lhsV4Only = lhs.interfaceAddresses.v6.isEmpty
++                let rhsV4Only = rhs.interfaceAddresses.v6.isEmpty
++                if lhsV4Only != rhsV4Only {
++                    return lhsV4Only
++                }
++                return lhs.name < rhs.name
++            }
+     }
+ 
+     static func resolveCandidatePeers(from interfaces: Set<NetInfo>) -> [CandidatePeer] {
+@@ -278,6 +285,8 @@ actor DeviceConnectionManager {
+         }
+         // Priority 3: Point-to-point link layer destination
+         addCandidate(tunnel.linkLayerDestinationIP?.v4?.host, mask: "255.255.255.255")
++        // Priority 4: Standard loopback peer IP (Shadowrocket/Stash/Surge/Loon/ClashMi/Karing/LocalDevVPN)
++        addCandidate("10.7.0.1", mask: "255.255.255.255")
+ 
+         return candidates
+     }

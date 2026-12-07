@@ -1522,6 +1522,9 @@ struct LCUltimateDiagnosticSnapshot {
         if !lastJITError.isEmpty {
             lines.append("最近一次错误: \(lastJITError)")
         }
+        if let guestIntercept = LCUtils.appGroupUserDefault.string(forKey: "LCGuestLastStikDebugIntercept"), !guestIntercept.isEmpty {
+            lines.append("最近一次客体 App JIT 拦截记录: \(guestIntercept)")
+        }
         if !lastJITLogs.isEmpty {
             lines.append("")
             lines.append("[最近一次脱敏阶段日志]")
