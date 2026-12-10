@@ -77,6 +77,7 @@ static void LCSafeSwizzleMethod(Class targetCls, SEL origSel, Class srcCls, SEL 
 
 static BOOL LCHandleBuiltInStikDebugOpenURL(NSURL *url, void (^completion)(BOOL success));
 static BOOL LCShouldInterceptBuiltInStikDebugURL(NSURL *url, UIApplication *appForFallbackCheck);
+static void LCInstallStikDebugReturnPillObservers(void);
 
 static void LCWindowFixLog(NSString *format, ...) {
     if (!gFixWindowSceneBlackScreen) return;
@@ -451,6 +452,9 @@ static void UIKitGuestHooksInit() {
                        [NSUserDefaults.guestAppInfo[@"classicMode"] boolValue]);
         LCInstallLegacyWindowSceneHooks();
         LCInstallWindowSceneFixObservers();
+    }
+    if (NSUserDefaults.isStikDebug && !NSUserDefaults.isLiveProcess) {
+        LCInstallStikDebugReturnPillObservers();
     }
     NSInteger LCOrientationLockDirection = [NSUserDefaults.guestAppInfo[@"LCOrientationLock"] integerValue];
     if(LCOrientationLockDirection != 0 && [UIDevice.currentDevice userInterfaceIdiom] == UIUserInterfaceIdiomPhone) {
@@ -1966,3 +1970,190 @@ static BOOL LCHandleBuiltInStikDebugOpenURL(NSURL *url, void (^completion)(BOOL 
     }
 }
 @end
+
+#pragma mark - Built-in Foreground StikDebug -> Return to LiveContainer Pill
+
+@interface LCStikDebugPassthroughWindow : UIWindow
+@end
+
+@implementation LCStikDebugPassthroughWindow
+- (UIView *)hitTest:(CGPoint)point withEvent:(UIEvent *)event {
+    UIView *hit = [super hitTest:point withEvent:event];
+    if (!hit || hit == self || hit == self.rootViewController.view) {
+        return nil;
+    }
+    return hit;
+}
+@end
+
+@interface LCStikDebugReturnPillViewController : UIViewController
+@property (nonatomic, strong) UIView *pillContainer;
+@property (nonatomic, strong) UIVisualEffectView *blurView;
+@property (nonatomic, strong) UIButton *returnButton;
+@property (nonatomic) BOOL snappedLeft;
+@property (nonatomic) CGFloat verticalRatio;
+@property (nonatomic) BOOL isDragging;
+@property (nonatomic) CGPoint dragStartCenter;
+@end
+
+static NSString *const kLCStikDebugPillLeftKey = @"LCStikDebugReturnPillLeft";
+static NSString *const kLCStikDebugPillYRatioKey = @"LCStikDebugReturnPillYRatio";
+
+@implementation LCStikDebugReturnPillViewController
+
+- (void)viewDidLoad {
+    [super viewDidLoad];
+    self.view.backgroundColor = UIColor.clearColor;
+
+    NSUserDefaults *ud = NSUserDefaults.standardUserDefaults;
+    self.snappedLeft = [ud boolForKey:kLCStikDebugPillLeftKey];
+    NSNumber *savedY = [ud objectForKey:kLCStikDebugPillYRatioKey];
+    self.verticalRatio = savedY ? MAX(0.05, MIN(0.95, savedY.doubleValue)) : 0.78;
+
+    self.pillContainer = [UIView new];
+    self.pillContainer.backgroundColor = UIColor.clearColor;
+    self.pillContainer.layer.cornerRadius = 16.0;
+    self.pillContainer.layer.cornerCurve = kCACornerCurveContinuous;
+    self.pillContainer.layer.shadowColor = UIColor.blackColor.CGColor;
+    self.pillContainer.layer.shadowOpacity = 0.16f;
+    self.pillContainer.layer.shadowRadius = 6.0;
+    self.pillContainer.layer.shadowOffset = CGSizeMake(0, 2);
+    [self.view addSubview:self.pillContainer];
+
+    self.blurView = [[UIVisualEffectView alloc] initWithEffect:[UIBlurEffect effectWithStyle:UIBlurEffectStyleSystemChromeMaterial]];
+    self.blurView.layer.cornerRadius = 16.0;
+    self.blurView.layer.cornerCurve = kCACornerCurveContinuous;
+    self.blurView.layer.borderWidth = 0.5;
+    self.blurView.layer.borderColor = [UIColor.separatorColor colorWithAlphaComponent:0.55].CGColor;
+    self.blurView.clipsToBounds = YES;
+    [self.pillContainer addSubview:self.blurView];
+
+    self.returnButton = [UIButton buttonWithType:UIButtonTypeSystem];
+    UIImageSymbolConfiguration *symCfg = [UIImageSymbolConfiguration configurationWithPointSize:11.5 weight:UIImageSymbolWeightSemibold];
+    UIImage *icon = [UIImage systemImageNamed:@"arrow.uturn.backward" withConfiguration:symCfg];
+    [self.returnButton setImage:icon forState:UIControlStateNormal];
+    [self.returnButton setTitle:@" 返回 LC" forState:UIControlStateNormal];
+    self.returnButton.titleLabel.font = [UIFont systemFontOfSize:12.5 weight:UIFontWeightSemibold];
+    self.returnButton.tintColor = UIColor.labelColor;
+    [self.returnButton setTitleColor:UIColor.labelColor forState:UIControlStateNormal];
+    [self.returnButton addTarget:self action:@selector(returnToLiveContainerTapped) forControlEvents:UIControlEventTouchUpInside];
+    [self.blurView.contentView addSubview:self.returnButton];
+
+    UIPanGestureRecognizer *pan = [[UIPanGestureRecognizer alloc] initWithTarget:self action:@selector(handlePillPan:)];
+    [self.pillContainer addGestureRecognizer:pan];
+}
+
+- (void)traitCollectionDidChange:(UITraitCollection *)previousTraitCollection {
+    [super traitCollectionDidChange:previousTraitCollection];
+    self.blurView.layer.borderColor = [UIColor.separatorColor colorWithAlphaComponent:0.55].CGColor;
+}
+
+- (CGRect)usablePillArea {
+    UIEdgeInsets safe = self.view.safeAreaInsets;
+    CGRect b = self.view.bounds;
+    CGFloat minY = safe.top + 8.0;
+    CGFloat maxY = MAX(minY + 40.0, b.size.height - safe.bottom - 56.0);
+    return CGRectMake(12.0, minY, MAX(96.0, b.size.width - 24.0), MAX(40.0, maxY - minY));
+}
+
+- (void)viewDidLayoutSubviews {
+    [super viewDidLayoutSubviews];
+    if (self.isDragging || CGRectIsEmpty(self.view.bounds)) return;
+    CGSize pillSize = CGSizeMake(92.0, 32.0);
+    CGRect area = [self usablePillArea];
+    CGFloat x = self.snappedLeft ? CGRectGetMinX(area) : (CGRectGetMaxX(area) - pillSize.width);
+    CGFloat maxOriginY = MAX(CGRectGetMinY(area), CGRectGetMaxY(area) - pillSize.height);
+    CGFloat y = CGRectGetMinY(area) + (maxOriginY - CGRectGetMinY(area)) * self.verticalRatio;
+    y = MAX(CGRectGetMinY(area), MIN(maxOriginY, y));
+
+    self.pillContainer.frame = CGRectMake(x, y, pillSize.width, pillSize.height);
+    self.blurView.frame = self.pillContainer.bounds;
+    self.returnButton.frame = self.blurView.contentView.bounds;
+    self.pillContainer.layer.shadowPath = [UIBezierPath bezierPathWithRoundedRect:self.pillContainer.bounds cornerRadius:16.0].CGPath;
+}
+
+- (void)handlePillPan:(UIPanGestureRecognizer *)pan {
+    CGRect area = [self usablePillArea];
+    CGSize sz = self.pillContainer.bounds.size;
+    if (pan.state == UIGestureRecognizerStateBegan) {
+        self.isDragging = YES;
+        self.dragStartCenter = self.pillContainer.center;
+    } else if (pan.state == UIGestureRecognizerStateChanged) {
+        CGPoint t = [pan translationInView:self.view];
+        CGFloat cx = self.dragStartCenter.x + t.x;
+        CGFloat cy = self.dragStartCenter.y + t.y;
+        cx = MAX(CGRectGetMinX(area) + sz.width * 0.5, MIN(CGRectGetMaxX(area) - sz.width * 0.5, cx));
+        cy = MAX(CGRectGetMinY(area) + sz.height * 0.5, MIN(CGRectGetMaxY(area) - sz.height * 0.5, cy));
+        self.pillContainer.center = CGPointMake(cx, cy);
+    } else if (pan.state == UIGestureRecognizerStateEnded || pan.state == UIGestureRecognizerStateCancelled) {
+        self.isDragging = NO;
+        CGPoint c = self.pillContainer.center;
+        self.snappedLeft = (c.x < self.view.bounds.size.width * 0.5);
+        CGFloat minOriginY = CGRectGetMinY(area);
+        CGFloat spanY = MAX(1.0, (CGRectGetMaxY(area) - sz.height) - minOriginY);
+        CGFloat originY = c.y - sz.height * 0.5;
+        self.verticalRatio = MAX(0.0, MIN(1.0, (originY - minOriginY) / spanY));
+
+        NSUserDefaults *ud = NSUserDefaults.standardUserDefaults;
+        [ud setBool:self.snappedLeft forKey:kLCStikDebugPillLeftKey];
+        [ud setDouble:self.verticalRatio forKey:kLCStikDebugPillYRatioKey];
+
+        [UIView animateWithDuration:0.24 delay:0 usingSpringWithDamping:0.82 initialSpringVelocity:0.4 options:UIViewAnimationOptionBeginFromCurrentState animations:^{
+            [self.view setNeedsLayout];
+            [self.view layoutIfNeeded];
+        } completion:nil];
+    }
+}
+
+- (void)returnToLiveContainerTapped {
+    self.returnButton.enabled = NO;
+    UIImpactFeedbackGenerator *gen = [[UIImpactFeedbackGenerator alloc] initWithStyle:UIImpactFeedbackStyleLight];
+    [gen impactOccurred];
+    Class sharedCls = NSClassFromString(@"LCSharedUtils");
+    if (sharedCls && [sharedCls respondsToSelector:@selector(launchToGuestAppWithClassicMode:)]) {
+        [sharedCls launchToGuestAppWithClassicMode:0];
+    }
+    dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(1.5 * NSEC_PER_SEC)), dispatch_get_main_queue(), ^{
+        self.returnButton.enabled = YES;
+    });
+}
+
+@end
+
+static NSMutableDictionary<NSString *, UIWindow *> *gStikDebugReturnWindows = nil;
+
+static void LCInstallStikDebugReturnWindowForScene(UIWindowScene *windowScene) {
+    if (![windowScene isKindOfClass:UIWindowScene.class]) return;
+    NSString *identifier = windowScene.session.persistentIdentifier;
+    if (identifier.length == 0 || gStikDebugReturnWindows[identifier] != nil) return;
+
+    if (!gStikDebugReturnWindows) {
+        gStikDebugReturnWindows = [NSMutableDictionary dictionary];
+    }
+
+    LCStikDebugPassthroughWindow *window = [[LCStikDebugPassthroughWindow alloc] initWithWindowScene:windowScene];
+    window.frame = windowScene.coordinateSpace.bounds;
+    window.rootViewController = [LCStikDebugReturnPillViewController new];
+    window.backgroundColor = UIColor.clearColor;
+    window.windowLevel = UIWindowLevelAlert - 1.0;
+    window.hidden = NO;
+    gStikDebugReturnWindows[identifier] = window;
+}
+
+static void LCInstallStikDebugReturnPillObservers(void) {
+    static dispatch_once_t onceToken;
+    dispatch_once(&onceToken, ^{
+        NSNotificationCenter *nc = NSNotificationCenter.defaultCenter;
+        [nc addObserverForName:UISceneDidActivateNotification object:nil queue:NSOperationQueue.mainQueue usingBlock:^(NSNotification *note) {
+            if ([note.object isKindOfClass:UIWindowScene.class]) {
+                LCInstallStikDebugReturnWindowForScene((UIWindowScene *)note.object);
+            }
+        }];
+        [nc addObserverForName:UIWindowDidBecomeKeyNotification object:nil queue:NSOperationQueue.mainQueue usingBlock:^(NSNotification *note) {
+            UIWindow *w = [note.object isKindOfClass:UIWindow.class] ? (UIWindow *)note.object : nil;
+            if (w.windowScene && ![w isKindOfClass:LCStikDebugPassthroughWindow.class]) {
+                LCInstallStikDebugReturnWindowForScene(w.windowScene);
+            }
+        }];
+    });
+}

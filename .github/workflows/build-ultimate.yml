@@ -281,6 +281,7 @@ jobs:
           - 修复内置 JIT 调试传输断线死循环、RunLoop 退出及包装 URL 解析问题。
 
           ### 新增与调整
+          - 内置 StikDebug 前台模式新增可拖动贴边悬浮按钮「返回 LC」，点一下即可直接切回 LiveContainer。
           - 内置模块更新至 `LCAnimeTheme v1.4.1` 与 `LCModHub v1.6.2`，默认采用低负载极简桌面网格布局与轻量半透明悬浮入口（特效可在主题设置中自行打开）。
           - 更新 `SHA256SUMS.txt` 与双版本构建校验（`Ultimate` 纯净三合一 + `Ultimate-ThemeMod` 美化模组三合一）。
           EOF
