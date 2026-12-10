@@ -223,6 +223,7 @@ def verify_ipa(path: str, edition: str) -> None:
             modhub_bin = z.read(modhub_path)
             assert theme_bin[:4] in (b"\xcf\xfa\xed\xfe", b"\xca\xfe\xba\xbe"), "Invalid Mach-O header in LCAnimeTheme.dylib"
             assert modhub_bin[:4] in (b"\xcf\xfa\xed\xfe", b"\xca\xfe\xba\xbe"), "Invalid Mach-O header in LCModHub.dylib"
+            assert b"1.4.1" in theme_bin, "LCAnimeTheme.dylib missing v1.4.1 version marker!"
             assert b"LCUltimateBuiltInHostManaged" in theme_bin, "LCAnimeTheme.dylib missing Frame-0 host-managed support!"
             assert b"LCUltimateBuiltInModHubEnabled" in modhub_bin, "LCModHub.dylib missing host-managed toggle support!"
             assert b"1.6.2" in modhub_bin, "LCModHub.dylib missing v1.6.2 version marker!"
@@ -230,7 +231,7 @@ def verify_ipa(path: str, edition: str) -> None:
             assert b"syncExternalModsForGame:" in modhub_bin, "LCModHub.dylib missing v1.6.2 external mod sync support!"
             assert b"LCMHModDescriptionReaderVC" in modhub_bin, "LCModHub.dylib missing v1.6.2 full description reader!"
             assert b"formatModDescription:" in modhub_bin, "LCModHub.dylib missing v1.6.2 description formatter!"
-            print("  [OK] Ultimate-ThemeMod built-in LCAnimeTheme v1.4.0 + LCModHub v1.6.2 + KanameRana_Default.lctheme verified")
+            print("  [OK] Ultimate-ThemeMod built-in LCAnimeTheme v1.4.1 + LCModHub v1.6.2 + KanameRana_Default.lctheme verified")
         else:
             assert theme_path not in names, f"{edition} must NOT include LCAnimeTheme.dylib"
             assert modhub_path not in names, f"{edition} must NOT include LCModHub.dylib"

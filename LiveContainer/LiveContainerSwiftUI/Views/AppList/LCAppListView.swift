@@ -37,14 +37,38 @@ struct AppReplaceOption : Hashable {
 }
 
 private struct LCBuiltInAnimeLauncherView: UIViewControllerRepresentable {
+    @Environment(\.isSearching) private var isSearching
+
+    final class Coordinator {
+        var lastIsSearching = false
+    }
+
+    func makeCoordinator() -> Coordinator {
+        Coordinator()
+    }
+
     func makeUIViewController(context: Context) -> UIViewController {
+        context.coordinator.lastIsSearching = isSearching
         if let cls = NSClassFromString("LCATLauncherViewController") as? UIViewController.Type {
             return cls.init()
         }
         return UIViewController()
     }
 
-    func updateUIViewController(_ uiViewController: UIViewController, context: Context) {}
+    func updateUIViewController(_ uiViewController: UIViewController, context: Context) {
+        if context.coordinator.lastIsSearching != isSearching {
+            context.coordinator.lastIsSearching = isSearching
+            let settleSel = NSSelectorFromString("scheduleNavigationGeometrySettlePass")
+            if uiViewController.responds(to: settleSel) {
+                uiViewController.perform(settleSel)
+            } else {
+                let syncSel = NSSelectorFromString("syncWithHostNavigationGeometry")
+                if uiViewController.responds(to: syncSel) {
+                    uiViewController.perform(syncSel)
+                }
+            }
+        }
+    }
 
     static func dismantleUIViewController(_ uiViewController: UIViewController, coordinator: ()) {
         let suspendSel = NSSelectorFromString("suspendForBackgroundOrMultitask:")
