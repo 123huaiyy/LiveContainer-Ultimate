@@ -145,7 +145,9 @@ def verify_ipa(path: str, edition: str) -> None:
             assert "Payload/LiveContainer.app/Frameworks/StikDebugApp.framework/LCAppInfo.plist" in names, "Missing StikDebugApp LCAppInfo.plist"
             stik_info = plistlib.loads(z.read("Payload/LiveContainer.app/Frameworks/StikJIT.framework/Info.plist"))
             sd_info = plistlib.loads(z.read("Payload/LiveContainer.app/Frameworks/StikDebugApp.framework/Info.plist"))
-            print(f"  [OK] {edition} includes StikJIT.framework ({stik_info.get('CFBundleShortVersionString')}) + StikJITHeadless + Built-in StikDebug ({sd_info.get('CFBundleShortVersionString')})")
+            url_schemes = {s for item in info.get("CFBundleURLTypes", []) for s in item.get("CFBundleURLSchemes", [])}
+            assert "stikdebug" in url_schemes and "stikjit" in url_schemes, f"Missing stikdebug/stikjit URL schemes in {edition}: {url_schemes}"
+            print(f"  [OK] {edition} includes StikJIT.framework ({stik_info.get('CFBundleShortVersionString')}) + StikJITHeadless + Built-in StikDebug ({sd_info.get('CFBundleShortVersionString')}) + URL schemes")
 
         # 6. Verify LiveContainer main binary entitlements keep clean base entitlements (never forged)
         lc_bin = z.read("Payload/LiveContainer.app/LiveContainer")
@@ -223,12 +225,12 @@ def verify_ipa(path: str, edition: str) -> None:
             assert modhub_bin[:4] in (b"\xcf\xfa\xed\xfe", b"\xca\xfe\xba\xbe"), "Invalid Mach-O header in LCModHub.dylib"
             assert b"LCUltimateBuiltInHostManaged" in theme_bin, "LCAnimeTheme.dylib missing Frame-0 host-managed support!"
             assert b"LCUltimateBuiltInModHubEnabled" in modhub_bin, "LCModHub.dylib missing host-managed toggle support!"
-            assert b"1.6.1" in modhub_bin, "LCModHub.dylib missing v1.6.1 version marker!"
-            assert b".lcmodhub_bridge.json" in modhub_bin, "LCModHub.dylib missing v1.6.1 bidirectional bridge support!"
-            assert b"syncExternalModsForGame:" in modhub_bin, "LCModHub.dylib missing v1.6.1 external mod sync support!"
-            assert b"LCMHModDescriptionReaderVC" in modhub_bin, "LCModHub.dylib missing v1.6.1 full description reader!"
-            assert b"formatModDescription:" in modhub_bin, "LCModHub.dylib missing v1.6.1 description formatter!"
-            print("  [OK] Ultimate-ThemeMod built-in LCAnimeTheme + LCModHub v1.6.1 + KanameRana_Default.lctheme verified")
+            assert b"1.6.2" in modhub_bin, "LCModHub.dylib missing v1.6.2 version marker!"
+            assert b".lcmodhub_bridge.json" in modhub_bin, "LCModHub.dylib missing v1.6.2 bidirectional bridge support!"
+            assert b"syncExternalModsForGame:" in modhub_bin, "LCModHub.dylib missing v1.6.2 external mod sync support!"
+            assert b"LCMHModDescriptionReaderVC" in modhub_bin, "LCModHub.dylib missing v1.6.2 full description reader!"
+            assert b"formatModDescription:" in modhub_bin, "LCModHub.dylib missing v1.6.2 description formatter!"
+            print("  [OK] Ultimate-ThemeMod built-in LCAnimeTheme v1.4.0 + LCModHub v1.6.2 + KanameRana_Default.lctheme verified")
         else:
             assert theme_path not in names, f"{edition} must NOT include LCAnimeTheme.dylib"
             assert modhub_path not in names, f"{edition} must NOT include LCModHub.dylib"

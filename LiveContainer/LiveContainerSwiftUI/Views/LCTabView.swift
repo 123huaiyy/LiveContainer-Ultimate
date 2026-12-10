@@ -135,7 +135,8 @@ struct LCTabView: View {
                 sharedModel.selectedTab = .apps
                 break
             }
-            if url.scheme?.lowercased() == "sidestore" {
+            let incomingScheme = url.scheme?.lowercased() ?? ""
+            if incomingScheme == "sidestore" || incomingScheme == "stikdebug" || incomingScheme == "stikjit" {
                 sharedModel.selectedTab = .apps
                 break
             }

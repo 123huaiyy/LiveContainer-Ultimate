@@ -18,4 +18,5 @@
 + (NSArray<NSString*>*)lcUnorderedUrlSchemes;
 + (NSArray<NSString*>*)lcUrlSchemes;
 + (NSString *)liveProcessBundleIdentifier;
++ (BOOL)isExternalAppAvailableForURL:(NSURL *)url;
 @end

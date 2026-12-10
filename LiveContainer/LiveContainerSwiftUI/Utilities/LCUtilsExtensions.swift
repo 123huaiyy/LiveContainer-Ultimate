@@ -210,7 +210,7 @@ extension LCUtils {
     @MainActor
     public static func isExternalStikDebugInstalled() -> Bool {
         for scheme in ["stikdebug://", "stikjit://"] {
-            if let url = URL(string: scheme), UIApplication.shared.canOpenURL(url) {
+            if let url = URL(string: scheme), LCSharedUtils.isExternalAppAvailable(for: url) {
                 return true
             }
         }

@@ -53,6 +53,8 @@ VERSION_TAG="Release (3.8.15-${EDITION}/5e25b29+${GIT_SHORT})"
 /usr/libexec/PlistBuddy -c 'Add :ALTAppGroups array' "$PLIST"
 /usr/libexec/PlistBuddy -c 'Add :ALTAppGroups:0 string group.com.SideStore.SideStore' "$PLIST"
 
+/usr/libexec/PlistBuddy -c 'Delete :CFBundleURLTypes:4' "$PLIST" 2>/dev/null || true
+/usr/libexec/PlistBuddy -c 'Delete :CFBundleURLTypes:3' "$PLIST" 2>/dev/null || true
 /usr/libexec/PlistBuddy -c 'Delete :CFBundleURLTypes:2' "$PLIST" 2>/dev/null || true
 /usr/libexec/PlistBuddy -c 'Delete :CFBundleURLTypes:1' "$PLIST" 2>/dev/null || true
 /usr/libexec/PlistBuddy -c "Add :CFBundleURLTypes:1 dict" "$PLIST"
@@ -140,6 +142,17 @@ if [ "$EDITION" != "performance" ] && [ -n "$STIKDEBUG_IPA" ] && [ -f "$STIKDEBU
      "$APP_DIR/Frameworks/StikDebugApp.framework/StikDebug"
   ldid -S"" "$APP_DIR/Frameworks/StikDebugApp.framework/StikDebug"
   cp "$LC_REPO_DIR/.github/stikdebug/LCAppInfo.plist" "$APP_DIR/Frameworks/StikDebugApp.framework/"
+
+  # Register stikdebug:// and stikjit:// URL schemes on host LiveContainer so external
+  # SideStore-installed apps can invoke Built-in StikDebug directly.
+  /usr/libexec/PlistBuddy -c "Add :CFBundleURLTypes:3 dict" "$PLIST"
+  /usr/libexec/PlistBuddy -c "Add :CFBundleURLTypes:3:CFBundleURLName string com.kdt.livecontainer.stikdebugurlscheme" "$PLIST"
+  /usr/libexec/PlistBuddy -c "Add :CFBundleURLTypes:3:CFBundleURLSchemes array" "$PLIST"
+  /usr/libexec/PlistBuddy -c "Add :CFBundleURLTypes:3:CFBundleURLSchemes:0 string stikdebug" "$PLIST"
+  /usr/libexec/PlistBuddy -c "Add :CFBundleURLTypes:4 dict" "$PLIST"
+  /usr/libexec/PlistBuddy -c "Add :CFBundleURLTypes:4:CFBundleURLName string com.kdt.livecontainer.stikjiturlscheme" "$PLIST"
+  /usr/libexec/PlistBuddy -c "Add :CFBundleURLTypes:4:CFBundleURLSchemes array" "$PLIST"
+  /usr/libexec/PlistBuddy -c "Add :CFBundleURLTypes:4:CFBundleURLSchemes:0 string stikjit" "$PLIST"
 fi
 
 # Embed Official Offline DDI (Cryptex for iOS 26.4+/27 & Personalized for iOS 17.4-26.3) on Ultimate editions

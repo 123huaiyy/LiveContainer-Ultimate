@@ -325,10 +325,22 @@ struct LCAppListView : View, LCAppBannerDelegate, LCAppModelDelegate {
                             }
                             if UserDefaults.stikDebugExist() {
                                 Button {
-                                    LCUtils.openStikDebug(delegate: self, multitask: true)
+                                    LCUtils.openStikDebug(delegate: self, multitask: false)
                                 } label: {
                                     IconImageView(icon: BuiltInStikDebugAppInfo.shared.iconIsDarkIcon(darkModeIcon))
                                         .frame(width: UIFont.preferredFont(forTextStyle: .body).lineHeight, height: UIFont.preferredFont(forTextStyle: .body).lineHeight)
+                                }
+                                .contextMenu {
+                                    Button {
+                                        LCUtils.openStikDebug(delegate: self, multitask: false)
+                                    } label: {
+                                        Label("前台完整模式（支持 SideStore 安装的应用）", systemImage: "arrow.up.forward.app")
+                                    }
+                                    Button {
+                                        LCUtils.openStikDebug(delegate: self, multitask: true)
+                                    } label: {
+                                        Label("多任务浮窗模式", systemImage: "macwindow")
+                                    }
                                 }
                             }
                         }
@@ -1345,6 +1357,12 @@ struct LCAppListView : View, LCAppBannerDelegate, LCAppModelDelegate {
         if url.scheme == "sidestore" && UserDefaults.sideStoreExist() {
             UserDefaults.standard.setValue(url.absoluteString, forKey: "launchAppUrlScheme")
             LCUtils.openSideStore(delegate: self)
+            return
+        }
+
+        let incomingScheme = url.scheme?.lowercased() ?? ""
+        if (incomingScheme == "stikdebug" || incomingScheme == "stikjit") && UserDefaults.stikDebugExist() {
+            LCUtils.openStikDebug(delegate: self, multitask: false, urlStr: url.absoluteString)
             return
         }
         

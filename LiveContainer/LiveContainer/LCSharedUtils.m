@@ -478,4 +478,45 @@ NSString* FBSOpenApplicationOptionKeyPayloadURL = @"__PayloadURL";
     }
     return nil;
 }
+
++ (BOOL)isExternalAppAvailableForURL:(NSURL *)url {
+    if (!url) return NO;
+    Class wsCls = NSClassFromString(@"LSApplicationWorkspace");
+    if (!wsCls) return NO;
+    id ws = [wsCls defaultWorkspace];
+    if (!ws) return NO;
+    SEL appsSel = NSSelectorFromString(@"applicationsAvailableForOpeningURL:");
+    if (![ws respondsToSelector:appsSel]) return NO;
+#pragma clang diagnostic push
+#pragma clang diagnostic ignored "-Warc-performSelector-leaks"
+    NSArray *proxies = [ws performSelector:appsSel withObject:url];
+#pragma clang diagnostic pop
+    if (![proxies isKindOfClass:NSArray.class] || proxies.count == 0) {
+        return NO;
+    }
+    NSBundle *hostBundle = [NSUserDefaults respondsToSelector:@selector(lcMainBundle)] ? NSUserDefaults.lcMainBundle : nil;
+    NSString *hostBid = (hostBundle.bundleIdentifier ?: NSBundle.mainBundle.bundleIdentifier ?: @"").lowercaseString;
+    SEL bidSel = NSSelectorFromString(@"bundleIdentifier");
+    SEL appIdSel = NSSelectorFromString(@"applicationIdentifier");
+    for (id proxy in proxies) {
+        NSString *bid = nil;
+        if ([proxy respondsToSelector:bidSel]) {
+#pragma clang diagnostic push
+#pragma clang diagnostic ignored "-Warc-performSelector-leaks"
+            bid = [proxy performSelector:bidSel];
+#pragma clang diagnostic pop
+        } else if ([proxy respondsToSelector:appIdSel]) {
+#pragma clang diagnostic push
+#pragma clang diagnostic ignored "-Warc-performSelector-leaks"
+            bid = [proxy performSelector:appIdSel];
+#pragma clang diagnostic pop
+        }
+        if ([bid isKindOfClass:NSString.class] && bid.length > 0) {
+            if (hostBid.length == 0 || ![bid.lowercaseString isEqualToString:hostBid]) {
+                return YES;
+            }
+        }
+    }
+    return NO;
+}
 @end

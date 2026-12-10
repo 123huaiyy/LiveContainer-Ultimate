@@ -709,6 +709,35 @@ void LCOpenSideStoreURL(NSURL* sidestoreUrl) {
     
 }
 
+void LCOpenBuiltInStikDebugURL(NSURL* stikUrl) {
+    if ([NSUserDefaults.lcUserDefaults boolForKey:@"LCSwitchAppWithoutAsking"]) {
+        [NSUserDefaults.lcUserDefaults setObject:stikUrl.absoluteString forKey:@"launchAppUrlScheme"];
+        [NSUserDefaults.lcUserDefaults setObject:@"builtinStikDebug" forKey:@"selected"];
+        [NSClassFromString(@"LCSharedUtils") launchToGuestAppWithClassicMode:0];
+        return;
+    }
+    NSString *message = [@"lc.guestTweak.appSwitchTip %@" localizeWithFormat:@"StikDebug"];
+    UIWindow *window = [[UIWindow alloc] initWithFrame:UIScreen.mainScreen.bounds];
+    UIAlertController *alert = [UIAlertController alertControllerWithTitle:@"LiveContainer" message:message preferredStyle:UIAlertControllerStyleAlert];
+    UIAlertAction* okAction = [UIAlertAction actionWithTitle:@"lc.common.ok".loc style:UIAlertActionStyleDefault handler:^(UIAlertAction * action) {
+        [NSUserDefaults.lcUserDefaults setObject:stikUrl.absoluteString forKey:@"launchAppUrlScheme"];
+        [NSUserDefaults.lcUserDefaults setObject:@"builtinStikDebug" forKey:@"selected"];
+        [NSClassFromString(@"LCSharedUtils") launchToGuestAppWithClassicMode:0];
+    }];
+    [alert addAction:okAction];
+
+    UIAlertAction* cancelAction = [UIAlertAction actionWithTitle:@"lc.common.cancel".loc style:UIAlertActionStyleCancel handler:^(UIAlertAction * action) {
+        window.windowScene = nil;
+    }];
+    [alert addAction:cancelAction];
+    window.rootViewController = [UIViewController new];
+    window.windowLevel = UIApplication.sharedApplication.windows.lastObject.windowLevel + 1;
+    window.windowScene = (id)UIApplication.sharedApplication.connectedScenes.anyObject;
+    [window makeKeyAndVisible];
+    [window.rootViewController presentViewController:alert animated:YES completion:nil];
+    objc_setAssociatedObject(alert, @"window", window, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+}
+
 void authenticateUser(void (^completion)(BOOL success, NSError *error)) {
     LAContext *context = [[LAContext alloc] init];
     NSError *error = nil;
@@ -856,13 +885,19 @@ static LCControlAppURLHandling LCHandleControlAppURL(NSURL *url, NSString** modi
         return LCControlAppURLHandlingPassThrough;
     }
 
-    // pass through sidestore urls
-    if(NSUserDefaults.isSideStore && ![url.scheme isEqualToString:@"livecontainer"]) {
+    // pass through sidestore / stikdebug urls
+    if((NSUserDefaults.isSideStore || NSUserDefaults.isStikDebug) && ![url.scheme isEqualToString:@"livecontainer"]) {
         return LCControlAppURLHandlingPassThrough;
     }
 
     if([url.scheme isEqualToString:@"sidestore"]) {
         LCOpenSideStoreURL(url);
+        return LCControlAppURLHandlingStop;
+    }
+
+    NSString *incomingScheme = url.scheme.lowercaseString ?: @"";
+    if(([incomingScheme isEqualToString:@"stikdebug"] || [incomingScheme isEqualToString:@"stikjit"]) && NSUserDefaults.stikDebugExist) {
+        LCOpenBuiltInStikDebugURL(url);
         return LCControlAppURLHandlingStop;
     }
 
@@ -1245,21 +1280,19 @@ static BOOL LCShouldInterceptBuiltInStikDebugURL(NSURL *url, UIApplication *appF
         if (t == 7 || t == 8) {
             return YES;
         }
-        if (NSThread.isMainThread) {
-            UIApplication *app = appForFallbackCheck ?: UIApplication.sharedApplication;
-            if (app && [app hook_canOpenURL:effectiveURL]) {
-                return NO;
-            }
+        Class sharedCls = NSClassFromString(@"LCSharedUtils");
+        if (sharedCls && [sharedCls respondsToSelector:@selector(isExternalAppAvailableForURL:)] &&
+            [sharedCls isExternalAppAvailableForURL:effectiveURL]) {
+            return NO;
         }
         return YES;
     }
     if (isStosScheme) {
         if (t != 7 && t != 8) return NO;
-        if (NSThread.isMainThread) {
-            UIApplication *app = appForFallbackCheck ?: UIApplication.sharedApplication;
-            if (app && [app hook_canOpenURL:effectiveURL]) {
-                return NO;
-            }
+        Class sharedCls = NSClassFromString(@"LCSharedUtils");
+        if (sharedCls && [sharedCls respondsToSelector:@selector(isExternalAppAvailableForURL:)] &&
+            [sharedCls isExternalAppAvailableForURL:effectiveURL]) {
+            return NO;
         }
         return YES;
     }
