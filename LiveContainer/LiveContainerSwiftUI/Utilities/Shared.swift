@@ -158,28 +158,12 @@ extension String: @retroactive Error {}
 extension String: @retroactive LocalizedError {
     public var errorDescription: String? { return self }
         
-    private static var enBundle : Bundle? = {
-        let language = "en"
-        let path = Bundle.main.path(forResource:language, ofType: "lproj")
-        let bundle = Bundle(path: path!)
-        return bundle
-    }()
-    
     var loc: String {
-        let message = NSLocalizedString(self, comment: "")
-        if message != self {
-            return message
-        }
-
-        if let forcedString = String.enBundle?.localizedString(forKey: self, value: nil, table: nil){
-            return forcedString
-        }else {
-            return self
-        }
+        LCSharedUtils.localizedAppString(forKey: self)
     }
     
     func localizeWithFormat(_ arguments: CVarArg...) -> String{
-        String.localizedStringWithFormat(self.loc, arguments)
+        String(format: loc, locale: Locale(identifier: LCSharedUtils.appLanguage()), arguments: arguments)
     }
     
     func sanitizeNonACSII() -> String  {

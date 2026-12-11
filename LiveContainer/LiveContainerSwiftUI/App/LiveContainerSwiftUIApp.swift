@@ -115,9 +115,13 @@ struct LiveContainerSwiftUIApp : SwiftUI.App {
     }
     
     var body: some Scene {
+        let language = LCSharedUtils.appLanguage()
+        let isRTL = Locale.characterDirection(forLanguage: language) == .rightToLeft
         WindowGroup(id: "Main") {
             LCTabView()
                 .handlesExternalEvents(preferring: ["*"], allowing: ["*"])
+                .environment(\.locale, Locale(identifier: language))
+                .environment(\.layoutDirection, isRTL ? .rightToLeft : .leftToRight)
                 .environmentObject(DataManager.shared.model)
                 .environmentObject(LCAppSortManager.shared)
         }
@@ -126,6 +130,8 @@ struct LiveContainerSwiftUIApp : SwiftUI.App {
             WindowGroup(id: "appView", for: String.self) { $id in
                 if let id {
                     MultitaskAppWindow(id: id)
+                        .environment(\.locale, Locale(identifier: language))
+                        .environment(\.layoutDirection, isRTL ? .rightToLeft : .leftToRight)
                 }
             }
 

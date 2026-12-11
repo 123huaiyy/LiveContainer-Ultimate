@@ -145,6 +145,22 @@ def verify_ipa(path: str, edition: str) -> None:
             assert "Payload/LiveContainer.app/Frameworks/StikDebugApp.framework/LCAppInfo.plist" in names, "Missing StikDebugApp LCAppInfo.plist"
             stik_info = plistlib.loads(z.read("Payload/LiveContainer.app/Frameworks/StikJIT.framework/Info.plist"))
             sd_info = plistlib.loads(z.read("Payload/LiveContainer.app/Frameworks/StikDebugApp.framework/Info.plist"))
+            languages = set("en zh-Hans zh-Hant ja ko es fr de it pt-BR ru ar hi id th tr vi pl nl uk sv".split())
+            assert languages <= ss_locs, f"Missing SideStore languages: {languages - ss_locs}"
+            app = "Payload/LiveContainer.app/"
+            for language in languages:
+                folder = f"{language}.lproj/"
+                for module in ("", "Frameworks/StikDebugApp.framework/", "Frameworks/SideStoreApp.framework/"):
+                    prefix = app + module + folder
+                    if module.endswith("SideStoreApp.framework/"):
+                        for screen in ("Main", "Settings", "Authentication", "Sources"):
+                            assert any(n.startswith(prefix + screen + ".storyboardc/") for n in names), (language, screen)
+                        if language == "en":
+                            continue  # English keys are the original SideStore strings.
+                    assert prefix + "Localizable.strings" in names, prefix
+                table = plistlib.loads(z.read(app + folder + "Localizable.strings"))
+                for key in ("lc.settings.appLanguage", "lc.settings.followSystemLanguage", "lc.common.returnToLiveContainer"):
+                    assert table.get(key), (language, key)
             url_schemes = {s for item in info.get("CFBundleURLTypes", []) for s in item.get("CFBundleURLSchemes", [])}
             assert "stikdebug" in url_schemes and "stikjit" in url_schemes, f"Missing stikdebug/stikjit URL schemes in {edition}: {url_schemes}"
             print(f"  [OK] {edition} includes StikJIT.framework ({stik_info.get('CFBundleShortVersionString')}) + StikJITHeadless + Built-in StikDebug ({sd_info.get('CFBundleShortVersionString')}) + URL schemes")

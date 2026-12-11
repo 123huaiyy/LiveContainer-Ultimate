@@ -842,6 +842,9 @@
 				hi,
 				ca,
 				zh_TW,
+				"zh-Hans",
+				"zh-Hant",
+				"pt-BR",
 			);
 			mainGroup = 17DCE9942C7067EC00731D42;
 			packageReferences = (

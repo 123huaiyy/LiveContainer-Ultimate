@@ -338,12 +338,12 @@ struct LCAppListView : View, LCAppBannerDelegate, LCAppModelDelegate {
                                     Button {
                                         LCUtils.openSideStoreWithLoopbackCheck(delegate: self, autoRefreshAll: true)
                                     } label: {
-                                        Label("一键检测回环并刷新全部应用", systemImage: "arrow.triangle.2.circlepath")
+                                        Label("一键检测回环并刷新全部应用".loc, systemImage: "arrow.triangle.2.circlepath")
                                     }
                                     Button {
                                         LCUtils.openSideStore(delegate: self)
                                     } label: {
-                                        Label("直接打开内置 SideStore（跳过检测）", systemImage: "arrow.up.forward.app")
+                                        Label("直接打开内置 SideStore（跳过检测）".loc, systemImage: "arrow.up.forward.app")
                                     }
                                 }
                             }
@@ -358,12 +358,12 @@ struct LCAppListView : View, LCAppBannerDelegate, LCAppModelDelegate {
                                     Button {
                                         LCUtils.openStikDebug(delegate: self, multitask: false)
                                     } label: {
-                                        Label("前台完整模式（支持 SideStore 安装的应用）", systemImage: "arrow.up.forward.app")
+                                        Label("前台完整模式（支持 SideStore 安装的应用）".loc, systemImage: "arrow.up.forward.app")
                                     }
                                     Button {
                                         LCUtils.openStikDebug(delegate: self, multitask: true)
                                     } label: {
-                                        Label("多任务浮窗模式", systemImage: "macwindow")
+                                        Label("多任务浮窗模式".loc, systemImage: "macwindow")
                                     }
                                 }
                             }

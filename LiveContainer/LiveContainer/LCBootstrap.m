@@ -976,6 +976,11 @@ int LiveContainerMain(int argc, char *argv[]) {
     }
     NSSetUncaughtExceptionHandler(&exceptionHandler);
     if (selectedApp || isSideStore || isStikDebug) {
+        if (isSideStore || isStikDebug) {
+            // Resolve before loading the framework, which may cache its preferred localization.
+            NSString *language = LCSharedUtils.appLanguage;
+            LCSetBundleLanguages([language isEqualToString:@"en"] ? @[@"en"] : @[language, @"en"]);
+        }
         [lcUserDefaults removeObjectForKey:@"selected"];
         [lcUserDefaults removeObjectForKey:@"selectedContainer"];
         if(launchUrl) {
@@ -1004,6 +1009,9 @@ int LiveContainerMain(int argc, char *argv[]) {
         NSLog(@"LiveProcess should not launch lcui!");
         return 0;
     }
+
+    NSString *language = LCSharedUtils.appLanguage;
+    LCSetBundleLanguages([language isEqualToString:@"en"] ? @[@"en"] : @[language, @"en"]);
     
     // put back cookies
     NSFileManager *fm = [NSFileManager defaultManager];

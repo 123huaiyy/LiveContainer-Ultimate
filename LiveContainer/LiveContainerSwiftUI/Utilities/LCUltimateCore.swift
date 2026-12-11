@@ -282,17 +282,17 @@ struct LCPairingFileStatus {
     }
 
     var summaryText: String {
-        guard exists else { return "未配置配对文件" }
-        if !isValidPlist { return "文件已损毁（非有效 Plist）" }
+        guard exists else { return "未配置配对文件".loc }
+        if !isValidPlist { return "文件已损毁（非有效 Plist）".loc }
         switch kind {
         case .remotePairing:
             return "有效 · RemotePairing（来源：\(sourceLabel)）"
         case .dual:
             return "有效 · 双格式（来源：\(sourceLabel)）"
         case .lockdown:
-            return "旧版 Lockdown 格式（StikJIT 2.0.1 需 RemotePairing，请用下方本机自配对）"
+            return "旧版 Lockdown 格式（StikJIT 2.0.1 需 RemotePairing，请用下方本机自配对）".loc
         case .unknown:
-            return "格式异常（缺少 RemotePairing 或配对证书字段）"
+            return "格式异常（缺少 RemotePairing 或配对证书字段）".loc
         }
     }
 }
@@ -506,7 +506,7 @@ enum LCPairingFileManager {
             throw NSError(
                 domain: "LCPairingFileManager",
                 code: 1,
-                userInfo: [NSLocalizedDescriptionKey: "所选文件不是有效的 Plist 配对文件（.plist / .mobiledevicepairing）。"]
+                userInfo: [NSLocalizedDescriptionKey: "所选文件不是有效的 Plist 配对文件（.plist / .mobiledevicepairing）。".loc]
             )
         }
         let classified = classify(plistDict: dict)
@@ -514,7 +514,7 @@ enum LCPairingFileManager {
             throw NSError(
                 domain: "LCPairingFileManager",
                 code: 3,
-                userInfo: [NSLocalizedDescriptionKey: "配对文件缺少有效字段（需要 RemotePairing 的 private_key/public_key/identifier，或 Lockdown 证书字段）。"]
+                userInfo: [NSLocalizedDescriptionKey: "配对文件缺少有效字段（需要 RemotePairing 的 private_key/public_key/identifier，或 Lockdown 证书字段）。".loc]
             )
         }
         let fm = FileManager.default
@@ -547,7 +547,7 @@ enum LCPairingFileManager {
             throw NSError(
                 domain: "LCPairingFileManager",
                 code: 2,
-                userInfo: [NSLocalizedDescriptionKey: "未找到内置 SideStore 配对文件，请先使用「iOS 27 本机无线自配对」或手动导入。"]
+                userInfo: [NSLocalizedDescriptionKey: "未找到内置 SideStore 配对文件，请先使用「iOS 27 本机无线自配对」或手动导入。".loc]
             )
         }
         let data = try Data(contentsOf: srcURL)
@@ -745,19 +745,19 @@ enum LCLoopbackPolicy: Int, CaseIterable, Identifiable {
     var displayName: String {
         switch self {
         case .autoLoopbackFirst:
-            return "自动：本地回环优先，LocalDevVPN 兜底（推荐）"
+            return "自动：本地回环优先，LocalDevVPN 兜底（推荐）".loc
         case .proxyLoopbackOnly:
-            return "仅代理本地回环（绝不切换 LocalDevVPN）"
+            return "仅代理本地回环（绝不切换 LocalDevVPN）".loc
         case .localDevVPNOnly:
-            return "仅 LocalDevVPN（经典模式）"
+            return "仅 LocalDevVPN（经典模式）".loc
         }
     }
 
     var shortName: String {
         switch self {
-        case .autoLoopbackFirst: return "本地回环优先 + LocalDevVPN 兜底"
-        case .proxyLoopbackOnly: return "仅代理本地回环（不切 VPN）"
-        case .localDevVPNOnly: return "仅 LocalDevVPN"
+        case .autoLoopbackFirst: return "本地回环优先 + LocalDevVPN 兜底".loc
+        case .proxyLoopbackOnly: return "仅代理本地回环（不切 VPN）".loc
+        case .localDevVPNOnly: return "仅 LocalDevVPN".loc
         }
     }
 
@@ -819,23 +819,23 @@ struct LCLoopbackProbeResult {
 
     var networkSummaryText: String {
         if wifiActive && cellularActive {
-            return "Wi-Fi（蜂窝待机）"
+            return "Wi-Fi（蜂窝待机）".loc
         }
         if wifiActive {
             return "Wi-Fi"
         }
         if isCellularOnly {
-            return "纯蜂窝流量（无 Wi-Fi）"
+            return "纯蜂窝流量（无 Wi-Fi）".loc
         }
-        return "飞行模式 / 无外网"
+        return "飞行模式 / 无外网".loc
     }
 
     var protocolSummary: String {
-        if udpOK && tcpOK { return "UDP + TCP 回环均已通" }
-        if tcpLockdownOK { return "TCP 回环已通 (lockdownd)" }
-        if tcpSelfEchoOK { return "TCP 本地回环实测已通" }
-        if udpOK { return "UDP 回环已通" }
-        return "UDP / TCP 均未通"
+        if udpOK && tcpOK { return "UDP + TCP 回环均已通".loc }
+        if tcpLockdownOK { return "TCP 回环已通 (lockdownd)".loc }
+        if tcpSelfEchoOK { return "TCP 本地回环实测已通".loc }
+        if udpOK { return "UDP 回环已通".loc }
+        return "UDP / TCP 均未通".loc
     }
 
     var summaryText: String {
@@ -853,9 +853,9 @@ struct LCLoopbackProbeResult {
         case "localdevvpn":
             return ipPart.isEmpty ? "LocalDevVPN 已连接（\(protocolSummary)）" : "LocalDevVPN 已连接（\(ipPart)，\(protocolSummary)）"
         case "other_vpn_no_loopback":
-            return ipPart.isEmpty ? "检测到代理/VPN，但 10.7.0.1 回环未通" : "检测到代理/VPN（\(ipPart)），但 10.7.0.1 回环未通"
+            return ipPart.isEmpty ? "检测到代理/VPN，但 10.7.0.1 回环未通".loc : "检测到代理/VPN（\(ipPart)），但 10.7.0.1 回环未通"
         default:
-            return "未检测到 10.7.0.1 本地回环"
+            return "未检测到 10.7.0.1 本地回环".loc
         }
     }
 
@@ -961,7 +961,7 @@ final class LCLocalDevVPNCoordinator: ObservableObject {
         pendingFromShortcut = false
         if let resumeClassicMode {
             pendingClassicMode = resumeClassicMode
-            pendingResumeMessage = "等待 LocalDevVPN 连接完成后立即启动游戏..."
+            pendingResumeMessage = "等待 LocalDevVPN 连接完成后立即启动游戏...".loc
         }
         UIApplication.shared.open(url)
         return true
@@ -995,7 +995,7 @@ final class LCLocalDevVPNCoordinator: ObservableObject {
         pendingSideStoreURL = resumeSideStoreURL
         pendingResumeMessage = resumeSideStoreURL.isEmpty
             ? "等待 LocalDevVPN 连接完成后立即打开内置 SideStore..."
-            : "等待 LocalDevVPN 连接完成后自动进入 SideStore 并一键刷新..."
+            : "等待 LocalDevVPN 连接完成后自动进入 SideStore 并一键刷新...".loc
         UIApplication.shared.open(url)
         return true
     }
@@ -1212,18 +1212,18 @@ enum LCDDISourceMode: String, CaseIterable, Identifiable {
     var displayName: String {
         switch self {
         case .bundled:
-            return "内置离线 DDI（默认，免下载）"
+            return "内置离线 DDI（默认，免下载）".loc
         case .online:
-            return "在线从 GitHub 下载 DDI"
+            return "在线从 GitHub 下载 DDI".loc
         }
     }
 
     var shortName: String {
         switch self {
         case .bundled:
-            return "内置离线（免下载）"
+            return "内置离线（免下载）".loc
         case .online:
-            return "在线下载（GitHub）"
+            return "在线下载（GitHub）".loc
         }
     }
 
@@ -1472,7 +1472,7 @@ struct LCUltimateDiagnosticSnapshot {
     }
 
     static func formatBytes(_ bytes: UInt64) -> String {
-        if bytes == 0 { return "未知" }
+        if bytes == 0 { return "未知".loc }
         let gb = Double(bytes) / 1_073_741_824.0
         if gb >= 1.0 {
             return String(format: "%.2f GB", gb)
@@ -1483,19 +1483,19 @@ struct LCUltimateDiagnosticSnapshot {
 
     var thermalLabel: String {
         switch thermalState {
-        case .nominal: return "正常 (Nominal)"
-        case .fair: return "轻度升温 (Fair)"
-        case .serious: return "较热 (Serious)"
-        case .critical: return "严重过热降频 (Critical)"
-        @unknown default: return "未知"
+        case .nominal: return "正常 (Nominal)".loc
+        case .fair: return "轻度升温 (Fair)".loc
+        case .serious: return "较热 (Serious)".loc
+        case .critical: return "严重过热降频 (Critical)".loc
+        @unknown default: return "未知".loc
         }
     }
 
     var txmLabel: String {
         switch txmState {
-        case "present": return "Present (存在 TXM/SPTM，需脚本)"
-        case "not_present": return "Not Present (无 TXM)"
-        default: return "Unknown (未知，请执行检测)"
+        case "present": return "Present (存在 TXM/SPTM，需脚本)".loc
+        case "not_present": return "Not Present (无 TXM)".loc
+        default: return "Unknown (未知，请执行检测)".loc
         }
     }
 
@@ -1512,7 +1512,7 @@ struct LCUltimateDiagnosticSnapshot {
         let fmt = ISO8601DateFormatter()
         let ts = fmt.string(from: Date())
         let lastRunStr = lastJITTimestamp.map { fmt.string(from: $0) } ?? "none"
-        let profileNote = profileStatus == "present" ? "已读取 embedded.mobileprovision" : "无法读取(\(profileStatus))"
+        let profileNote = profileStatus == "present" ? "已读取 embedded.mobileprovision".loc : "无法读取(\(profileStatus))"
 
         var lines: [String] = [
             "=== LiveContainer Ultimate 脱敏诊断报告 ===",
@@ -1533,10 +1533,10 @@ struct LCUltimateDiagnosticSnapshot {
             "",
             "[权限三层核对 — 绝不将配置值等同于系统生效]",
             "描述文件状态: \(profileNote)",
-            "get-task-allow: 签名=\(signedGetTaskAllow) | 描述文件=\(profileStatus == "present" ? String(profileGetTaskAllow) : "未知")",
-            "increased-memory-limit: 签名=\(signedIncreasedMemory) | 描述文件=\(profileStatus == "present" ? String(profileIncreasedMemory) : "未知")",
-            "extended-virtual-addressing: 签名=\(signedExtendedVA) | 描述文件=\(profileStatus == "present" ? String(profileExtendedVA) : "未知")",
-            "increased-debugging-memory-limit: 签名=\(signedIncreasedDebugMemory) | 描述文件=\(profileStatus == "present" ? String(profileIncreasedDebugMemory) : "未知")",
+            "get-task-allow: 签名=\(signedGetTaskAllow) | 描述文件=\(profileStatus == "present" ? String(profileGetTaskAllow) : "未知".loc)",
+            "increased-memory-limit: 签名=\(signedIncreasedMemory) | 描述文件=\(profileStatus == "present" ? String(profileIncreasedMemory) : "未知".loc)",
+            "extended-virtual-addressing: 签名=\(signedExtendedVA) | 描述文件=\(profileStatus == "present" ? String(profileExtendedVA) : "未知".loc)",
+            "increased-debugging-memory-limit: 签名=\(signedIncreasedDebugMemory) | 描述文件=\(profileStatus == "present" ? String(profileIncreasedDebugMemory) : "未知".loc)",
             "",
             "[JIT 与辅助进程]",
             "当前 JIT 引擎: \(currentJITEnabler.displayName)",
@@ -1549,16 +1549,16 @@ struct LCUltimateDiagnosticSnapshot {
             "外置 StikDebug 已安装: \(stikDebugInstalled)",
             "配对文件状态: \(pairingStatus.summaryText) (内容已脱敏，未导出)",
             "DDI 来源模式: \(ddiSourceMode.shortName) | 内置离线包可用: \(ddiBundledAvailable) | 规格: \(ddiUsesCryptex ? "Cryptex(5)" : "Personalized(3)")",
-            "DDI 本地缓存: \(ddiCachedFilesCount)/\(ddiRequiredFilesCount) 个文件 | 最近挂载状态: \(lastJITDDIMounted.map { $0 ? "已挂载" : "未挂载/未知" } ?? "未知")",
-            "辅助进程 LiveProcess: \(helperAvailable ? "可用" : "缺失")",
+            "DDI 本地缓存: \(ddiCachedFilesCount)/\(ddiRequiredFilesCount) 个文件 | 最近挂载状态: \(lastJITDDIMounted.map { $0 ? "已挂载".loc : "未挂载/未知" } ?? "未知")",
+            "辅助进程 LiveProcess: \(helperAvailable ? "可用".loc : "缺失".loc)",
             "最近一次 JIT 检查/启动时间: \(lastRunStr)",
-            "最近一次结果: \(lastJITSuccess.map { $0 ? "成功" : "失败" } ?? "尚无记录") | 阶段: \(lastJITStage)",
+            "最近一次结果: \(lastJITSuccess.map { $0 ? "成功".loc : "失败" } ?? "尚无记录") | 阶段: \(lastJITStage)",
         ]
         if !lastJITError.isEmpty {
             lines.append("最近一次错误: \(lastJITError)")
         }
-        lines.append("最近一次客体 TweakLoader 加载: \(guestTweakLoaderInit.isEmpty ? "尚无记录" : guestTweakLoaderInit)")
-        lines.append("最近一次客体 App JIT 拦截记录: \(guestLastStikDebugIntercept.isEmpty ? "尚无记录" : guestLastStikDebugIntercept)")
+        lines.append("最近一次客体 TweakLoader 加载: \(guestTweakLoaderInit.isEmpty ? "尚无记录".loc : guestTweakLoaderInit)")
+        lines.append("最近一次客体 App JIT 拦截记录: \(guestLastStikDebugIntercept.isEmpty ? "尚无记录".loc : guestLastStikDebugIntercept)")
         if !interactiveTraceSummary.isEmpty {
             lines.append("交互脚本实时状态: \(interactiveTraceSummary)")
         }

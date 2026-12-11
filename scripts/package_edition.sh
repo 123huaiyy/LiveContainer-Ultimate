@@ -14,7 +14,6 @@ STIKDEBUG_IPA="${7:-}"
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 REPO_ROOT="$(cd "$SCRIPT_DIR/.." && pwd)"
-SIDESTORE_ZH_DIR="$REPO_ROOT/SideStorePatches/zh-Hans"
 
 WORK_DIR="$(mktemp -d)"
 trap 'rm -rf "$WORK_DIR"' EXIT
@@ -142,6 +141,14 @@ if [ "$EDITION" != "performance" ] && [ -n "$STIKDEBUG_IPA" ] && [ -f "$STIKDEBU
      "$APP_DIR/Frameworks/StikDebugApp.framework/StikDebug"
   ldid -S"" "$APP_DIR/Frameworks/StikDebugApp.framework/StikDebug"
   cp "$LC_REPO_DIR/.github/stikdebug/LCAppInfo.plist" "$APP_DIR/Frameworks/StikDebugApp.framework/"
+
+  STIKDEBUG_DIR="$APP_DIR/Frameworks/StikDebugApp.framework"
+  for strings_file in "$REPO_ROOT/StikDebugPatches/"*/Localizable.strings; do
+    locale="$(basename "$(dirname "$strings_file")")"
+    mkdir -p "$STIKDEBUG_DIR/$locale.lproj"
+    plutil -lint "$strings_file"
+    plutil -convert binary1 -o "$STIKDEBUG_DIR/$locale.lproj/Localizable.strings" "$strings_file"
+  done
 
   # Register stikdebug:// and stikjit:// URL schemes on host LiveContainer so external
   # SideStore-installed apps can invoke Built-in StikDebug directly.

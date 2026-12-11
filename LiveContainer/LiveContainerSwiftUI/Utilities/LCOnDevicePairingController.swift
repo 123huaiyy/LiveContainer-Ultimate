@@ -280,7 +280,7 @@ final class LCOnDevicePairingController: ObservableObject {
             }
             guard authorized else {
                 keepAlive.stopAll()
-                phase = .failed("需要「本地网络」权限才能发起本机自配对。请前往系统「设置 -> LiveContainer -> 本地网络」开启后重试。")
+                phase = .failed("需要「本地网络」权限才能发起本机自配对。请前往系统「设置 -> LiveContainer -> 本地网络」开启后重试。".loc)
                 return
             }
             submitBackgroundTaskOrRun()
@@ -306,8 +306,8 @@ final class LCOnDevicePairingController: ObservableObject {
         if #available(iOS 26.0, *) {
             let request = BGContinuedProcessingTaskRequest(
                 identifier: Self.taskIdentifier,
-                title: "LiveContainer 自配对",
-                subtitle: "请前往 系统设置 › 隐私与安全性 › 开发者模式 配对"
+                title: "LiveContainer 自配对".loc,
+                subtitle: "请前往 系统设置 › 隐私与安全性 › 开发者模式 配对".loc
             )
             request.strategy = .queue
             do {
@@ -343,7 +343,7 @@ final class LCOnDevicePairingController: ObservableObject {
                     self.finishBackgroundTask(success: false)
                     self.pairingStarted = false
                     if !self.userCancelled {
-                        self.phase = .failed("后台保活时间已到期，请点击「开始本机无线自配对」重试（建议保持后台静音保活开启）。")
+                        self.phase = .failed("后台保活时间已到期，请点击「开始本机无线自配对」重试（建议保持后台静音保活开启）。".loc)
                     }
                 }
             }
@@ -431,8 +431,8 @@ final class LCOnDevicePairingController: ObservableObject {
                     }
                     self.notify(
                         id: "lc.selfpair.done",
-                        title: "LiveContainer 本机自配对完成",
-                        body: "iOS 27 RemotePairing 配对文件已自动保存并生效，请返回 LiveContainer。"
+                        title: "LiveContainer 本机自配对完成".loc,
+                        body: "iOS 27 RemotePairing 配对文件已自动保存并生效，请返回 LiveContainer。".loc
                     )
                 }
                 self.finishBackgroundTask(success: rc == 0)

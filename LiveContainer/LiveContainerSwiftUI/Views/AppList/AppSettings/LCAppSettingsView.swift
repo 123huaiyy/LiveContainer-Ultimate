@@ -179,7 +179,7 @@ struct LCAppSettingsView: View {
                             }
                             .buttonStyle(BorderlessButtonStyle())
                         } else {
-                            Text("无脚本 (推荐·仅激活 JIT)")
+                            Text("无脚本 (推荐·仅激活 JIT)".loc)
                                 .foregroundColor(.gray)
                         }
                         Button(action: {
@@ -206,7 +206,7 @@ struct LCAppSettingsView: View {
                             Text("lc.common.select".loc)
                         }
                     }
-                    Button("选择 / 编辑此游戏的 JIT 脚本 (无脚本 / 自动 / Geode / universal / legacy)") {
+                    Button("选择 / 编辑此游戏的 JIT 脚本 (无脚本 / 自动 / Geode / universal / legacy)".loc) {
                         showJITScriptEditor = true
                     }
                 }

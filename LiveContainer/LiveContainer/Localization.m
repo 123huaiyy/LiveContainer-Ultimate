@@ -5,36 +5,42 @@
 //  Created by s s on 2024/9/21.
 //
 #import "Localization.h"
+#import "LCSharedUtils.h"
 
 @implementation NSString (Localization)
 
-// Class method for the English language bundle
-+ (NSBundle *)enBundle {
-    static NSBundle *enBundle = nil;
++ (NSArray<NSBundle *> *)lcLanguageBundles {
+    static NSArray<NSBundle *> *bundles;
     static dispatch_once_t onceToken;
     dispatch_once(&onceToken, ^{
-        NSString *language = @"en";
-        NSString *path = [[NSUserDefaults lcMainBundle] pathForResource:language ofType:@"lproj"];
-        enBundle = [NSBundle bundleWithPath:path];
+        NSBundle *host = NSUserDefaults.lcMainBundle ?: NSBundle.mainBundle;
+        if ([host.bundleURL.pathExtension isEqualToString:@"appex"]) {
+            NSURL *appURL = host.bundleURL.URLByDeletingLastPathComponent.URLByDeletingLastPathComponent;
+            host = [NSBundle bundleWithURL:appURL] ?: host;
+        }
+        NSMutableArray<NSBundle *> *result = [NSMutableArray array];
+        NSArray<NSString *> *languages = @[LCSharedUtils.appLanguage, @"en"];
+        for (NSString *language in languages) {
+            NSURL *URL = [host.bundleURL URLByAppendingPathComponent:[language stringByAppendingString:@".lproj"]];
+            NSBundle *bundle = [NSBundle bundleWithURL:URL];
+            if (bundle && ![result containsObject:bundle]) {
+                [result addObject:bundle];
+            }
+        }
+        bundles = [result copy];
     });
-    return enBundle;
+    return bundles;
 }
 
-// Instance method to return a localized string
 - (NSString *)localized {
-    NSString *message = [[NSUserDefaults lcMainBundle] localizedStringForKey:self value:@"" table:nil];
-    
-    if (![message isEqualToString:self]) {
-        return message;
+    NSString *missing = @"__LiveContainerMissingLocalization__";
+    for (NSBundle *bundle in NSString.lcLanguageBundles) {
+        NSString *message = [bundle localizedStringForKey:self value:missing table:nil];
+        if (![message isEqualToString:missing]) {
+            return message;
+        }
     }
-
-    NSString *forcedString = [[NSString enBundle] localizedStringForKey:self value:nil table:nil];
-    
-    if (forcedString) {
-        return forcedString;
-    } else {
-        return self;
-    }
+    return self;
 }
 
 // Instance method for localization with format

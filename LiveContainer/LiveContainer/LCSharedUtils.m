@@ -2,6 +2,7 @@
 #import "FoundationPrivate.h"
 #import "UIKitPrivate.h"
 #import "utils.h"
+#import "Localization.h"
 @import MachO;
 
 extern NSUserDefaults *lcUserDefaults;
@@ -12,6 +13,71 @@ NSString* FBSOpenApplicationOptionKeyActivateAsClassic = @"__ActivateAsClassic";
 NSString* FBSOpenApplicationOptionKeyPayloadURL = @"__PayloadURL";
 
 @implementation LCSharedUtils
+
++ (NSArray<NSString *> *)supportedAppLanguages {
+    return @[@"en", @"zh-Hans", @"zh-Hant", @"ja", @"ko", @"es", @"fr", @"de", @"it",
+             @"pt-BR", @"ru", @"ar", @"hi", @"id", @"th", @"tr", @"vi", @"pl", @"nl", @"uk", @"sv"];
+}
+
++ (NSString *)appLanguage {
+    static NSString *resolvedLanguage;
+    static dispatch_once_t onceToken;
+    dispatch_once(&onceToken, ^{
+        NSArray<NSString *> *supported = self.supportedAppLanguages;
+        NSUserDefaults *defaults = NSUserDefaults.lcSharedDefaults ?: NSUserDefaults.lcUserDefaults;
+        NSString *languageOverride = [defaults stringForKey:@"LCAppLanguage"];
+        if (languageOverride && [supported containsObject:languageOverride]) {
+            resolvedLanguage = languageOverride;
+            return;
+        }
+
+        for (NSString *preference in NSLocale.preferredLanguages) {
+            NSDictionary<NSString *, NSString *> *components = [NSLocale componentsFromLocaleIdentifier:preference];
+            NSString *language = components[NSLocaleLanguageCode];
+            if ([language isEqualToString:@"zh"]) {
+                NSString *script = components[NSLocaleScriptCode];
+                NSString *region = components[NSLocaleCountryCode];
+                BOOL usesTraditionalChinese = [script isEqualToString:@"Hant"]
+                    || (!script && region && [@[@"TW", @"HK", @"MO"] containsObject:region]);
+                resolvedLanguage = usesTraditionalChinese ? @"zh-Hant" : @"zh-Hans";
+            } else if ([language isEqualToString:@"pt"]) {
+                resolvedLanguage = @"pt-BR";
+            } else if (language && [supported containsObject:language]) {
+                resolvedLanguage = language;
+            }
+            if (resolvedLanguage) {
+                return;
+            }
+        }
+        resolvedLanguage = @"en";
+    });
+    return resolvedLanguage;
+}
+
++ (NSString *)localizedAppStringForKey:(NSString *)key {
+    return key.loc;
+}
+
++ (void)addReturnToLiveContainerButtonToNavigationItem:(UINavigationItem *)navigationItem {
+    NSString *identifier = @"LCReturnToLiveContainer";
+    NSArray<UIBarButtonItem *> *items = navigationItem.leftBarButtonItems ?: @[];
+    for (UIBarButtonItem *item in items) {
+        if ([item.accessibilityIdentifier isEqualToString:identifier]) {
+            return;
+        }
+    }
+    UIBarButtonItem *button = [[UIBarButtonItem alloc] initWithImage:[UIImage systemImageNamed:@"escape"]
+                                                            style:UIBarButtonItemStylePlain
+                                                           target:self
+                                                           action:@selector(returnToLiveContainer:)];
+    button.accessibilityIdentifier = identifier;
+    button.accessibilityLabel = @"lc.common.returnToLiveContainer".loc;
+    navigationItem.leftBarButtonItems = [items arrayByAddingObject:button];
+}
+
++ (void)returnToLiveContainer:(UIBarButtonItem *)sender {
+    [self launchToGuestAppWithClassicMode:0];
+}
 
 + (NSString*) teamIdentifier {
     static NSString* ans = nil;
