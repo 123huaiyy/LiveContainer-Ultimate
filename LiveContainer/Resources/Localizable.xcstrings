@@ -42285,7 +42285,7 @@
         "id" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Dipindahkan %#@arg1@ dan %#@arg2@."
+            "value" : "Memindahkan %#@arg1@ dan %#@arg2@."
           },
           "substitutions" : {
             "arg1" : {
@@ -42296,13 +42296,13 @@
                   "one" : {
                     "stringUnit" : {
                       "state" : "translated",
-                      "value" : "%afolder data rg"
+                      "value" : "%arg folder data"
                     }
                   },
                   "other" : {
                     "stringUnit" : {
                       "state" : "translated",
-                      "value" : "%afolder data rg"
+                      "value" : "%arg folder data"
                     }
                   }
                 }
@@ -42316,13 +42316,13 @@
                   "one" : {
                     "stringUnit" : {
                       "state" : "translated",
-                      "value" : "%arg tweak folder"
+                      "value" : "%arg folder tweak"
                     }
                   },
                   "other" : {
                     "stringUnit" : {
                       "state" : "translated",
-                      "value" : "%arg tweak folder"
+                      "value" : "%arg folder tweak"
                     }
                   }
                 }
@@ -42333,7 +42333,7 @@
         "th" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "ขยับ %#@arg1@ และ %#@arg2@"
+            "value" : "ย้าย %#@arg1@ และ %#@arg2@ แล้ว"
           },
           "substitutions" : {
             "arg1" : {
@@ -42344,13 +42344,13 @@
                   "one" : {
                     "stringUnit" : {
                       "state" : "translated",
-                      "value" : "%arg แฟลเดอร์ข้อมูล"
+                      "value" : "%arg โฟลเดอร์ข้อมูล"
                     }
                   },
                   "other" : {
                     "stringUnit" : {
                       "state" : "translated",
-                      "value" : "%arg แฟลเดอร์ข้อมูล"
+                      "value" : "%arg โฟลเดอร์ข้อมูล"
                     }
                   }
                 }
@@ -42364,13 +42364,13 @@
                   "one" : {
                     "stringUnit" : {
                       "state" : "translated",
-                      "value" : "%arg tweak folder"
+                      "value" : "%arg โฟลเดอร์ทวีค"
                     }
                   },
                   "other" : {
                     "stringUnit" : {
                       "state" : "translated",
-                      "value" : "%arg ปรับหน้ากาก"
+                      "value" : "%arg โฟลเดอร์ทวีค"
                     }
                   }
                 }
@@ -42381,7 +42381,7 @@
         "nl" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Verplaatst %#@arg1@ en %#@Arg2@."
+            "value" : "%#@arg1@ en %#@arg2@ verplaatst."
           },
           "substitutions" : {
             "arg1" : {
@@ -42429,7 +42429,7 @@
         "uk" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Переміщений %#@arg1@ і %#@arg2@."
+            "value" : "Переміщено %#@arg1@ і %#@arg2@."
           },
           "substitutions" : {
             "arg1" : {
@@ -42440,13 +42440,13 @@
                   "one" : {
                     "stringUnit" : {
                       "state" : "translated",
-                      "value" : "%arg папка даних"
+                      "value" : "%arg папок даних"
                     }
                   },
                   "other" : {
                     "stringUnit" : {
                       "state" : "translated",
-                      "value" : "%arg папки даних"
+                      "value" : "%arg папок даних"
                     }
                   }
                 }
@@ -42460,13 +42460,13 @@
                   "one" : {
                     "stringUnit" : {
                       "state" : "translated",
-                      "value" : "%arg відрегулюйте папку"
+                      "value" : "%arg папок твіків"
                     }
                   },
                   "other" : {
                     "stringUnit" : {
                       "state" : "translated",
-                      "value" : "%arg відрегулювати папки"
+                      "value" : "%arg папок твіків"
                     }
                   }
                 }
