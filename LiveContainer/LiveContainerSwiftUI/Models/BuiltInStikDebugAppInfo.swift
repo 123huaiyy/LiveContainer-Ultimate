@@ -2,7 +2,7 @@
 //  BuiltInStikDebugAppInfo.swift
 //  LiveContainer
 //
-//  Provides metadata and icon caching for the embedded StikDebug 3.2.2 app
+//  Provides metadata and icon caching for the embedded StikDebug 3.3.0 app
 //  bundled inside Frameworks/StikDebugApp.framework (zero extra App IDs).
 //
 

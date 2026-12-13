@@ -29,6 +29,7 @@
 		<string>stikdebug</string>
 		<string>stikjit</string>
 		<string>localdevvpn</string>
+		<string>sing-box</string>
 		<string>sidestore</string>
 	</array>
 	<key>GCSupportedGameControllers</key>

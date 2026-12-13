@@ -4979,97 +4979,97 @@
         }
       }
     },
-    "StikDebug (内置 3.2.2 · 自动脚本/协议拦截)" : {
+    "StikDebug (内置 3.3.0 · 自动脚本/协议拦截)" : {
       "extractionState" : "manual",
       "localizations" : {
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "StikDebug (built-in 3.2.2, automatic scripts and URL handling)"
+            "value" : "StikDebug (built-in 3.3.0, automatic scripts and URL handling)"
           }
         },
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "StikDebug (内置 3.2.2 · 自动脚本/协议拦截)"
+            "value" : "StikDebug (内置 3.3.0 · 自动脚本/协议拦截)"
           }
         },
         "zh-Hant" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "StikDebug (內建 3.2.2 · 自動指令碼/協議攔截)"
+            "value" : "StikDebug (內建 3.3.0 · 自動指令碼/協議攔截)"
           }
         },
         "ja" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "StikDebug (内蔵 3.2.2 ·自動脚本/プロトコル遮断)"
+            "value" : "StikDebug (内蔵 3.3.0 ·自動脚本/プロトコル遮断)"
           }
         },
         "ko" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "StikDebug (베드 3.2.2 · 자동 스크립트/프로콜 차단)"
+            "value" : "StikDebug (베드 3.3.0 · 자동 스크립트/프로콜 차단)"
           }
         },
         "es" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "StikDebug (Integrado 3.2.2 · Intercisión automática de guiones/protocolo)"
+            "value" : "StikDebug (Integrado 3.3.0 · Intercisión automática de guiones/protocolo)"
           }
         },
         "fr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "StikDebug (Blog 3.2.2 • Interruption automatique du script/protocol)"
+            "value" : "StikDebug (Blog 3.3.0 • Interruption automatique du script/protocol)"
           }
         },
         "de" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "StikDebug (Eingebettet 3.2.2 · Automatisierte Skript-/Protokoll-Interferenzen)"
+            "value" : "StikDebug (Eingebettet 3.3.0 · Automatisierte Skript-/Protokoll-Interferenzen)"
           }
         },
         "it" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "StikDebug (Inbuilt 3.2.2 • Interferimento automatico di script/protocol)"
+            "value" : "StikDebug (Inbuilt 3.3.0 • Interferimento automatico di script/protocol)"
           }
         },
         "pt-BR" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "StikDebug (Inbuilt 3.2.2 · Interrupção automática de script/protocolo)"
+            "value" : "StikDebug (Inbuilt 3.3.0 · Interrupção automática de script/protocolo)"
           }
         },
         "ru" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "StikDebug (Встроенная 3.2.2; Автоматическая запись / блокировка протокола)"
+            "value" : "StikDebug (Встроенная 3.3.0; Автоматическая запись / блокировка протокола)"
           }
         },
         "ar" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "StikDebug (بناء 3.2.2 • إيقاف النص / الاتفاق الآلي)"
+            "value" : "StikDebug (بناء 3.3.0 • إيقاف النص / الاتفاق الآلي)"
           }
         },
         "hi" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "StikDebug (बनाया 3.2.2 · स्वचालित स्क्रिप्ट/प्रोटोकॉल अवरुद्ध)"
+            "value" : "StikDebug (बनाया 3.3.0 · स्वचालित स्क्रिप्ट/प्रोटोकॉल अवरुद्ध)"
           }
         },
         "id" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "StikDebug (Built-in 3.2.2 • Autopilot / Protocol Interception)"
+            "value" : "StikDebug (Built-in 3.3.0 • Autopilot / Protocol Interception)"
           }
         },
         "th" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "StikDebug (ติดตั้ง 3.2.2 · การกักขวางสกripts / โปรแกรมอัตโนมัติ)"
+            "value" : "StikDebug (ติดตั้ง 3.3.0 · การกักขวางสกripts / โปรแกรมอัตโนมัติ)"
           }
         },
         "tr" : {
@@ -5081,31 +5081,31 @@
         "vi" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "StikDebug (Built-in 3.2.2 · Auto script/protocol intercept)"
+            "value" : "StikDebug (Built-in 3.3.0 · Auto script/protocol intercept)"
           }
         },
         "pl" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "StikDebug (wbudowany 3.2.2 • Automatyczna interferencja skryptów/protocolów)"
+            "value" : "StikDebug (wbudowany 3.3.0 • Automatyczna interferencja skryptów/protocolów)"
           }
         },
         "nl" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "StikDebug (Inbuilt 3.2.2 · Automatische script/protocol onderbreking)"
+            "value" : "StikDebug (Inbuilt 3.3.0 · Automatische script/protocol onderbreking)"
           }
         },
         "uk" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "StikDebug (Убудована 3.2.2 · Автоматична переписка/протокол)"
+            "value" : "StikDebug (Убудована 3.3.0 · Автоматична переписка/протокол)"
           }
         },
         "sv" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "StikDebug (Inbuilt 3.2.2 · Automatiskt skript/protokoll avbrytning)"
+            "value" : "StikDebug (Inbuilt 3.3.0 · Automatiskt skript/protokoll avbrytning)"
           }
         }
       }
@@ -73792,156 +73792,156 @@
         }
       }
     },
-    "打开内置 StikDebug 3.2.2（单任务独占）" : {
+    "打开内置 StikDebug 3.3.0（单任务独占）" : {
       "extractionState" : "manual",
       "localizations" : {
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Open StikDebug 3.2.2 in a floating window"
+            "value" : "Open StikDebug 3.3.0 in single-task mode"
           }
         },
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "打开内置 StikDebug 3.2.2（单任务独占）"
+            "value" : "打开内置 StikDebug 3.3.0（单任务独占）"
           }
         },
         "zh-Hant" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "開啟內建 StikDebug 3.2.2（單任務獨佔）"
+            "value" : "開啟內建 StikDebug 3.3.0（單任務獨佔）"
           }
         },
         "ja" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "オン・イン・アット StikDebug 3.2.2 単発任務独占"
+            "value" : "オン・イン・アット StikDebug 3.3.0 単発任務独占"
           }
         },
         "ko" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "내장된 것을 열 StikDebug 3.2.2 (일작 임무 독점)"
+            "value" : "내장된 것을 열 StikDebug 3.3.0 (일작 임무 독점)"
           }
         },
         "es" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Desbloquear el interior StikDebug 3.2.2 (Trabajo exclusivo)"
+            "value" : "Desbloquear el interior StikDebug 3.3.0 (Trabajo exclusivo)"
           }
         },
         "fr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Ouvrir le boîtier StikDebug 3.2.2 (Téléchargement exclusif de la mission)"
+            "value" : "Ouvrir le boîtier StikDebug 3.3.0 (Téléchargement exclusif de la mission)"
           }
         },
         "de" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Einfach eingebunden StikDebug 3.2.2 (Sonderverantwortung)"
+            "value" : "Einfach eingebunden StikDebug 3.3.0 (Sonderverantwortung)"
           }
         },
         "it" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Sviluppa il sistema StikDebug 3.2.2 (solo attività esclusiva)"
+            "value" : "Sviluppa il sistema StikDebug 3.3.0 (solo attività esclusiva)"
           }
         },
         "pt-BR" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Desbloqueio de instalação StikDebug 3.2.2 (Solo-tarefa exclusiva)"
+            "value" : "Desbloqueio de instalação StikDebug 3.3.0 (Solo-tarefa exclusiva)"
           }
         },
         "ru" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Открыть встроенное StikDebug 3.2.2 (Одно-задачи)"
+            "value" : "Открыть встроенное StikDebug 3.3.0 (Одно-задачи)"
           }
         },
         "ar" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "إفتح الإطار StikDebug 3.2.2 ((مهمة واحدة حصرية)"
+            "value" : "إفتح الإطار StikDebug 3.3.0 ((مهمة واحدة حصرية)"
           }
         },
         "hi" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "अंतर्निहित खोलें StikDebug 3.2.2 एकल मिशन एक्स्पोसिव)"
+            "value" : "अंतर्निहित खोलें StikDebug 3.3.0 एकल मिशन एक्स्पोसिव)"
           }
         },
         "id" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Buka internal StikDebug 3.2.2 (Singular task exclusive)"
+            "value" : "Buka internal StikDebug 3.3.0 (Singular task exclusive)"
           }
         },
         "th" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "เปิดอินเทอร์เน็ต StikDebug 3.2.2 ธุรกิจเฉพาะกิจ"
+            "value" : "เปิดอินเทอร์เน็ต StikDebug 3.3.0 ธุรกิจเฉพาะกิจ"
           }
         },
         "tr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "İçeriği aç StikDebug 3.2.2 (Tek görev tek başına)"
+            "value" : "İçeriği aç StikDebug 3.3.0 (Tek görev tek başına)"
           }
         },
         "vi" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Khởi mở nội dung StikDebug 3.2.2 (Tạm dịch độc quyền)"
+            "value" : "Khởi mở nội dung StikDebug 3.3.0 (Tạm dịch độc quyền)"
           }
         },
         "pl" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Otwórz wbudowaną StikDebug 3.2.2  ⁇   ⁇  ̋Dzięki wyłączności"
+            "value" : "Otwórz wbudowaną StikDebug 3.3.0  ⁇   ⁇  ̋Dzięki wyłączności"
           }
         },
         "nl" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Open de ingebouwde StikDebug 3.2.2 (Solo-opdracht exclusief)"
+            "value" : "Open de ingebouwde StikDebug 3.3.0 (Solo-opdracht exclusief)"
           }
         },
         "uk" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Відкрити вбудовану StikDebug 3.2.2 (Адвознакова задача)"
+            "value" : "Відкрити вбудовану StikDebug 3.3.0 (Адвознакова задача)"
           }
         },
         "sv" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Öppna inbyggd StikDebug 3.2.2 (Sel-uppdrags-exklusivitet)"
+            "value" : "Öppna inbyggd StikDebug 3.3.0 (Sel-uppdrags-exklusivitet)"
           }
         }
       }
     },
-    "打开内置 StikDebug 3.2.2（多任务浮窗）" : {
+    "打开内置 StikDebug 3.3.0（多任务浮窗）" : {
       "extractionState" : "manual",
       "localizations" : {
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Open StikDebug 3.2.2 in a floating window"
+            "value" : "Open StikDebug 3.3.0 in a floating window"
           }
         },
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "打开内置 StikDebug 3.2.2（多任务浮窗）"
+            "value" : "打开内置 StikDebug 3.3.0（多任务浮窗）"
           }
         },
         "zh-Hant" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "開啟內建 StikDebug 3.2.2（多工浮窗）"
+            "value" : "開啟內建 StikDebug 3.3.0（多工浮窗）"
           }
         },
         "ja" : {
@@ -73953,103 +73953,103 @@
         "ko" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "내장된 것을 열 StikDebug 3.2.2 (다중 작업 창)"
+            "value" : "내장된 것을 열 StikDebug 3.3.0 (다중 작업 창)"
           }
         },
         "es" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Desbloquear el interior StikDebug 3.2.2 (Multi-tareas en el ventana)"
+            "value" : "Desbloquear el interior StikDebug 3.3.0 (Multi-tareas en el ventana)"
           }
         },
         "fr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Ouvrir le boîtier StikDebug 3.2.2 La fenêtre de multiplication de tâches"
+            "value" : "Ouvrir le boîtier StikDebug 3.3.0 La fenêtre de multiplication de tâches"
           }
         },
         "de" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Einfach eingebunden StikDebug 3.2.2 (Multi-Tasks-Fenster)"
+            "value" : "Einfach eingebunden StikDebug 3.3.0 (Multi-Tasks-Fenster)"
           }
         },
         "it" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Sviluppa il sistema StikDebug 3.2.2 (Multi-tasking)"
+            "value" : "Sviluppa il sistema StikDebug 3.3.0 (Multi-tasking)"
           }
         },
         "pt-BR" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Desbloqueio de instalação StikDebug 3.2.2 (Multi-tarefa de lançamento)"
+            "value" : "Desbloqueio de instalação StikDebug 3.3.0 (Multi-tarefa de lançamento)"
           }
         },
         "ru" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Открыть встроенное StikDebug 3.2.2 (Многозадачные окна)"
+            "value" : "Открыть встроенное StikDebug 3.3.0 (Многозадачные окна)"
           }
         },
         "ar" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "إفتح الإطار StikDebug 3.2.2 ((تظاهر المهام المتعددة)"
+            "value" : "إفتح الإطار StikDebug 3.3.0 ((تظاهر المهام المتعددة)"
           }
         },
         "hi" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "अंतर्निहित खोलें StikDebug 3.2.2 (बहु-कार्य विंडो)"
+            "value" : "अंतर्निहित खोलें StikDebug 3.3.0 (बहु-कार्य विंडो)"
           }
         },
         "id" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Buka internal StikDebug 3.2.2 (Multi-task window)"
+            "value" : "Buka internal StikDebug 3.3.0 (Multi-task window)"
           }
         },
         "th" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "เปิดอินเทอร์เน็ต StikDebug 3.2.2 มากกว่าการทํางาน"
+            "value" : "เปิดอินเทอร์เน็ต StikDebug 3.3.0 มากกว่าการทํางาน"
           }
         },
         "tr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "İçeriği aç StikDebug 3.2.2 Çoklu görev penceresi)"
+            "value" : "İçeriği aç StikDebug 3.3.0 Çoklu görev penceresi)"
           }
         },
         "vi" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Khởi mở nội dung StikDebug 3.2.2 (Tạm dịch: Multi-task window)"
+            "value" : "Khởi mở nội dung StikDebug 3.3.0 (Tạm dịch: Multi-task window)"
           }
         },
         "pl" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Otwórz wbudowaną StikDebug 3.2.2  ⁇   ⁇    ⁇  ̋  ⁇  ‬  ⁇  ♂  ⁇  ♀  ⁇  ‡  ⁇  ̨  ⁇  ↓"
+            "value" : "Otwórz wbudowaną StikDebug 3.3.0  ⁇   ⁇    ⁇  ̋  ⁇  ‬  ⁇  ♂  ⁇  ♀  ⁇  ‡  ⁇  ̨  ⁇  ↓"
           }
         },
         "nl" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Open de ingebouwde StikDebug 3.2.2 Mogelijkheden (multi-task)"
+            "value" : "Open de ingebouwde StikDebug 3.3.0 Mogelijkheden (multi-task)"
           }
         },
         "uk" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Відкрити вбудовану StikDebug 3.2.2 (Мільтизаданкові вікна)"
+            "value" : "Відкрити вбудовану StikDebug 3.3.0 (Мільтизаданкові вікна)"
           }
         },
         "sv" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Öppna inbyggd StikDebug 3.2.2 Mängduppgifterna flyttar"
+            "value" : "Öppna inbyggd StikDebug 3.3.0 Mängduppgifterna flyttar"
           }
         }
       }
@@ -89901,6 +89901,530 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Verifieringskoden har skickats samtidigt till systemnätet och kan kopplas in direkt till systeminställningen."
+          }
+        }
+      }
+    },
+    "后台保活（防杀后台）" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Background Keep-Alive (Prevent Suspension)"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "后台保活（防杀后台）"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "後台保活（防殺後台）"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "バックグラウンド維持（強制終了防止）"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "백그라운드 유지 (종료 방지)"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Mantener en segundo plano (evitar suspensión)"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Maintien en arrière-plan (anti-suspension)"
+          }
+        },
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Im Hintergrund aktiv halten"
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Mantieni attivo in background"
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Manter em segundo plano"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Работа в фоне (защита от выгрузки)"
+          }
+        },
+        "ar" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "إبقاء النشاط في الخلفية"
+          }
+        },
+        "hi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "बैकग्राउंड में सक्रिय रखें"
+          }
+        },
+        "id" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Tetap Aktif di Latar Belakang"
+          }
+        },
+        "th" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "รักษาการทำงานเบื้องหลัง"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Arka Planda Canlı Tut"
+          }
+        },
+        "vi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Giữ chạy nền (chống tắt ngầm)"
+          }
+        },
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Podtrzymuj w tle"
+          }
+        },
+        "nl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Actief houden op de achtergrond"
+          }
+        },
+        "uk" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Робота у фоні (захист від вивантаження)"
+          }
+        },
+        "sv" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Håll aktiv i bakgrunden"
+          }
+        }
+      }
+    },
+    "已开启 · 静音保活运行中（不打断其他 App 音频）" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Enabled · Silent audio active (mixes with other apps)"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "已开启 · 静音保活运行中（不打断其他 App 音频）"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "已開啟 · 靜音保活執行中（不中斷其他 App 音訊）"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "有効 · 無音オーディオ稼働中（他アプリの音声を妨げません）"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "켜짐 · 무음 유지 실행 중 (다른 앱 오디오 방해 없음)"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Activado · Audio silencioso activo (no interrumpe otras apps)"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Activé · Audio silencieux actif (sans couper les autres apps)"
+          }
+        },
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Aktiv · Lautlos-Audio läuft (mischt mit anderen Apps)"
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Attivo · Audio silenzioso in esecuzione (non interrompe altre app)"
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ativado · Áudio silencioso ativo (não interrompe outros apps)"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Включено · Бесшумный звук активен (не прерывает другие приложения)"
+          }
+        },
+        "ar" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "مُفعّل · الصوت الصامت نشط (دون مقاطعة التطبيقات الأخرى)"
+          }
+        },
+        "hi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "चालू · साइलेंट ऑडियो सक्रिय (अन्य ऐप्स के साथ चलता है)"
+          }
+        },
+        "id" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Aktif · Audio hening berjalan (tidak mengganggu audio app lain)"
+          }
+        },
+        "th" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "เปิดอยู่ · เสียงเงียบกำลังทำงาน (ไม่ขัดจังหวะแอปอื่น)"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Açık · Sessiz ses çalışıyor (diğer uygulamaları kesmez)"
+          }
+        },
+        "vi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Đã bật · Âm thanh im lặng đang chạy (không ngắt âm thanh app khác)"
+          }
+        },
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Włączono · Ciche audio aktywne (nie przerywa innych aplikacji)"
+          }
+        },
+        "nl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ingeschakeld · Stille audio actief (onderbreekt andere apps niet)"
+          }
+        },
+        "uk" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Увімкнено · Тихе аудіо активне (не перериває інші додатки)"
+          }
+        },
+        "sv" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Aktiverad · Tyst ljud körs (avbryter inte andra appar)"
+          }
+        }
+      }
+    },
+    "已开启 · 正在激活后台静音会话" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Enabled · Activating background audio session..."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "已开启 · 正在激活后台静音会话"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "已開啟 · 正在啟用後台靜音工作階段"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "有効 · バックグラウンド音声セッションを有効化中…"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "켜짐 · 백그라운드 무음 세션 활성화 중"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Activado · Activando sesión de audio en segundo plano"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Activé · Activation de la session audio en arrière-plan"
+          }
+        },
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Aktiv · Hintergrund-Audiositzung wird aktiviert"
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Attivo · Attivazione sessione audio in background"
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ativado · Ativando sessão de áudio em segundo plano"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Включено · Активация фоновой аудиосессии"
+          }
+        },
+        "ar" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "مُفعّل · جارٍ تنشيط جلسة الصوت في الخلفية"
+          }
+        },
+        "hi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "चालू · बैकग्राउंड ऑडियो सत्र सक्रिय हो रहा है"
+          }
+        },
+        "id" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Aktif · Mengaktifkan sesi audio latar belakang"
+          }
+        },
+        "th" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "เปิดอยู่ · กำลังเปิดใช้งานเซสชันเสียงเบื้องหลัง"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Açık · Arka plan ses oturumu etkinleştiriliyor"
+          }
+        },
+        "vi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Đã bật · Đang kích hoạt phiên âm thanh nền"
+          }
+        },
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Włączono · Aktywowanie sesji audio w tle"
+          }
+        },
+        "nl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ingeschakeld · Achtergrond-audiosessie activeren"
+          }
+        },
+        "uk" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Увімкнено · Активація фонової аудіосесії"
+          }
+        },
+        "sv" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Aktiverad · Aktiverar bakgrundsljudsession"
+          }
+        }
+      }
+    },
+    "开启后切出 LiveContainer / 挂机 / 多任务时不易被系统挂起" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Reduces iOS background suspension when switching apps or multitasking"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "开启后切出 LiveContainer / 挂机 / 多任务时不易被系统挂起"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "開啟後切出 LiveContainer / 掛機 / 多工時不易被系統掛起"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "アプリ切り替え時やマルチタスク中のバックグラウンド停止を防ぎやすくなります"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "앱 전환 또는 멀티태스킹 시 시스템에 의해 일시 중단되는 것을 줄여줍니다"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Evita que iOS suspenda la app al cambiar de ventana o usar multitarea"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Réduit la suspension par iOS lors du changement d’app ou en multitâche"
+          }
+        },
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Verhindert das Pausieren durch iOS beim App-Wechsel oder Multitasking"
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Riduce la sospensione iOS quando cambi app o usi il multitasking"
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Evita que o iOS suspenda o app ao alternar ou usar multitarefa"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Снижает риск выгрузки iOS при переключении приложений и многозадачности"
+          }
+        },
+        "ar" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "يقلل إيقاف النظام للتطبيق عند التبديل أو استخدام تعدد المهام"
+          }
+        },
+        "hi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "ऐप बदलने या मल्टीटास्किंग के दौरान iOS द्वारा सस्पेंड होने से बचाता है"
+          }
+        },
+        "id" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Mengurangi pembekuan iOS saat berpindah app atau multitasking"
+          }
+        },
+        "th" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "ช่วยลดการถูกระบบพักการทำงานเมื่อสลับแอปหรือใช้งานมัลติทาสก์"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Uygulama değiştirirken veya çoklu görevde iOS tarafından askıya alınmayı azaltır"
+          }
+        },
+        "vi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Giảm bị iOS tạm dừng khi chuyển app hoặc chạy đa nhiệm"
+          }
+        },
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Zmniejsza wstrzymywanie przez iOS przy przełączaniu aplikacji i wielozadaniowości"
+          }
+        },
+        "nl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Vermindert pauzeren door iOS bij schakelen of multitasking"
+          }
+        },
+        "uk" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Зменшує ризик призупинення iOS під час перемикання додатків або багатозадачності"
+          }
+        },
+        "sv" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Minskar risken att iOS pausar appen vid appbyte eller multitasking"
           }
         }
       }

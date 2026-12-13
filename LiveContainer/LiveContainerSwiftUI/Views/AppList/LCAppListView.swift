@@ -7,6 +7,7 @@
 
 import Combine
 import SwiftUI
+import UIKit
 import UniformTypeIdentifiers
 
 class SearchContext: ObservableObject {
@@ -36,7 +37,329 @@ struct AppReplaceOption : Hashable {
     var appToReplace: LCAppModel?
 }
 
+@objc(LCBuiltInThemeHostBridge)
+@MainActor
+final class LCBuiltInThemeHostBridge: NSObject {
+    private final class ExportDelegate: NSObject, UIDocumentPickerDelegate, UIAdaptivePresentationControllerDelegate {
+        private var tempDirectory: URL?
+
+        init(tempDirectory: URL) {
+            self.tempDirectory = tempDirectory
+            super.init()
+        }
+
+        private func cleanup() {
+            if let dir = tempDirectory {
+                try? FileManager.default.removeItem(at: dir)
+                tempDirectory = nil
+            }
+            LCBuiltInThemeHostBridge.activeExportDelegate = nil
+        }
+
+        func documentPicker(_ controller: UIDocumentPickerViewController, didPickDocumentsAt urls: [URL]) {
+            cleanup()
+        }
+
+        func documentPickerWasCancelled(_ controller: UIDocumentPickerViewController) {
+            cleanup()
+        }
+
+        func presentationControllerDidDismiss(_ presentationController: UIPresentationController) {
+            cleanup()
+        }
+    }
+
+    private static var hostView: LCAppListView?
+    private static var activeExportDelegate: ExportDelegate?
+
+    static func registerHost(_ view: LCAppListView) {
+        hostView = view
+    }
+
+    private static func normalizedPath(_ path: String?) -> String? {
+        guard let path, !path.isEmpty else { return nil }
+        return URL(fileURLWithPath: path).standardizedFileURL.resolvingSymlinksInPath().path
+    }
+
+    private static func findAppModel(bundlePath: String, folderName: String, isShared: Bool) -> LCAppModel? {
+        let model = DataManager.shared.model
+        let allApps = model.apps + model.hiddenApps
+        if let targetNorm = normalizedPath(bundlePath) {
+            if let exact = allApps.first(where: { normalizedPath($0.appInfo.bundlePath()) == targetNorm }) {
+                return exact
+            }
+        }
+        return allApps.first {
+            ($0.appInfo.relativeBundlePath ?? "") == folderName && $0.uiIsShared == isShared
+        }
+    }
+
+    @objc(isHiddenAppUnlocked)
+    static func isHiddenAppUnlocked() -> Bool {
+        return DataManager.shared.model.isHiddenAppUnlocked
+    }
+
+    @objc(setHiddenAppUnlocked:)
+    static func setHiddenAppUnlocked(_ unlocked: Bool) {
+        DataManager.shared.model.isHiddenAppUnlocked = unlocked
+    }
+
+    @objc(shouldLaunchInMultitaskForBundlePath:folderName:isShared:)
+    static func shouldLaunchInMultitask(bundlePath: String, folderName: String, isShared: Bool) -> Bool {
+        guard let appModel = findAppModel(bundlePath: bundlePath, folderName: folderName, isShared: isShared) else {
+            return false
+        }
+        return appModel.shouldLaunchInMultitaskMode
+    }
+
+    @objc(selectedContainerFolderForBundlePath:folderName:isShared:)
+    static func selectedContainerFolder(bundlePath: String, folderName: String, isShared: Bool) -> String? {
+        guard let appModel = findAppModel(bundlePath: bundlePath, folderName: folderName, isShared: isShared) else {
+            return nil
+        }
+        return appModel.uiSelectedContainer?.folderName ?? appModel.uiDefaultDataFolder
+    }
+
+    @objc(selectContainerFolder:forBundlePath:folderName:isShared:)
+    static func selectContainerFolder(_ containerFolder: String, bundlePath: String, folderName: String, isShared: Bool) -> Bool {
+        guard let appModel = findAppModel(bundlePath: bundlePath, folderName: folderName, isShared: isShared) else {
+            return false
+        }
+        guard let target = appModel.uiContainers.first(where: { $0.folderName == containerFolder }) else {
+            return false
+        }
+        appModel.uiSelectedContainer = target
+        return true
+    }
+
+    @objc(launchAppWithBundlePath:folderName:isShared:containerFolder:multitask:forceJIT:completion:)
+    static func launchApp(
+        bundlePath: String,
+        folderName: String,
+        isShared: Bool,
+        containerFolder: String?,
+        multitask: NSNumber?,
+        forceJIT: NSNumber?,
+        completion: @escaping (Bool, String?) -> Void
+    ) {
+        guard let appModel = findAppModel(bundlePath: bundlePath, folderName: folderName, isShared: isShared) else {
+            completion(false, "无法在主列表中定位该应用，请刷新后重试。")
+            return
+        }
+        if appModel.delegate == nil, let host = hostView {
+            appModel.delegate = host
+        }
+        Task { @MainActor in
+            if appModel.appInfo.isLocked && !DataManager.shared.model.isHiddenAppUnlocked {
+                do {
+                    if !(try await LCUtils.authenticateUser()) {
+                        completion(false, nil)
+                        return
+                    }
+                } catch {
+                    completion(false, error.localizedDescription)
+                    return
+                }
+            }
+            do {
+                let targetContainer = (containerFolder?.isEmpty == false) ? containerFolder : appModel.uiSelectedContainer?.folderName
+                try await appModel.runApp(
+                    multitask: multitask?.boolValue,
+                    containerFolderName: targetContainer,
+                    forceJIT: forceJIT?.boolValue
+                )
+                completion(true, nil)
+            } catch {
+                completion(false, error.localizedDescription)
+            }
+        }
+    }
+
+    @objc(setAppHidden:bundlePath:folderName:isShared:)
+    static func setAppHidden(_ hidden: Bool, bundlePath: String, folderName: String, isShared: Bool) -> Bool {
+        guard let appModel = findAppModel(bundlePath: bundlePath, folderName: folderName, isShared: isShared) else {
+            return false
+        }
+        appModel.appInfo.isHidden = hidden
+        appModel.uiIsHidden = hidden
+        if hidden {
+            appModel.appInfo.isLocked = true
+            appModel.uiIsLocked = true
+        }
+        let sharedModel = DataManager.shared.model
+        let schemes = (appModel.appInfo.urlSchemes() as? [Any]) ?? []
+        if hidden {
+            sharedModel.apps.removeAll { $0 == appModel }
+            if !sharedModel.hiddenApps.contains(appModel) {
+                sharedModel.hiddenApps.append(appModel)
+            }
+            if !schemes.isEmpty {
+                UserDefaults.lcShared().mutableArrayValue(forKey: "LCGuestURLSchemes").removeObjects(in: schemes)
+            }
+        } else {
+            sharedModel.hiddenApps.removeAll { $0 == appModel }
+            if !sharedModel.apps.contains(appModel) {
+                sharedModel.apps.append(appModel)
+            }
+            if !schemes.isEmpty {
+                UserDefaults.lcShared().mutableArrayValue(forKey: "LCGuestURLSchemes").addObjects(from: schemes)
+            }
+        }
+        return true
+    }
+
+    @objc(openAppSettingsForBundlePath:folderName:isShared:)
+    static func openAppSettings(bundlePath: String, folderName: String, isShared: Bool) -> Bool {
+        guard let host = hostView,
+              let appModel = findAppModel(bundlePath: bundlePath, folderName: folderName, isShared: isShared) else {
+            return false
+        }
+        if appModel.delegate == nil {
+            appModel.delegate = host
+        }
+        host.openNavigationView(view: AnyView(LCAppSettingsView(model: appModel)))
+        return true
+    }
+
+    @objc(saveAppIconForBundlePath:folderName:isShared:presenter:)
+    static func saveAppIcon(bundlePath: String, folderName: String, isShared: Bool, presenter: UIViewController) {
+        guard let host = hostView,
+              let appModel = findAppModel(bundlePath: bundlePath, folderName: folderName, isShared: isShared) else {
+            return
+        }
+        Task { @MainActor in
+            guard let style = await host.promptForGeneratedIconStyle() else {
+                return
+            }
+            var tempDir: URL? = nil
+            do {
+                guard let image = appModel.appInfo.generateLiveContainerWrappedIcon(with: style),
+                      let imageData = image.pngData() else {
+                    throw CocoaError(.fileWriteUnknown)
+                }
+                let dir = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString, isDirectory: true)
+                try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+                tempDir = dir
+
+                let rawName = appModel.appInfo.displayName() ?? appModel.displayName
+                let safeName = rawName.replacingOccurrences(of: "/", with: "_")
+                let fileURL = dir.appendingPathComponent("\(safeName) Icon.png")
+                try imageData.write(to: fileURL, options: .atomic)
+
+                guard presenter.viewIfLoaded?.window != nil, presenter.presentedViewController == nil else {
+                    try? FileManager.default.removeItem(at: dir)
+                    return
+                }
+
+                let del = ExportDelegate(tempDirectory: dir)
+                activeExportDelegate = del
+                let documentPicker = UIDocumentPickerViewController(forExporting: [fileURL], asCopy: true)
+                documentPicker.delegate = del
+                documentPicker.presentationController?.delegate = del
+                presenter.present(documentPicker, animated: true)
+            } catch {
+                if let dir = tempDir {
+                    try? FileManager.default.removeItem(at: dir)
+                }
+                presenter.showError(error.localizedDescription)
+            }
+        }
+    }
+
+    @objc(createAppClipForBundlePath:folderName:isShared:containerFolder:)
+    static func createAppClip(bundlePath: String, folderName: String, isShared: Bool, containerFolder: String?) {
+        guard let host = hostView,
+              let appModel = findAppModel(bundlePath: bundlePath, folderName: folderName, isShared: isShared) else {
+            return
+        }
+        Task { @MainActor in
+            guard let style = await host.promptForGeneratedIconStyle() else {
+                return
+            }
+            do {
+                let targetContainer = (containerFolder?.isEmpty == false) ? containerFolder : appModel.uiSelectedContainer?.folderName
+                guard let profile = appModel.appInfo.generateWebClipConfig(withContainerId: targetContainer, iconStyle: style) else {
+                    throw CocoaError(.propertyListWriteInvalid)
+                }
+                let data = try PropertyListSerialization.data(fromPropertyList: profile, format: .xml, options: 0)
+                host.installMdm(data: data)
+            } catch {
+                host.errorInfo = error.localizedDescription
+                host.errorShow = true
+            }
+        }
+    }
+
+    @objc(uninstallAppForBundlePath:folderName:isShared:presenter:completion:)
+    static func uninstallApp(
+        bundlePath: String,
+        folderName: String,
+        isShared: Bool,
+        presenter: UIViewController,
+        completion: @escaping (Bool, String?) -> Void
+    ) {
+        guard !isShared,
+              let appModel = findAppModel(bundlePath: bundlePath, folderName: folderName, isShared: isShared) else {
+            completion(false, "找不到可卸载的私有应用。")
+            return
+        }
+        Task { @MainActor in
+            let appInfo = appModel.appInfo
+            let displayName = appInfo.displayName() ?? appModel.displayName
+            let shouldUninstall = await presenter.presentConfirmation(
+                title: "lc.appBanner.confirmUninstallTitle".loc,
+                message: "lc.appBanner.confirmUninstallMsg %@".localizeWithFormat(displayName),
+                confirmTitle: "lc.appBanner.uninstall".loc,
+                cancelTitle: "lc.common.cancel".loc
+            )
+            guard shouldUninstall == true else {
+                completion(false, nil)
+                return
+            }
+
+            var shouldRemoveAppFolders = false
+            let containers = appInfo.containers
+            if !containers.isEmpty {
+                shouldRemoveAppFolders = await presenter.presentConfirmation(
+                    title: "lc.appBanner.deleteDataTitle".loc,
+                    message: "lc.appBanner.deleteDataMsg %@".localizeWithFormat(displayName),
+                    confirmTitle: "lc.common.delete".loc,
+                    cancelTitle: "lc.common.no".loc
+                ) == true
+            }
+
+            do {
+                guard let resolvedBundlePath = appInfo.bundlePath() else {
+                    throw CocoaError(.fileNoSuchFile)
+                }
+                let fm = FileManager.default
+                try fm.removeItem(atPath: resolvedBundlePath)
+
+                let sharedModel = DataManager.shared.model
+                sharedModel.apps.removeAll { $0 == appModel }
+                sharedModel.hiddenApps.removeAll { $0 == appModel }
+
+                if shouldRemoveAppFolders {
+                    for container in containers {
+                        let dataUUID = container.folderName
+                        let dataDir = LCPath.dataPath.appendingPathComponent(dataUUID)
+                        if fm.fileExists(atPath: dataDir.path) {
+                            try fm.removeItem(at: dataDir)
+                        }
+                        LCUtils.removeAppKeychain(dataUUID: dataUUID)
+                        sharedModel.appDataFolderNames.removeAll { $0 == dataUUID }
+                    }
+                }
+                completion(true, nil)
+            } catch {
+                completion(false, error.localizedDescription)
+            }
+        }
+    }
+}
+
 private struct LCBuiltInAnimeLauncherView: UIViewControllerRepresentable {
+    let hostView: LCAppListView
     @Environment(\.isSearching) private var isSearching
 
     final class Coordinator {
@@ -49,6 +372,7 @@ private struct LCBuiltInAnimeLauncherView: UIViewControllerRepresentable {
 
     func makeUIViewController(context: Context) -> UIViewController {
         context.coordinator.lastIsSearching = isSearching
+        LCBuiltInThemeHostBridge.registerHost(hostView)
         if let cls = NSClassFromString("LCATLauncherViewController") as? UIViewController.Type {
             return cls.init()
         }
@@ -56,6 +380,7 @@ private struct LCBuiltInAnimeLauncherView: UIViewControllerRepresentable {
     }
 
     func updateUIViewController(_ uiViewController: UIViewController, context: Context) {
+        LCBuiltInThemeHostBridge.registerHost(hostView)
         if context.coordinator.lastIsSearching != isSearching {
             context.coordinator.lastIsSearching = isSearching
             let settleSel = NSSelectorFromString("scheduleNavigationGeometrySettlePass")
@@ -70,7 +395,7 @@ private struct LCBuiltInAnimeLauncherView: UIViewControllerRepresentable {
         }
     }
 
-    static func dismantleUIViewController(_ uiViewController: UIViewController, coordinator: ()) {
+    static func dismantleUIViewController(_ uiViewController: UIViewController, coordinator: Coordinator) {
         let suspendSel = NSSelectorFromString("suspendForBackgroundOrMultitask:")
         if uiViewController.responds(to: suspendSel) {
             let imp = uiViewController.method(for: suspendSel)
@@ -189,7 +514,7 @@ struct LCAppListView : View, LCAppBannerDelegate, LCAppModelDelegate {
                         })
                         .hidden()
 
-                        LCBuiltInAnimeLauncherView()
+                        LCBuiltInAnimeLauncherView(hostView: self)
                             .ignoresSafeArea()
                     }
                 } else {

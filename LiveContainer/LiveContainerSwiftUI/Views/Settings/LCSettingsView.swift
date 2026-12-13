@@ -43,7 +43,7 @@ enum JITEnablerType : Int, CaseIterable, Identifiable {
 
     var displayName: String {
         switch self {
-        case .StikDebugBuiltIn: "StikDebug (内置 3.2.2 · 自动脚本/协议拦截)".loc
+        case .StikDebugBuiltIn: "StikDebug (内置 3.3.0 · 自动脚本/协议拦截)".loc
         case .StikJITHeadless: "StikJIT (内置 · 纯净快速)".loc
         case .StikJIT: "StikDebug (外置备用)".loc
         case .StikJITLC: "StikDebug (Another LiveContainer/Multitask)"
@@ -97,6 +97,7 @@ struct LCSettingsView: View {
     @AppStorage("BKNoWatchdogs") var disableLiveProcessWatchdog = false
     
     @EnvironmentObject private var sharedModel : SharedModel
+    @ObservedObject private var backgroundKeepAlive = LCBackgroundKeepAliveManager.shared
     
     @State private var isViewAppeared = false
     @State private var pairingStatus: LCPairingFileStatus? = nil
@@ -150,6 +151,24 @@ struct LCSettingsView: View {
                     } label: {
                         Label("本地回环检测与代理共存 / 流量指南".loc, systemImage: "network.badge.shield.half.filled")
                     }
+
+                    Toggle(isOn: Binding(
+                        get: { backgroundKeepAlive.isEnabled },
+                        set: { backgroundKeepAlive.setEnabled($0) }
+                    )) {
+                        VStack(alignment: .leading, spacing: 2) {
+                            Label("后台保活（防杀后台）".loc, systemImage: backgroundKeepAlive.isActive ? "bolt.heart.fill" : "bolt.heart")
+                            Text((backgroundKeepAlive.isEnabled
+                                  ? (backgroundKeepAlive.isActive
+                                     ? "已开启 · 静音保活运行中（不打断其他 App 音频）"
+                                     : "已开启 · 正在激活后台静音会话")
+                                  : "开启后切出 LiveContainer / 挂机 / 多任务时不易被系统挂起").loc)
+                                .font(.caption)
+                                .foregroundColor(backgroundKeepAlive.isActive ? .green : .secondary)
+                        }
+                        .padding(.vertical, 2)
+                    }
+                    .tint(.green)
                 } header: {
                     Text("Ultimate 性能增强".loc)
                 }
@@ -307,7 +326,7 @@ struct LCSettingsView: View {
                             Button {
                                 LCUtils.openStikDebug(multitask: true)
                             } label: {
-                                Label("打开内置 StikDebug 3.2.2（多任务浮窗）".loc, systemImage: "ladybug.fill")
+                                Label("打开内置 StikDebug 3.3.0（多任务浮窗）".loc, systemImage: "ladybug.fill")
                             }
                         }
                         NavigationLink {
@@ -597,6 +616,7 @@ struct LCSettingsView: View {
         }
         .navigationViewStyle(StackNavigationViewStyle())
         .onAppear() {
+            backgroundKeepAlive.ensureActiveIfEnabled()
             refreshPairingStatusAsync()
             if !isViewAppeared {
                 guard sharedModel.selectedTab == .settings, let link = sharedModel.deepLink else { return }

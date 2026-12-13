@@ -133,18 +133,18 @@ jobs:
         working-directory: LiveContainer
         run: bash .github/prepare_dependencies.sh
 
-      - name: Download / Cache StikDebug 3.2.2 IPA (for Built-in StikDebug)
+      - name: Download / Cache StikDebug 3.3.0 IPA (for Built-in StikDebug)
         uses: actions/cache@v4
         id: sd-ipa-cache
         with:
-          path: dist/StikDebug-3.2.2.ipa
-          key: stikdebug-ipa-322-v1
+          path: dist/StikDebug-3.3.0.ipa
+          key: stikdebug-ipa-330-v1
 
-      - name: Fetch StikDebug 3.2.2 IPA
+      - name: Fetch StikDebug 3.3.0 IPA
         if: steps.sd-ipa-cache.outputs.cache-hit != 'true'
         run: |
           mkdir -p dist
-          curl -fsSL -o dist/StikDebug-3.2.2.ipa "https://github.com/StikDebug/StikDebug/releases/download/3.2.2/StikDebug-3.2.2.ipa"
+          curl -fsSL -o dist/StikDebug-3.3.0.ipa "https://github.com/StikDebug/StikDebug/releases/download/3.3.0/StikDebug-3.3.0.ipa"
 
       - name: Cache Bundled Official DDI (Cryptex & Personalized)
         id: ddi-cache
@@ -178,26 +178,26 @@ jobs:
           ls -la LiveContainer/Dependencies
           ls -la LiveContainer/Dependencies/StikPairFFI.xcframework
 
-      - name: Cache Built-in LCAnimeTheme v1.4.1 & LCModHub v1.6.2
+      - name: Cache Built-in LCAnimeTheme v1.4.2 & LCModHub v1.6.2
         id: modules-cache
         uses: actions/cache@v4
         with:
           path: dist/builtin-modules
-          key: builtin-modules-lcat-141-lcmh-162-v1
+          key: builtin-modules-lcat-142-lcmh-162-v1
 
-      - name: Fetch LCAnimeTheme v1.4.1 & LCModHub v1.6.2 Release Artifacts
+      - name: Fetch LCAnimeTheme v1.4.2 & LCModHub v1.6.2 Release Artifacts
         if: steps.modules-cache.outputs.cache-hit != 'true'
         run: |
           mkdir -p dist/builtin-modules
           curl -fsSL -o dist/builtin-modules/LCAnimeTheme.dylib \
-            "https://github.com/123huaiyy/LCAnimeTheme/releases/download/v1.4.1/LCAnimeTheme.dylib"
+            "https://github.com/123huaiyy/LCAnimeTheme/releases/download/v1.4.2/LCAnimeTheme.dylib"
           curl -fsSL -o dist/builtin-modules/KanameRana_Default.lctheme \
-            "https://github.com/123huaiyy/LCAnimeTheme/releases/download/v1.4.1/KanameRana_Default.lctheme"
+            "https://github.com/123huaiyy/LCAnimeTheme/releases/download/v1.4.2/KanameRana_Default.lctheme"
           curl -fsSL -o dist/builtin-modules/LCModHub.dylib \
             "https://github.com/123huaiyy/LCModHub/releases/download/v1.6.2/LCModHub.dylib"
           ls -lh dist/builtin-modules
 
-      - name: Archive Ultimate Edition (Built-in StikJIT 2.0.1 + StikDebug 3.2.2)
+      - name: Archive Ultimate Edition (Built-in StikJIT 2.0.1 + StikDebug 3.3.0)
         run: |
           set -o pipefail
           mkdir -p build/logs
@@ -224,7 +224,7 @@ jobs:
             "$PWD/dist/releases/LiveContainer-SideStore-3.8.15-Ultimate.ipa" \
             "$PWD/dylibify" \
             "$PWD/LiveContainer" \
-            "$PWD/dist/StikDebug-3.2.2.ipa"
+            "$PWD/dist/StikDebug-3.3.0.ipa"
 
           BUNDLED_DDI_DIR="$PWD/dist/bundled-ddi" \
           BUILTIN_ANIME_THEME_DYLIB="$PWD/dist/builtin-modules/LCAnimeTheme.dylib" \
@@ -237,7 +237,7 @@ jobs:
             "$PWD/dist/releases/LiveContainer-SideStore-3.8.15-Ultimate-ThemeMod.ipa" \
             "$PWD/dylibify" \
             "$PWD/LiveContainer" \
-            "$PWD/dist/StikDebug-3.2.2.ipa"
+            "$PWD/dist/StikDebug-3.3.0.ipa"
 
       - name: Forensically Verify Both Editions
         run: |

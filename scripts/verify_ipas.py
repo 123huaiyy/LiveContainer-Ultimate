@@ -43,7 +43,7 @@ def verify_ipa(path: str, edition: str) -> None:
         assert info.get("LSApplicationCategoryType") == "public.app-category.games", "Wrong LSApplicationCategoryType"
         assert info.get("CADisableMinimumFrameDurationOnPhone") is True, "Missing ProMotion key"
         queries = set(info.get("LSApplicationQueriesSchemes", []))
-        assert {"localdevvpn", "stikdebug", "stikjit", "sidestore", "stash", "loon", "clash", "clashmi", "shadowrocket", "karing", "shortcuts"}.issubset(queries), f"Missing query schemes: {queries}"
+        assert {"localdevvpn", "sing-box", "stikdebug", "stikjit", "sidestore", "stash", "loon", "clash", "clashmi", "shadowrocket", "karing", "shortcuts"}.issubset(queries), f"Missing query schemes: {queries}"
         print(f"  [OK] Main Info.plist: v{info['CFBundleShortVersionString']} ({info.get('LCVersionInfo')}), Game Mode + ProMotion verified")
 
         # 2. Verify LiveProcess Info.plist Game Mode
@@ -142,9 +142,11 @@ def verify_ipa(path: str, edition: str) -> None:
             assert has_stikjit, f"{edition} edition MUST contain StikJIT.framework"
             assert has_headless, f"{edition} edition MUST contain StikJITHeadless.framework"
             assert has_stikdebug, f"{edition} edition MUST contain StikDebugApp.framework"
+            assert not any(n.startswith("Payload/LiveContainer.app/Frameworks/StikDebugApp.framework/PlugIns/") for n in names), "KeepAliveWidget.appex / PlugIns inside StikDebugApp.framework must be stripped!"
             assert "Payload/LiveContainer.app/Frameworks/StikDebugApp.framework/LCAppInfo.plist" in names, "Missing StikDebugApp LCAppInfo.plist"
             stik_info = plistlib.loads(z.read("Payload/LiveContainer.app/Frameworks/StikJIT.framework/Info.plist"))
             sd_info = plistlib.loads(z.read("Payload/LiveContainer.app/Frameworks/StikDebugApp.framework/Info.plist"))
+            assert sd_info.get("CFBundleShortVersionString") == "3.3.0", f"Unexpected Built-in StikDebug version: {sd_info.get('CFBundleShortVersionString')}"
             languages = set("en zh-Hans zh-Hant ja ko es fr de it pt-BR ru ar hi id th tr vi pl nl uk sv".split())
             assert languages <= ss_locs, f"Missing SideStore languages: {languages - ss_locs}"
             app = "Payload/LiveContainer.app/"
@@ -161,6 +163,9 @@ def verify_ipa(path: str, edition: str) -> None:
                 table = plistlib.loads(z.read(app + folder + "Localizable.strings"))
                 for key in ("lc.settings.appLanguage", "lc.settings.followSystemLanguage", "lc.common.returnToLiveContainer"):
                     assert table.get(key), (language, key)
+            sd_zh_table = plistlib.loads(z.read(app + "Frameworks/StikDebugApp.framework/zh-Hans.lproj/Localizable.strings"))
+            for key in ("Set Up Loopback VPN", "Start the Loopback VPN", "Open sing-box MT"):
+                assert sd_zh_table.get(key), f"Missing StikDebug 3.3.0 zh-Hans key: {key}"
             url_schemes = {s for item in info.get("CFBundleURLTypes", []) for s in item.get("CFBundleURLSchemes", [])}
             assert "stikdebug" in url_schemes and "stikjit" in url_schemes, f"Missing stikdebug/stikjit URL schemes in {edition}: {url_schemes}"
             print(f"  [OK] {edition} includes StikJIT.framework ({stik_info.get('CFBundleShortVersionString')}) + StikJITHeadless + Built-in StikDebug ({sd_info.get('CFBundleShortVersionString')}) + URL schemes")
@@ -182,6 +187,8 @@ def verify_ipa(path: str, edition: str) -> None:
         assert b"LCLoopbackProxyGuideView" in ui_bin, "Missing LCLoopbackProxyGuideView in LiveContainerSwiftUI"
         assert b"LCUltimateBuiltInAnimeThemeEnabled" in ui_bin, "Missing LCUltimateBuiltInAnimeThemeEnabled in LiveContainerSwiftUI"
         assert b"LCATLauncherViewController" in ui_bin, "Missing native LCATLauncherViewController bridge in LiveContainerSwiftUI"
+        assert b"LCBuiltInThemeHostBridge" in ui_bin, "Missing LCBuiltInThemeHostBridge in LiveContainerSwiftUI"
+        assert b"LCBackgroundKeepAliveManager" in ui_bin, "Missing LCBackgroundKeepAliveManager in LiveContainerSwiftUI"
         assert b"sidestore://refreshall" in ui_bin, "Missing sidestore://refreshall trigger in LiveContainerSwiftUI"
         assert b"LCOnDevicePairingController" in ui_bin, "Missing LCOnDevicePairingController in LiveContainerSwiftUI"
         assert b"_remotepairing-pairable-host._tcp." in ui_bin, "Missing on-device self-pairing Bonjour type in LiveContainerSwiftUI"
@@ -239,7 +246,7 @@ def verify_ipa(path: str, edition: str) -> None:
             modhub_bin = z.read(modhub_path)
             assert theme_bin[:4] in (b"\xcf\xfa\xed\xfe", b"\xca\xfe\xba\xbe"), "Invalid Mach-O header in LCAnimeTheme.dylib"
             assert modhub_bin[:4] in (b"\xcf\xfa\xed\xfe", b"\xca\xfe\xba\xbe"), "Invalid Mach-O header in LCModHub.dylib"
-            assert b"1.4.1" in theme_bin, "LCAnimeTheme.dylib missing v1.4.1 version marker!"
+            assert b"1.4.2" in theme_bin, "LCAnimeTheme.dylib missing v1.4.2 version marker!"
             assert b"LCUltimateBuiltInHostManaged" in theme_bin, "LCAnimeTheme.dylib missing Frame-0 host-managed support!"
             assert b"LCUltimateBuiltInModHubEnabled" in modhub_bin, "LCModHub.dylib missing host-managed toggle support!"
             assert b"1.6.2" in modhub_bin, "LCModHub.dylib missing v1.6.2 version marker!"
@@ -247,7 +254,7 @@ def verify_ipa(path: str, edition: str) -> None:
             assert b"syncExternalModsForGame:" in modhub_bin, "LCModHub.dylib missing v1.6.2 external mod sync support!"
             assert b"LCMHModDescriptionReaderVC" in modhub_bin, "LCModHub.dylib missing v1.6.2 full description reader!"
             assert b"formatModDescription:" in modhub_bin, "LCModHub.dylib missing v1.6.2 description formatter!"
-            print("  [OK] Ultimate-ThemeMod built-in LCAnimeTheme v1.4.1 + LCModHub v1.6.2 + KanameRana_Default.lctheme verified")
+            print("  [OK] Ultimate-ThemeMod built-in LCAnimeTheme v1.4.2 + LCModHub v1.6.2 + KanameRana_Default.lctheme verified")
         else:
             assert theme_path not in names, f"{edition} must NOT include LCAnimeTheme.dylib"
             assert modhub_path not in names, f"{edition} must NOT include LCModHub.dylib"

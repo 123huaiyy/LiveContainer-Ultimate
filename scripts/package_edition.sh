@@ -126,12 +126,14 @@ mv "$APP_DIR/PlugIns/LiveWidgetExtension.appex/AltWidgetExtension" \
 ldid -S"$LC_REPO_DIR/.github/sidelc/LiveWidgetExtension_adhoc.xml" \
   "$APP_DIR/PlugIns/LiveWidgetExtension.appex/LiveWidgetExtension"
 
-# Embed full StikDebug 3.2.2 as StikDebugApp.framework on Ultimate editions (0 extra App IDs)
+# Embed full StikDebug 3.3.0 as StikDebugApp.framework on Ultimate editions (0 extra App IDs)
 if [ "$EDITION" != "performance" ] && [ -n "$STIKDEBUG_IPA" ] && [ -f "$STIKDEBUG_IPA" ]; then
-  echo "==> Embedding StikDebug 3.2.2 as StikDebugApp.framework"
+  echo "==> Embedding StikDebug 3.3.0 as StikDebugApp.framework"
   mkdir -p "$WORK_DIR/sd_unpack"
   unzip -q "$STIKDEBUG_IPA" -d "$WORK_DIR/sd_unpack"
   mv "$WORK_DIR/sd_unpack/Payload/StikDebug.app" "$APP_DIR/Frameworks/StikDebugApp.framework"
+  # Strip KeepAliveWidget.appex bundled in StikDebug 3.3.0+ to guarantee 0 extra App IDs
+  rm -rf "$APP_DIR/Frameworks/StikDebugApp.framework/PlugIns"
 
   "$DYLIBIFY_BIN" \
     "$APP_DIR/Frameworks/StikDebugApp.framework/StikDebug" \

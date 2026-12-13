@@ -6,6 +6,9 @@ import Intents
         
     func application(_ application: UIApplication, didFinishLaunchingWithOptions launchOptions: [UIApplication.LaunchOptionsKey: Any]? ) -> Bool {
         LCOnDevicePairingController.shared.registerBackgroundTask()
+        Task { @MainActor in
+            LCBackgroundKeepAliveManager.shared.syncWithPreference()
+        }
         application.shortcutItems = nil
         UserDefaults.standard.removeObject(forKey: "LCNeedToAcquireJIT")
         

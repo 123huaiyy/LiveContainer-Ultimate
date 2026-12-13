@@ -124,6 +124,9 @@ final class LCPairingKeepAlive: NSObject {
         engine.detach(player)
         try? AVAudioSession.sharedInstance().setActive(false, options: [.notifyOthersOnDeactivation])
         audioRunning = false
+        if LCBackgroundKeepAliveManager.shared.isEnabled {
+            LCBackgroundKeepAliveManager.shared.ensureActiveIfEnabled()
+        }
     }
 
     func startLocation() {
