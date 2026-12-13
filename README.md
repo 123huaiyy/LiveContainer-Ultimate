@@ -23,13 +23,13 @@
 
 ## 立即下载（Downloads）
 
-前往 [**Releases 页面**](https://github.com/123huaiyy/LiveContainer-Ultimate/releases/tag/v3.8.15-ultimate) 或直接点击下方链接下载（均由 GitHub Actions `Xcode 27.2 / iOS 27.2 SDK` 源码编译并通过二进制与结构自动化取证校验）：
+前往 [**Releases 页面**](https://github.com/123huaiyy/LiveContainer-Ultimate/releases/latest) 或直接点击下方链接下载（均由 GitHub Actions `Xcode 27.2 / iOS 27.2 SDK` 源码编译并通过二进制与结构自动化取证校验）：
 
 | 版本 | 文件大小 | 定位与适用场景 | 直接下载 |
 | :--- | :---: | :--- | :---: |
-| **Ultimate 主力版（纯净三合一）** | `73.44 MB` | **原版界面全功能主力版**：LiveContainer 3.8.15（原生 `Security.framework` 签名）+ 完整原生 `ibtool` 编译简体中文 SideStore 0.7.0 (`6c257acf`) + 完整内置 StikDebug 3.3.0 & 无头 StikJIT 2.0.1（含内置离线 DDI） + 代理回环优先 / 一键无损覆写配置 / LocalDevVPN 兜底 + 一键刷新 SideStore + 本机无线自配对 + 游戏模式 + 三项内存权限保留 | [下载 Ultimate.ipa](https://github.com/123huaiyy/LiveContainer-Ultimate/releases/download/v3.8.15-ultimate/LiveContainer-SideStore-3.8.15-Ultimate.ipa) |
-| **Ultimate-ThemeMod（内置主题 + Mod 零闪烁版）** | `76.16 MB` | **在 Ultimate 主力版基础上原生内嵌美化与 Mod 模块**：内置 [`LCAnimeTheme v1.3.9`](https://github.com/123huaiyy/LCAnimeTheme/releases/tag/v1.3.9)（自带默认要乐奈主题包 `KanameRana_Default.lctheme`）与 [`LCModHub v1.6.1`](https://github.com/123huaiyy/LCModHub/releases/tag/v1.6.1)。**启动第 1 帧直接进入二次元主题界面、零原版闪烁过渡**；在设置页及主题设置左上角均提供一键开关，随时无损切回纯原版界面或隐藏 Mod 悬浮球 | [下载 Ultimate-ThemeMod.ipa](https://github.com/123huaiyy/LiveContainer-Ultimate/releases/download/v3.8.15-ultimate/LiveContainer-SideStore-3.8.15-Ultimate-ThemeMod.ipa) |
-| **SHA-256 校验清单** | `229 B` | 两个正式版 IPA 的 SHA-256 完整性校验文件 | [下载 SHA256SUMS.txt](https://github.com/123huaiyy/LiveContainer-Ultimate/releases/download/v3.8.15-ultimate/SHA256SUMS.txt) |
+| **Ultimate 主力版（纯净三合一）** | `~78 MB` | **原版界面全功能主力版**：LiveContainer 3.8.15（原生 `Security.framework` 签名 + 设置页「后台保活」+ 21 种语言统一本地化）+ 完整原生 `ibtool` 编译 21 语种 SideStore 0.7.0 (`6c257acf`) + 完整内置 StikDebug 3.3.0（含 408 条补丁翻译 & `sing-box` 适配）& 无头 StikJIT 2.0.1（含内置离线 DDI） + 代理回环优先 / 一键无损覆写配置 / LocalDevVPN 兜底 + 一键刷新 SideStore + 本机无线自配对 + 游戏模式 + 三项内存权限保留 | [下载 Ultimate.ipa](https://github.com/123huaiyy/LiveContainer-Ultimate/releases/latest/download/LiveContainer-SideStore-3.8.15-Ultimate.ipa) |
+| **Ultimate-ThemeMod（内置主题 + Mod 零闪烁版）** | `~81 MB` | **在 Ultimate 主力版基础上原生内嵌最新优化版美化与 Mod 模块**：内置 [`LCAnimeTheme v1.4.3`](https://github.com/123huaiyy/LCAnimeTheme/releases/tag/v1.4.3)（自带默认要乐奈主题包 `KanameRana_Default.lctheme`，长按菜单已完整对齐原版 LC 并保留全部美化功能 + 空闲省电优化）与 [`LCModHub v1.6.3`](https://github.com/123huaiyy/LCModHub/releases/tag/v1.6.3)（零轮询低功耗悬浮胶囊 + Steam 创意工坊/N网/香蕉网与多游戏适配）。**启动第 1 帧直接进入二次元主题界面、零原版闪烁过渡**；在设置页及主题设置左上角均提供一键开关，随时无损切回纯原版界面或隐藏 Mod 悬浮球 | [下载 Ultimate-ThemeMod.ipa](https://github.com/123huaiyy/LiveContainer-Ultimate/releases/latest/download/LiveContainer-SideStore-3.8.15-Ultimate-ThemeMod.ipa) |
+| **SHA-256 校验清单** | `~200 B` | 两个正式版 IPA 的 SHA-256 完整性校验文件 | [下载 SHA256SUMS.txt](https://github.com/123huaiyy/LiveContainer-Ultimate/releases/latest/download/SHA256SUMS.txt) |
 
 ---
 
@@ -83,8 +83,8 @@
 > - [修改前后对比与编译取证报告](docs/修改前后对比与编译测试报告.md)
 
 1. **选择并下载 IPA**：
-   - 喜欢原版纯净界面：下载 [`LiveContainer-SideStore-3.8.15-Ultimate.ipa`](https://github.com/123huaiyy/LiveContainer-Ultimate/releases/download/v3.8.15-ultimate/LiveContainer-SideStore-3.8.15-Ultimate.ipa)。
-   - 想要开箱即用二次元主题 + Mod 工坊零闪烁启动（且可随时切回原版）：下载 [`LiveContainer-SideStore-3.8.15-Ultimate-ThemeMod.ipa`](https://github.com/123huaiyy/LiveContainer-Ultimate/releases/download/v3.8.15-ultimate/LiveContainer-SideStore-3.8.15-Ultimate-ThemeMod.ipa)。
+   - 喜欢原版纯净界面：下载 [`LiveContainer-SideStore-3.8.15-Ultimate.ipa`](https://github.com/123huaiyy/LiveContainer-Ultimate/releases/latest/download/LiveContainer-SideStore-3.8.15-Ultimate.ipa)。
+   - 想要开箱即用二次元主题 + Mod 工坊零闪烁启动（且可随时切回原版）：下载 [`LiveContainer-SideStore-3.8.15-Ultimate-ThemeMod.ipa`](https://github.com/123huaiyy/LiveContainer-Ultimate/releases/latest/download/LiveContainer-SideStore-3.8.15-Ultimate-ThemeMod.ipa)。
 2. **安装 / 无损覆盖升级**：
    - 已有 LiveContainer+SideStore 的用户，直接通过内置 SideStore 导入本 IPA 覆盖安装即可（**保留全部已安装游戏、存档与容器**）。
    - **关键提示**：安装或刷新时若弹窗询问是否保留扩展，**务必选择「保留扩展（Keep App Extensions）」**。

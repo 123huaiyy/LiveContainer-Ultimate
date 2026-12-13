@@ -10,7 +10,7 @@ on:
       release_tag:
         description: "Release tag name (when publish_release is true)"
         type: string
-        default: "v3.8.15-ultimate"
+        default: "v3.8.15.4-ultimate"
   push:
     branches: [main]
     paths-ignore:
@@ -178,23 +178,23 @@ jobs:
           ls -la LiveContainer/Dependencies
           ls -la LiveContainer/Dependencies/StikPairFFI.xcframework
 
-      - name: Cache Built-in LCAnimeTheme v1.4.2 & LCModHub v1.6.2
+      - name: Cache Built-in LCAnimeTheme v1.4.3 & LCModHub v1.6.3
         id: modules-cache
         uses: actions/cache@v4
         with:
           path: dist/builtin-modules
-          key: builtin-modules-lcat-142-lcmh-162-v1
+          key: builtin-modules-lcat-143-lcmh-163-v1
 
-      - name: Fetch LCAnimeTheme v1.4.2 & LCModHub v1.6.2 Release Artifacts
+      - name: Fetch LCAnimeTheme v1.4.3 & LCModHub v1.6.3 Release Artifacts
         if: steps.modules-cache.outputs.cache-hit != 'true'
         run: |
           mkdir -p dist/builtin-modules
           curl -fsSL -o dist/builtin-modules/LCAnimeTheme.dylib \
-            "https://github.com/123huaiyy/LCAnimeTheme/releases/download/v1.4.2/LCAnimeTheme.dylib"
+            "https://github.com/123huaiyy/LCAnimeTheme/releases/download/v1.4.3/LCAnimeTheme.dylib"
           curl -fsSL -o dist/builtin-modules/KanameRana_Default.lctheme \
-            "https://github.com/123huaiyy/LCAnimeTheme/releases/download/v1.4.2/KanameRana_Default.lctheme"
+            "https://github.com/123huaiyy/LCAnimeTheme/releases/download/v1.4.3/KanameRana_Default.lctheme"
           curl -fsSL -o dist/builtin-modules/LCModHub.dylib \
-            "https://github.com/123huaiyy/LCModHub/releases/download/v1.6.2/LCModHub.dylib"
+            "https://github.com/123huaiyy/LCModHub/releases/download/v1.6.3/LCModHub.dylib"
           ls -lh dist/builtin-modules
 
       - name: Archive Ultimate Edition (Built-in StikJIT 2.0.1 + StikDebug 3.3.0)
@@ -273,8 +273,12 @@ jobs:
         run: |
           TAG="${{ inputs.release_tag }}"
           cat > dist/releases/release_notes.md <<'EOF'
-          - StikDebug 改用与 SideStore 一致的导航栏按钮返回 LC。
-          - LC、SideStore 和 StikDebug 支持 21 种界面语言，默认跟随系统，可在 LC 设置中手动切换。
+          - 内置 **StikDebug 升级至 3.3.0**（剥离 `KeepAliveWidget.appex` 保持零额外 App ID 消耗，新增 `sing-box` Scheme 与 21 种语言 408 条本地化补丁，复用三合一离线 DDI）。
+          - **设置页新增「后台保活（防杀后台）」开关**：通过 `.mixWithOthers` 静音音频会话在后台持续保活，不打断其他应用播放，切出 App 或多任务时不易被系统挂起。
+          - **LiveContainer、SideStore 与 StikDebug 统一支持 21 种界面语言**，并将 StikDebug 返回键统一为导航栏胶囊按钮。
+          - **Ultimate-ThemeMod 模块全面升级至最新优化版**：
+            - 内置 [`LCAnimeTheme v1.4.3`](https://github.com/123huaiyy/LCAnimeTheme/releases/tag/v1.4.3)：接入原版宿主长按能力（`Containers` 容器切换、打开数据文件夹、多任务/运行切换、添加到主屏幕含保存图标与创建应用剪辑、跳转原生应用设置、带钥匙串清理的卸载），同时完整保留美化版全部快捷与自定义功能，并优化空闲巡检功耗。
+            - 内置 [`LCModHub v1.6.3`](https://github.com/123huaiyy/LCModHub/releases/tag/v1.6.3)：消除弹窗关闭轮询与隐藏状态视图树遍历，进一步降低宿主前台功耗。
           EOF
           gh release delete "$TAG" --yes 2>/dev/null || true
           gh release create "$TAG" \
