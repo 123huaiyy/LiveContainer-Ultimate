@@ -28,7 +28,7 @@
 | 版本 | 文件大小 | 定位与适用场景 | 直接下载 |
 | :--- | :---: | :--- | :---: |
 | **Ultimate 主力版（纯净三合一）** | `~78 MB` | **原版界面全功能主力版**：LiveContainer 3.8.15（原生 `Security.framework` 签名 + 设置页「后台保活」+ 21 种语言统一本地化）+ 完整原生 `ibtool` 编译 21 语种 SideStore 0.7.0 (`6c257acf`) + 完整内置 StikDebug 3.3.0（含 408 条补丁翻译 & `sing-box` 适配）& 无头 StikJIT 2.0.1（含内置离线 DDI） + 代理回环优先 / 一键无损覆写配置 / LocalDevVPN 兜底 + 一键刷新 SideStore + 本机无线自配对 + 游戏模式 + 三项内存权限保留 | [下载 Ultimate.ipa](https://github.com/123huaiyy/LiveContainer-Ultimate/releases/latest/download/LiveContainer-SideStore-3.8.15-Ultimate.ipa) |
-| **Ultimate-ThemeMod（内置主题 + Mod 零闪烁版）** | `~81 MB` | **在 Ultimate 主力版基础上原生内嵌最新优化版美化与 Mod 模块**：内置 [`LCAnimeTheme v1.4.3`](https://github.com/123huaiyy/LCAnimeTheme/releases/tag/v1.4.3)（自带默认要乐奈主题包 `KanameRana_Default.lctheme`，长按菜单已完整对齐原版 LC 并保留全部美化功能 + 空闲省电优化）与 [`LCModHub v1.6.3`](https://github.com/123huaiyy/LCModHub/releases/tag/v1.6.3)（零轮询低功耗悬浮胶囊 + Steam 创意工坊/N网/香蕉网与多游戏适配）。**启动第 1 帧直接进入二次元主题界面、零原版闪烁过渡**；在设置页及主题设置左上角均提供一键开关，随时无损切回纯原版界面或隐藏 Mod 悬浮球 | [下载 Ultimate-ThemeMod.ipa](https://github.com/123huaiyy/LiveContainer-Ultimate/releases/latest/download/LiveContainer-SideStore-3.8.15-Ultimate-ThemeMod.ipa) |
+| **Ultimate-ThemeMod（内置主题 + Mod 零闪烁版）** | `~81 MB` | **在 Ultimate 主力版基础上原生内嵌独立模块**：内置 [`LCAnimeTheme v1.4.3`](https://github.com/123huaiyy/LCAnimeTheme/releases/tag/v1.4.3)（自带默认要乐奈主题包 `KanameRana_Default.lctheme`）、[`LCModHub v1.6.3`](https://github.com/123huaiyy/LCModHub/releases/tag/v1.6.3)（悬浮 Mod 工坊）与 [`LCQuickSwitcher v1.0.0`](https://github.com/123huaiyy/LCQuickSwitcher/releases/tag/v1.0.0)（应用内双指双击快速切换悬浮球）。启动第 1 帧直接进入二次元主题界面，在设置页与主题设置左上角可随时切回原版或分别开关各个模块 | [下载 Ultimate-ThemeMod.ipa](https://github.com/123huaiyy/LiveContainer-Ultimate/releases/latest/download/LiveContainer-SideStore-3.8.15-Ultimate-ThemeMod.ipa) |
 | **SHA-256 校验清单** | `~200 B` | 两个正式版 IPA 的 SHA-256 完整性校验文件 | [下载 SHA256SUMS.txt](https://github.com/123huaiyy/LiveContainer-Ultimate/releases/latest/download/SHA256SUMS.txt) |
 
 ---
@@ -45,7 +45,8 @@
 - **随时双向无损切换原版**：
   - 在 **设置 → 内置主题与 Mod 模块** 中关闭 **「启用二次元美化界面（关掉即切回原版）」**，或在二次元主题设置页左上角点击 **「切回原版」**，立即切回纯粹的 LiveContainer 原版 UI；随时再打开即可秒回美化主题。
   - 在同一设置分组中可独立开关 **「启用 Mod 工坊悬浮球（LCModHub）」**，实时生效无需重启。
-- **零冲突升级**：此前在 `Tweaks/` 目录手动放入过 `LCAnimeTheme.dylib` / `LCModHub.dylib` 的用户，升级至 `Ultimate-ThemeMod.ipa` 后可清理 `Tweaks/` 中的重复文件。
+  - **应用内悬浮切换模块（[`LCQuickSwitcher v1.0.0`](https://github.com/123huaiyy/LCQuickSwitcher)）**：仅集成于 `Ultimate-ThemeMod`（`Ultimate` 原版保持不添加）。在客体应用、内置 SideStore 或 StikDebug 中默认隐藏；**双指双击屏幕**可显示/隐藏悬浮球，展开后可直接切换其他已安装应用、内置 SideStore / StikDebug 或返回 LiveContainer 主界面（兼容单任务与多任务 `LiveProcess` 模式），可在 **设置 → 内置主题与 Mod 模块** 中开关与调整触发方式。
+- **零冲突升级**：此前在 `Tweaks/` 目录手动放入过 `LCAnimeTheme.dylib` / `LCModHub.dylib` / `LCQuickSwitcher.dylib` 的用户，升级至 `Ultimate-ThemeMod.ipa` 后可清理 `Tweaks/` 中的重复文件。
 
 ### 3. 完整原生 `ibtool` 编译的 SideStore 0.7.0 简体中文汉化（`zh-Hans`）
 - **Storyboard / XIB 原生编译本地化**：通过 Apple `ibtool --strings-file` + `ibtool --compile` 将 SideStore 全部 8 个 Storyboard / XIB（`Main`、`Settings`、`Authentication`、`Sources`、`InstalledAppsCollectionHeaderView`、`UpdateCollectionViewCell`、`AboutPatreonHeaderView`、`SettingsHeaderFooterView`）原生编译至 `zh-Hans.lproj/`（并将原英文移至 `en.lproj/`），彻底解决底部标签栏（`新闻 / 软件源 / 浏览 / 我的应用 / 设置`）、设置页列表（`名称 / 邮箱 / 账号类型 / 支持团队 / 更换应用图标 / 后台自动刷新 / 刷新时防止息屏 / 允许 Siri 刷新应用...`）等静态界面不生效的问题。
@@ -84,7 +85,7 @@
 
 1. **选择并下载 IPA**：
    - 喜欢原版纯净界面：下载 [`LiveContainer-SideStore-3.8.15-Ultimate.ipa`](https://github.com/123huaiyy/LiveContainer-Ultimate/releases/latest/download/LiveContainer-SideStore-3.8.15-Ultimate.ipa)。
-   - 想要开箱即用二次元主题 + Mod 工坊零闪烁启动（且可随时切回原版）：下载 [`LiveContainer-SideStore-3.8.15-Ultimate-ThemeMod.ipa`](https://github.com/123huaiyy/LiveContainer-Ultimate/releases/latest/download/LiveContainer-SideStore-3.8.15-Ultimate-ThemeMod.ipa)。
+   - 想要内置二次元主题 + Mod 工坊 + 应用内悬浮切换器（且可随时切回原版）：下载 [`LiveContainer-SideStore-3.8.15-Ultimate-ThemeMod.ipa`](https://github.com/123huaiyy/LiveContainer-Ultimate/releases/latest/download/LiveContainer-SideStore-3.8.15-Ultimate-ThemeMod.ipa)。
 2. **安装 / 无损覆盖升级**：
    - 已有 LiveContainer+SideStore 的用户，直接通过内置 SideStore 导入本 IPA 覆盖安装即可（**保留全部已安装游戏、存档与容器**）。
    - **关键提示**：安装或刷新时若弹窗询问是否保留扩展，**务必选择「保留扩展（Keep App Extensions）」**。
@@ -96,7 +97,7 @@
 
 ## 从源码自行构建
 
-本仓库内置完整 GitHub Actions 云端构建流水线（[`.github/workflows/build-ultimate.yml`](.github/workflows/build-ultimate.yml)），会自动拉取上游依赖、应用 `SideStorePatches/` 补丁、使用原生 `ibtool` 编译中文 Storyboard/XIB、编译 `StikPairFFI` Rust XCFramework、拉取内嵌 `LCAnimeTheme` / `LCModHub` 发行件、打包双版本 IPA 并执行 [`scripts/verify_ipas.py`](scripts/verify_ipas.py) 全链路二进制取证校验：
+本仓库内置完整 GitHub Actions 云端构建流水线（[`.github/workflows/build-ultimate.yml`](.github/workflows/build-ultimate.yml)），会自动拉取上游依赖、应用 `SideStorePatches/` 补丁、使用原生 `ibtool` 编译中文 Storyboard/XIB、编译 `StikPairFFI` Rust XCFramework、拉取内嵌 `LCAnimeTheme` / `LCModHub` / `LCQuickSwitcher` 发行件、打包双版本 IPA 并执行 [`scripts/verify_ipas.py`](scripts/verify_ipas.py) 全链路二进制取证校验：
 1. Fork 本仓库。
 2. 在仓库的 **Actions → Build LiveContainer 3.8.15 Ultimate (Ultimate & Ultimate-ThemeMod)** 中点击 **Run workflow** 即可自动生成 `Ultimate.ipa`、`Ultimate-ThemeMod.ipa` 与 `SHA256SUMS.txt`。
 
@@ -108,6 +109,6 @@
 - [LiveContainer](https://github.com/LiveContainer/LiveContainer)（AGPL-3.0）
 - [SideStore](https://github.com/SideStore/SideStore) & [SideSign](https://github.com/SideStore/SideSign)（含 `cb93ka/SideSign` 内存权限保留思路）
 - [StikDebug / StikJIT](https://github.com/StephenDev0/StikDebug) & [idevice](https://github.com/jkcoxson/idevice)
-- [LCAnimeTheme](https://github.com/123huaiyy/LCAnimeTheme) & [LCModHub](https://github.com/123huaiyy/LCModHub)
+- [LCAnimeTheme](https://github.com/123huaiyy/LCAnimeTheme)、[LCModHub](https://github.com/123huaiyy/LCModHub) 与 [LCQuickSwitcher](https://github.com/123huaiyy/LCQuickSwitcher)
 
 > **隐私与安全声明**：本仓库不包含任何个人 Apple ID 凭据、证书、配对文件或设备敏感信息。所有配对文件与证书均仅保存在用户设备本地沙盒中。本项目遵循上游 [**GNU Affero General Public License v3.0 (AGPL-3.0)**](./LICENSE) 开源协议。

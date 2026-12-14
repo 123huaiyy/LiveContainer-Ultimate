@@ -191,6 +191,9 @@ struct LCSettingsView: View {
                                 LCBuiltInModulesManager.isModHubEnabled = newVal
                             }
                         }
+                        if LCBuiltInModulesManager.isQuickSwitcherBundled {
+                            LCQuickSwitcherModuleSettingsView()
+                        }
                     } header: {
                         Text("内置主题与 Mod 模块".loc)
                     } footer: {
@@ -923,6 +926,54 @@ struct LCSettingsView: View {
                 
                 onSideStoreCertificateCallback(certificateData: certData, password: password)
                 
+            }
+        }
+    }
+}
+
+private struct LCQuickSwitcherModuleSettingsView: View {
+    @AppStorage("LCGuestFloatingSwitcherEnabled", store: LCUtils.appGroupUserDefault) private var guestFloatingSwitcherEnabled = true
+    @AppStorage("LCGuestFloatingSwitcherTriggerV2", store: LCUtils.appGroupUserDefault) private var guestFloatingSwitcherTriggerMode = 0
+    @AppStorage("LCGuestFloatingSwitcherStartVisible", store: LCUtils.appGroupUserDefault) private var guestFloatingSwitcherStartVisible = false
+    @AppStorage("LCGuestFloatingSwitcherDiag", store: LCUtils.appGroupUserDefault) private var guestFloatingSwitcherDiag = ""
+
+    var body: some View {
+        Toggle(isOn: $guestFloatingSwitcherEnabled) {
+            VStack(alignment: .leading, spacing: 2) {
+                Label("lc.settings.floatingSwitcher".loc, systemImage: "circle.circle.fill")
+                Text("lc.settings.floatingSwitcherDesc".loc)
+                    .font(.caption)
+                    .foregroundColor(.secondary)
+            }
+            .padding(.vertical, 2)
+        }
+        .tint(.blue)
+
+        if guestFloatingSwitcherEnabled {
+            Picker(selection: $guestFloatingSwitcherTriggerMode) {
+                Text("lc.settings.floatingSwitcherTrigger.doubleTap".loc).tag(0)
+                Text("lc.settings.floatingSwitcherTrigger.edgeSwipe".loc).tag(1)
+                Text("lc.settings.floatingSwitcherTrigger.both".loc).tag(2)
+            } label: {
+                Label("lc.settings.floatingSwitcherTrigger".loc, systemImage: "hand.draw")
+            }
+
+            Toggle(isOn: $guestFloatingSwitcherStartVisible) {
+                VStack(alignment: .leading, spacing: 2) {
+                    Label("lc.settings.floatingSwitcherStartVisible".loc, systemImage: "eye.circle")
+                    Text("lc.settings.floatingSwitcherStartVisibleDesc".loc)
+                        .font(.caption)
+                        .foregroundColor(.secondary)
+                }
+                .padding(.vertical, 2)
+            }
+            .tint(.blue)
+
+            if !guestFloatingSwitcherDiag.isEmpty {
+                Text(guestFloatingSwitcherDiag)
+                    .font(.system(.caption2, design: .monospaced))
+                    .foregroundColor(.secondary)
+                    .textSelection(.enabled)
             }
         }
     }

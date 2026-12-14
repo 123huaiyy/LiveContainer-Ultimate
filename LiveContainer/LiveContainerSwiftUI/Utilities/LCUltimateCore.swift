@@ -35,9 +35,15 @@ enum LCBuiltInModulesManager {
         return FileManager.default.fileExists(atPath: url.path) ? url : nil
     }
 
+    static var quickSwitcherDylibURL: URL? {
+        let url = Bundle.main.bundleURL.appendingPathComponent("Frameworks/LCQuickSwitcher.dylib")
+        return FileManager.default.fileExists(atPath: url.path) ? url : nil
+    }
+
     static var isAnimeThemeBundled: Bool { animeThemeDylibURL != nil }
     static var isModHubBundled: Bool { modHubDylibURL != nil }
-    static var hasAnyBuiltInModule: Bool { isAnimeThemeBundled || isModHubBundled }
+    static var isQuickSwitcherBundled: Bool { quickSwitcherDylibURL != nil }
+    static var hasAnyBuiltInModule: Bool { isAnimeThemeBundled || isModHubBundled || isQuickSwitcherBundled }
 
     static var isAnimeThemeLoaded: Bool {
         NSClassFromString("LCATLauncherViewController") != nil
@@ -1105,6 +1111,7 @@ final class LCBuiltInJITMultitaskIPC {
     private init() {}
 
     static func startListening() {
+        guard LCBuiltInModulesManager.isQuickSwitcherBundled else { return }
         shared.start()
     }
 
@@ -1770,6 +1777,309 @@ final class LCBackgroundKeepAliveManager: NSObject, ObservableObject {
         endSafetyBackgroundTask()
         if deactivateSessionIfAllowed && !LCOnDevicePairingController.shared.isRunning {
             try? AVAudioSession.sharedInstance().setActive(false, options: [.notifyOthersOnDeactivation])
+        }
+    }
+}
+
+// MARK: - In-App Floating Switcher Catalog & Multitask IPC
+
+@MainActor
+final class LCAppListHostCoordinator {
+    static let shared = LCAppListHostCoordinator()
+    var hostView: LCAppListView?
+    weak var mainSceneSession: UISceneSession?
+
+    private init() {}
+
+    func registerHost(_ view: LCAppListView) {
+        guard LCBuiltInModulesManager.isQuickSwitcherBundled else { return }
+        hostView = view
+    }
+}
+
+enum LCSwitcherCatalogManager {
+    static let catalogKey = "LCSwitcherAppsCatalog"
+    private static let syncQueue = DispatchQueue(label: "com.kdt.livecontainer.switcher.catalog", qos: .utility)
+
+    private struct AppSnapshot {
+        let relativeBundlePath: String
+        let displayName: String
+        let bundleIdentifier: String
+        let containerFolderName: String
+        let bundlePath: String
+        let isShared: Bool
+        let isLocked: Bool
+        let isHidden: Bool
+        let isJITNeeded: Bool
+        let is32bit: Bool
+        let dontSign: Bool
+        let classicMode: UInt
+        let lastLaunched: TimeInterval
+    }
+
+    static func syncCatalogAsync(apps: [LCAppModel], hiddenApps: [LCAppModel]) {
+        guard LCBuiltInModulesManager.isQuickSwitcherBundled else { return }
+        let darkModeIcon = LCUtils.appGroupUserDefault.bool(forKey: "darkModeIcon")
+        let includeSideStore = UserDefaults.sideStoreExist()
+        let includeStikDebug = UserDefaults.stikDebugExist()
+
+        let snapshots: [AppSnapshot] = (apps + hiddenApps).compactMap { model in
+            guard let rel = model.appInfo.relativeBundlePath, !rel.isEmpty,
+                  let path = model.appInfo.bundlePath(), !path.isEmpty else {
+                return nil
+            }
+            if model.uiIs32bitEmulator {
+                return nil
+            }
+            let container = model.uiSelectedContainer?.folderName ?? model.uiDefaultDataFolder ?? ""
+            let classic = model.appInfo.classicMode ? model.appInfo.defaultClassicMode : 0
+            return AppSnapshot(
+                relativeBundlePath: rel,
+                displayName: model.displayName,
+                bundleIdentifier: model.bundleIdentifier,
+                containerFolderName: container,
+                bundlePath: path,
+                isShared: model.uiIsShared,
+                isLocked: model.uiIsLocked,
+                isHidden: model.uiIsHidden,
+                isJITNeeded: model.uiIsJITNeeded,
+                is32bit: model.uiIs32bit,
+                dontSign: model.uiDontSign,
+                classicMode: classic,
+                lastLaunched: model.appInfo.lastLaunched?.timeIntervalSince1970 ?? 0
+            )
+        }
+
+        syncQueue.async {
+            let fm = FileManager.default
+            let groupLC = LCPath.lcGroupDocPath
+            let iconsDir = groupLC.appendingPathComponent("SwitcherIcons", isDirectory: true)
+            let canWriteIcons = (groupLC != LCPath.docPath)
+            if canWriteIcons && !fm.fileExists(atPath: iconsDir.path) {
+                try? fm.createDirectory(at: iconsDir, withIntermediateDirectories: true)
+            }
+
+            let iconStyle: GeneratedIconStyle = darkModeIcon ? .Dark : .Light
+
+            if canWriteIcons {
+                let hostIconDest = iconsDir.appendingPathComponent("lchost.png")
+                if !fm.fileExists(atPath: hostIconDest.path) {
+                    let hostCandidates = ["AppIcon60x60@3x.png", "AppIcon60x60@2x.png", "AppIcon76x76@2x~ipad.png", "DefaultIcon.png"]
+                    for name in hostCandidates {
+                        let src = Bundle.main.bundleURL.appendingPathComponent(name)
+                        if fm.fileExists(atPath: src.path) {
+                            try? fm.copyItem(at: src, to: hostIconDest)
+                            break
+                        }
+                    }
+                }
+                if includeSideStore {
+                    let ssDest = iconsDir.appendingPathComponent("builtinSideStore.png")
+                    if !fm.fileExists(atPath: ssDest.path) {
+                        let ssFwURL = Bundle.main.bundleURL.appendingPathComponent("Frameworks/SideStoreApp.framework")
+                        let ssCache = LCPath.docPath
+                            .appendingPathComponent("SideStore/Library/Caches/BuiltInSideStoreIconCache", isDirectory: true)
+                            .appendingPathComponent(darkModeIcon ? "LCAppIconDark.png" : "LCAppIconLight.png")
+                        if fm.fileExists(atPath: ssCache.path) {
+                            try? fm.copyItem(at: ssCache, to: ssDest)
+                        } else if let img = UIImage.generateIcon(forBundleURL: ssFwURL, style: iconStyle, hasBorder: true),
+                                  let data = img.pngData() {
+                            try? data.write(to: ssDest, options: .atomic)
+                        }
+                    }
+                }
+                if includeStikDebug {
+                    let sdDest = iconsDir.appendingPathComponent("builtinStikDebug.png")
+                    if !fm.fileExists(atPath: sdDest.path) {
+                        let sdFwURL = Bundle.main.bundleURL.appendingPathComponent("Frameworks/StikDebugApp.framework")
+                        let sdCache = LCPath.docPath
+                            .appendingPathComponent("StikDebugApp/Library/Caches/BuiltInStikDebugIconCache", isDirectory: true)
+                            .appendingPathComponent(darkModeIcon ? "LCStikDebugIconDark.png" : "LCStikDebugIconLight.png")
+                        if fm.fileExists(atPath: sdCache.path) {
+                            try? fm.copyItem(at: sdCache, to: sdDest)
+                        } else if let img = UIImage.generateIcon(forBundleURL: sdFwURL, style: iconStyle, hasBorder: true),
+                                  let data = img.pngData() {
+                            try? data.write(to: sdDest, options: .atomic)
+                        }
+                    }
+                }
+            }
+
+            var serialized: [[String: Any]] = []
+            serialized.reserveCapacity(snapshots.count)
+
+            for snap in snapshots {
+                let iconFilename = "\(snap.isShared ? "shared" : "private")_\(snap.relativeBundlePath).png"
+                if canWriteIcons {
+                    let iconDest = iconsDir.appendingPathComponent(iconFilename)
+                    if !fm.fileExists(atPath: iconDest.path) {
+                        let bundleURL = URL(fileURLWithPath: snap.bundlePath)
+                        let diskIcon = bundleURL.appendingPathComponent(darkModeIcon ? "LCAppIconDark.png" : "LCAppIconLight.png")
+                        if fm.fileExists(atPath: diskIcon.path) {
+                            try? fm.copyItem(at: diskIcon, to: iconDest)
+                        } else if let img = UIImage.generateIcon(forBundleURL: bundleURL, style: iconStyle, hasBorder: true),
+                                  let data = img.pngData() {
+                            try? data.write(to: iconDest, options: .atomic)
+                        }
+                    }
+                }
+                serialized.append([
+                    "relativeBundlePath": snap.relativeBundlePath,
+                    "displayName": snap.displayName,
+                    "bundleIdentifier": snap.bundleIdentifier,
+                    "containerFolderName": snap.containerFolderName,
+                    "isShared": snap.isShared,
+                    "isLocked": snap.isLocked,
+                    "isHidden": snap.isHidden,
+                    "isJITNeeded": snap.isJITNeeded,
+                    "is32bit": snap.is32bit,
+                    "dontSign": snap.dontSign,
+                    "classicMode": snap.classicMode,
+                    "lastLaunched": snap.lastLaunched,
+                    "iconFilename": iconFilename,
+                ])
+            }
+
+            LCUtils.appGroupUserDefault.set(serialized, forKey: catalogKey)
+        }
+    }
+}
+
+final class LCSwitcherMultitaskIPC {
+    static let shared = LCSwitcherMultitaskIPC()
+
+    private let queue = DispatchQueue(label: "com.kdt.livecontainer.switcher.ipc", qos: .userInitiated)
+    private var isListening = false
+    private var lastHandledNonce: String = ""
+
+    private init() {}
+
+    static func startListening() {
+        guard LCBuiltInModulesManager.isQuickSwitcherBundled else { return }
+        shared.start()
+    }
+
+    private func start() {
+        guard !isListening else { return }
+        isListening = true
+        let observer = Unmanaged.passUnretained(self).toOpaque()
+        CFNotificationCenterAddObserver(
+            CFNotificationCenterGetDarwinNotifyCenter(),
+            observer,
+            { _, obs, _, _, _ in
+                guard let obs else { return }
+                let ipc = Unmanaged<LCSwitcherMultitaskIPC>.fromOpaque(obs).takeUnretainedValue()
+                ipc.handleIncomingRequest()
+            },
+            "com.kdt.livecontainer.switcher.request" as CFString,
+            nil,
+            .deliverImmediately
+        )
+    }
+
+    private func handleIncomingRequest() {
+        queue.async { [weak self] in
+            guard let self else { return }
+            let sharedDefaults = LCUtils.appGroupUserDefault
+            sharedDefaults.synchronize()
+            guard let req = sharedDefaults.dictionary(forKey: "LCSwitcherMultitaskRequest") else { return }
+            let nonce = (req["nonce"] as? String) ?? ""
+            guard !nonce.isEmpty, nonce != self.lastHandledNonce else { return }
+            let ts = (req["timestamp"] as? Double) ?? 0
+            if ts > 0 && abs(CFAbsoluteTimeGetCurrent() - ts) > 30.0 {
+                return
+            }
+            self.lastHandledNonce = nonce
+
+            let action = (req["action"] as? String) ?? ""
+            let bundleName = (req["bundleName"] as? String) ?? ""
+            let containerFolder = (req["containerFolder"] as? String) ?? ""
+
+            Task { @MainActor in
+                await self.executeAction(action: action, bundleName: bundleName, containerFolder: containerFolder)
+            }
+        }
+    }
+
+    @MainActor
+    private func executeAction(action: String, bundleName: String, containerFolder: String) async {
+        let multitaskMode = MultitaskMode(rawValue: LCUtils.appGroupUserDefault.integer(forKey: "LCMultitaskMode")) ?? .virtualWindow
+
+        if action == "returnToUI" {
+            if multitaskMode == .virtualWindow {
+                if #available(iOS 16.0, *) {
+                    MultitaskDockManager.shared.minimizeAllWindows(except: nil)
+                }
+            } else if let session = LCAppListHostCoordinator.shared.mainSceneSession {
+                UIApplication.shared.requestSceneSessionActivation(session, userActivity: nil, options: nil, errorHandler: nil)
+            }
+            return
+        }
+
+        guard action == "launchApp", !bundleName.isEmpty else { return }
+
+        if #available(iOS 16.1, *), !containerFolder.isEmpty {
+            if MultitaskWindowManager.openExistingAppWindow(dataUUID: containerFolder) {
+                return
+            }
+        }
+        if #available(iOS 16.0, *), !containerFolder.isEmpty {
+            if MultitaskDockManager.shared.bringMultitaskViewToFront(uuid: containerFolder) {
+                return
+            }
+        }
+
+        let host = LCAppListHostCoordinator.shared.hostView
+
+        if bundleName == "builtinSideStore" {
+            if multitaskMode == .virtualWindow, #available(iOS 16.0, *) {
+                MultitaskDockManager.shared.minimizeAllWindows(except: nil)
+            }
+            if LCLoopbackPolicy.isSideStoreAutoCheckEnabled {
+                LCUtils.openSideStoreWithLoopbackCheck(delegate: host)
+            } else {
+                LCUtils.openSideStore(delegate: host)
+            }
+            return
+        }
+
+        if bundleName == "builtinStikDebug" {
+            LCUtils.openStikDebug(delegate: host, multitask: true)
+            return
+        }
+
+        let model = DataManager.shared.model
+        let matched = model.apps.first(where: { $0.appInfo.relativeBundlePath == bundleName })
+            ?? (LCUtils.appGroupUserDefault.bool(forKey: "LCStrictHiding")
+                ? nil
+                : model.hiddenApps.first(where: { $0.appInfo.relativeBundlePath == bundleName }))
+        guard let appModel = matched else { return }
+
+        if appModel.delegate == nil {
+            appModel.delegate = host
+        }
+
+        let needsUI = appModel.appInfo.isLocked || appModel.appInfo.defaultClassicMode != 0
+        if needsUI && multitaskMode == .virtualWindow, #available(iOS 16.0, *) {
+            MultitaskDockManager.shared.minimizeAllWindows(except: nil)
+        }
+
+        if appModel.appInfo.isLocked && !model.isHiddenAppUnlocked {
+            do {
+                guard try await LCUtils.authenticateUser() else { return }
+            } catch {
+                return
+            }
+        }
+
+        let canMultitask = (appModel.appInfo.defaultClassicMode == 0)
+        do {
+            try await appModel.runApp(
+                multitask: canMultitask ? true : false,
+                containerFolderName: containerFolder.isEmpty ? nil : containerFolder
+            )
+        } catch {
+            NSLog("[LCUltimate] Switcher multitask launch failed: %@", error.localizedDescription)
         }
     }
 }

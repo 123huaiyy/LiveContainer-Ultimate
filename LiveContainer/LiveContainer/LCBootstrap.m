@@ -14,6 +14,7 @@
 #include <signal.h>
 #include <sys/mman.h>
 #include <stdlib.h>
+#include <unistd.h>
 #include "../litehook/src/litehook.h"
 #import "Tweaks/Tweaks.h"
 #include <mach-o/ldsyms.h>
@@ -788,6 +789,13 @@ static NSString* invokeAppMain(NSString *selectedApp, NSString *selectedContaine
         } else if (isLiveProcess && isSideStore) {
             dlopen([lcMainBundle.bundlePath stringByAppendingPathComponent:@"../../Frameworks/SideStoreSupport.framework/SideStoreSupport"].UTF8String, RTLD_LAZY);
         }
+    }
+
+    // Load optional QuickSwitcher module if bundled (only present in ThemeMod edition)
+    NSString *qsRel = isLiveProcess ? @"../../Frameworks/LCQuickSwitcher.dylib" : @"Frameworks/LCQuickSwitcher.dylib";
+    NSString *qsPath = [lcMainBundle.bundlePath stringByAppendingPathComponent:qsRel];
+    if (access(qsPath.fileSystemRepresentation, R_OK) == 0) {
+        dlopen(qsPath.UTF8String, RTLD_NOW | RTLD_GLOBAL);
     }
     
     // Fix dynamic properties of some apps

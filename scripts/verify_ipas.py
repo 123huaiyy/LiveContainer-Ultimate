@@ -161,7 +161,7 @@ def verify_ipa(path: str, edition: str) -> None:
                             continue  # English keys are the original SideStore strings.
                     assert prefix + "Localizable.strings" in names, prefix
                 table = plistlib.loads(z.read(app + folder + "Localizable.strings"))
-                for key in ("lc.settings.appLanguage", "lc.settings.followSystemLanguage", "lc.common.returnToLiveContainer"):
+                for key in ("lc.settings.appLanguage", "lc.settings.followSystemLanguage", "lc.common.returnToLiveContainer", "lc.switcher.returnHome", "lc.settings.floatingSwitcher", "lc.settings.floatingSwitcherStartVisible", "lc.settings.floatingSwitcherTrigger"):
                     assert table.get(key), (language, key)
             sd_zh_table = plistlib.loads(z.read(app + "Frameworks/StikDebugApp.framework/zh-Hans.lproj/Localizable.strings"))
             for key in ("Set Up Loopback VPN", "Start the Loopback VPN", "Open sing-box MT"):
@@ -196,13 +196,21 @@ def verify_ipa(path: str, edition: str) -> None:
         assert b"LCUltimateCellularAutoAirplaneJIT" in ui_bin, "Missing cellular auto-airplane JIT toggle in LiveContainerSwiftUI"
         assert b"shadowrocket://install?module=" in ui_bin, "Missing Shadowrocket one-tap module scheme in LiveContainerSwiftUI"
         assert b"airplane-jit-ready" in ui_bin, "Missing airplane-jit-ready callback handler in LiveContainerSwiftUI"
+        assert b"LCGuestFloatingSwitcherEnabled" in ui_bin, "Missing LCGuestFloatingSwitcherEnabled toggle in LiveContainerSwiftUI"
+        assert b"LCGuestFloatingSwitcherTriggerV2" in ui_bin, "Missing LCGuestFloatingSwitcherTriggerV2 picker in LiveContainerSwiftUI"
+        assert b"LCGuestFloatingSwitcherDiag" in ui_bin, "Missing LCGuestFloatingSwitcherDiag in LiveContainerSwiftUI"
+        assert b"LCGuestFloatingSwitcherStartVisible" in ui_bin, "Missing LCGuestFloatingSwitcherStartVisible toggle in LiveContainerSwiftUI"
+        assert b"Frameworks/LCQuickSwitcher.dylib" in ui_bin, "Missing Frameworks/LCQuickSwitcher.dylib gate in LiveContainerSwiftUI"
+        assert b"LCSwitcherMultitaskIPC" in ui_bin, "Missing LCSwitcherMultitaskIPC in LiveContainerSwiftUI"
         tweakloader_bin = z.read("Payload/LiveContainer.app/Frameworks/TweakLoader.dylib")
         assert b"fixWindowSceneBlackScreen" in tweakloader_bin, "Missing fixWindowSceneBlackScreen hook in TweakLoader.dylib"
         assert b"lc_window_fix.log" in tweakloader_bin, "Missing window diagnostics logger in TweakLoader.dylib"
+        assert b"LCGuestFloatingSwitcherManager" not in tweakloader_bin, "TweakLoader.dylib must NOT contain LCGuestFloatingSwitcherManager (belongs in LCQuickSwitcher.dylib)"
         shared_bin = z.read("Payload/LiveContainer.app/Frameworks/LiveContainerShared.framework/LiveContainerShared")
         assert b"com.apple.mobile.lockdown" in shared_bin, "Missing TCP lockdownd loopback probe in LiveContainerShared"
         assert b"proxy_loopback" in shared_bin, "Missing proxy_loopback classification in LiveContainerShared"
         assert b"isCellularOnly" in shared_bin, "Missing cellular-only detection in LiveContainerShared"
+        assert b"Frameworks/LCQuickSwitcher.dylib" in shared_bin, "Missing LCQuickSwitcher.dylib module loader in LiveContainerShared"
         bg_ids = set(info.get("BGTaskSchedulerPermittedIdentifiers", []))
         assert "com.kdt.livecontainer.pairing" in bg_ids, f"Missing com.kdt.livecontainer.pairing in BGTaskSchedulerPermittedIdentifiers: {bg_ids}"
 
@@ -234,18 +242,22 @@ def verify_ipa(path: str, edition: str) -> None:
             assert b"downloadDDIWithDdiPath" in headless_bin, "Missing standalone downloadDDI in StikJITHeadless"
             print("  [OK] Offline BundledDDI (Cryptex 5-file + Personalized 3-file) + online download option verified")
 
-        # 8. Verify Built-in LCAnimeTheme + LCModHub presence/absence per edition
+        # 8. Verify Built-in LCAnimeTheme + LCModHub + LCQuickSwitcher presence/absence per edition
         theme_path = "Payload/LiveContainer.app/Frameworks/LCAnimeTheme.dylib"
         modhub_path = "Payload/LiveContainer.app/Frameworks/LCModHub.dylib"
+        switcher_path = "Payload/LiveContainer.app/Frameworks/LCQuickSwitcher.dylib"
         pack_path = "Payload/LiveContainer.app/KanameRana_Default.lctheme"
         if edition == "ultimate-thememod":
             assert theme_path in names, "ultimate-thememod MUST include Frameworks/LCAnimeTheme.dylib"
             assert modhub_path in names, "ultimate-thememod MUST include Frameworks/LCModHub.dylib"
+            assert switcher_path in names, "ultimate-thememod MUST include Frameworks/LCQuickSwitcher.dylib"
             assert pack_path in names, "ultimate-thememod MUST include KanameRana_Default.lctheme"
             theme_bin = z.read(theme_path)
             modhub_bin = z.read(modhub_path)
+            switcher_bin = z.read(switcher_path)
             assert theme_bin[:4] in (b"\xcf\xfa\xed\xfe", b"\xca\xfe\xba\xbe"), "Invalid Mach-O header in LCAnimeTheme.dylib"
             assert modhub_bin[:4] in (b"\xcf\xfa\xed\xfe", b"\xca\xfe\xba\xbe"), "Invalid Mach-O header in LCModHub.dylib"
+            assert switcher_bin[:4] in (b"\xcf\xfa\xed\xfe", b"\xca\xfe\xba\xbe"), "Invalid Mach-O header in LCQuickSwitcher.dylib"
             assert b"1.4.3" in theme_bin, "LCAnimeTheme.dylib missing v1.4.3 version marker!"
             assert b"LCUltimateBuiltInHostManaged" in theme_bin, "LCAnimeTheme.dylib missing Frame-0 host-managed support!"
             assert b"LCUltimateBuiltInModHubEnabled" in modhub_bin, "LCModHub.dylib missing host-managed toggle support!"
@@ -254,12 +266,19 @@ def verify_ipa(path: str, edition: str) -> None:
             assert b"syncExternalModsForGame:" in modhub_bin, "LCModHub.dylib missing v1.6.3 external mod sync support!"
             assert b"LCMHModDescriptionReaderVC" in modhub_bin, "LCModHub.dylib missing v1.6.3 full description reader!"
             assert b"formatModDescription:" in modhub_bin, "LCModHub.dylib missing v1.6.3 description formatter!"
-            print("  [OK] Ultimate-ThemeMod built-in LCAnimeTheme v1.4.3 + LCModHub v1.6.3 + KanameRana_Default.lctheme verified")
+            assert b"LCGuestFloatingSwitcherManager" in switcher_bin, "LCQuickSwitcher.dylib missing LCGuestFloatingSwitcherManager!"
+            assert b"LCGuestFloatingSwitcherEnabled" in switcher_bin, "LCQuickSwitcher.dylib missing LCGuestFloatingSwitcherEnabled!"
+            assert b"LCGuestFloatingSwitcherTriggerV2" in switcher_bin, "LCQuickSwitcher.dylib missing LCGuestFloatingSwitcherTriggerV2!"
+            assert b"LCGuestFloatingSwitcherStartVisible" in switcher_bin, "LCQuickSwitcher.dylib missing LCGuestFloatingSwitcherStartVisible!"
+            assert b"LCGuestFloatingSwitcherDiag" in switcher_bin, "LCQuickSwitcher.dylib missing LCGuestFloatingSwitcherDiag!"
+            assert b"LiveContainerShared" not in switcher_bin, "LCQuickSwitcher.dylib must NOT link LiveContainerShared!"
+            print("  [OK] Ultimate-ThemeMod built-in LCAnimeTheme v1.4.3 + LCModHub v1.6.3 + LCQuickSwitcher + KanameRana_Default.lctheme verified")
         else:
             assert theme_path not in names, f"{edition} must NOT include LCAnimeTheme.dylib"
             assert modhub_path not in names, f"{edition} must NOT include LCModHub.dylib"
+            assert switcher_path not in names, f"{edition} must NOT include LCQuickSwitcher.dylib"
             assert pack_path not in names, f"{edition} must NOT include KanameRana_Default.lctheme"
-            print(f"  [OK] {edition} cleanly excludes built-in theme/mod modules")
+            print(f"  [OK] {edition} cleanly excludes built-in theme/mod/switcher modules")
 
         print("  [OK] LCPerformanceJITCenterView + Loopback-First Guide + iOS 27 Self-Pairing verified")
 

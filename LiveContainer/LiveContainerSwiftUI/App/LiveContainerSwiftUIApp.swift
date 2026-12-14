@@ -13,6 +13,7 @@ struct LiveContainerSwiftUIApp : SwiftUI.App {
     init() {
         LCEditionInfo.ensureDefaultJITEnablerConfigured()
         LCBuiltInJITMultitaskIPC.startListening()
+        LCSwitcherMultitaskIPC.startListening()
         LCBuiltInModulesManager.bootstrapIfBundled()
         let fm = FileManager()
         var tempApps: [LCAppModel] = []
@@ -71,6 +72,7 @@ struct LiveContainerSwiftUIApp : SwiftUI.App {
         DataManager.shared.model.apps = tempApps
         DataManager.shared.model.arm32EmuApps = tempArm32EmuApps
         DataManager.shared.model.hiddenApps = tempHiddenApps
+        LCSwitcherCatalogManager.syncCatalogAsync(apps: tempApps, hiddenApps: tempHiddenApps)
         if let tempURLSchemes {
             UserDefaults.lcShared().set(Array(tempURLSchemes), forKey: "LCGuestURLSchemes")
         }

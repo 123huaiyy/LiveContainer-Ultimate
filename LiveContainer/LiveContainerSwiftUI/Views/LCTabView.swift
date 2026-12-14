@@ -95,6 +95,9 @@ struct LCTabView: View {
             }
         }
         .task {
+            if LCBuiltInModulesManager.isQuickSwitcherBundled {
+                LCAppListHostCoordinator.shared.mainSceneSession = sceneDelegate.window?.windowScene?.session
+            }
             closeDuplicatedWindow()
             checkLastLaunchError()
             checkTeamId()

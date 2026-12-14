@@ -173,9 +173,9 @@ if [ "$EDITION" != "performance" ] && [ -n "${BUNDLED_DDI_DIR:-}" ] && [ -d "$BU
   cp -R "$BUNDLED_DDI_DIR/Xcode_iOS_DDI_Personalized" "$APP_DIR/BundledDDI/Xcode_iOS_DDI_Personalized"
 fi
 
-# Embed Built-in LCAnimeTheme + LCModHub + default theme pack on Ultimate-ThemeMod edition (0 extra App IDs)
+# Embed Built-in LCAnimeTheme + LCModHub + LCQuickSwitcher + default theme pack on Ultimate-ThemeMod edition (0 extra App IDs)
 if [ "$EDITION" = "ultimate-thememod" ]; then
-  echo "==> Embedding Built-in LCAnimeTheme + LCModHub + KanameRana_Default.lctheme"
+  echo "==> Embedding Built-in LCAnimeTheme + LCModHub + LCQuickSwitcher + KanameRana_Default.lctheme"
   if [ -z "${BUILTIN_ANIME_THEME_DYLIB:-}" ] || [ ! -f "$BUILTIN_ANIME_THEME_DYLIB" ]; then
     echo "ERROR: Missing BUILTIN_ANIME_THEME_DYLIB for ultimate-thememod edition!" >&2
     exit 1
@@ -184,10 +184,16 @@ if [ "$EDITION" = "ultimate-thememod" ]; then
     echo "ERROR: Missing BUILTIN_MODHUB_DYLIB for ultimate-thememod edition!" >&2
     exit 1
   fi
+  if [ -z "${BUILTIN_QUICK_SWITCHER_DYLIB:-}" ] || [ ! -f "$BUILTIN_QUICK_SWITCHER_DYLIB" ]; then
+    echo "ERROR: Missing BUILTIN_QUICK_SWITCHER_DYLIB for ultimate-thememod edition!" >&2
+    exit 1
+  fi
   cp "$BUILTIN_ANIME_THEME_DYLIB" "$APP_DIR/Frameworks/LCAnimeTheme.dylib"
   ldid -S"" "$APP_DIR/Frameworks/LCAnimeTheme.dylib"
   cp "$BUILTIN_MODHUB_DYLIB" "$APP_DIR/Frameworks/LCModHub.dylib"
   ldid -S"" "$APP_DIR/Frameworks/LCModHub.dylib"
+  cp "$BUILTIN_QUICK_SWITCHER_DYLIB" "$APP_DIR/Frameworks/LCQuickSwitcher.dylib"
+  ldid -S"" "$APP_DIR/Frameworks/LCQuickSwitcher.dylib"
   if [ -n "${BUILTIN_THEME_PACK:-}" ] && [ -f "$BUILTIN_THEME_PACK" ]; then
     cp "$BUILTIN_THEME_PACK" "$APP_DIR/KanameRana_Default.lctheme"
   fi

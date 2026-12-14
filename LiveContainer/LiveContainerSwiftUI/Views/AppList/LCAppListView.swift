@@ -845,6 +845,23 @@ struct LCAppListView : View, LCAppBannerDelegate, LCAppModelDelegate {
             LCCustomSortView()
         }
         .onAppear() {
+            if LCBuiltInModulesManager.isQuickSwitcherBundled {
+                LCAppListHostCoordinator.shared.registerHost(self)
+            }
+            if LCBuiltInModulesManager.isQuickSwitcherBundled,
+               let pending = UserDefaults.standard.dictionary(forKey: "LCPendingSwitcherLaunch") {
+                UserDefaults.standard.removeObject(forKey: "LCPendingSwitcherLaunch")
+                let ts = (pending["timestamp"] as? Double) ?? 0
+                if ts == 0 || abs(CFAbsoluteTimeGetCurrent() - ts) < 20.0,
+                   let bundleName = pending["bundleName"] as? String, !bundleName.isEmpty {
+                    let containerFolder = pending["containerFolder"] as? String
+                    onAppear()
+                    Task {
+                        await launchAppWithBundleId(bundleId: bundleName, container: containerFolder)
+                    }
+                    return
+                }
+            }
             if !isViewAppeared {
                 if let webpageUrlStr = UserDefaults.standard.string(forKey: "webPageToOpen") {
                     Task { await openWebView(urlString: webpageUrlStr) }
@@ -934,12 +951,16 @@ struct LCAppListView : View, LCAppBannerDelegate, LCAppModelDelegate {
         
     }
     func onAppear() {
+        if LCBuiltInModulesManager.isQuickSwitcherBundled {
+            LCAppListHostCoordinator.shared.registerHost(self)
+        }
         for app in sharedModel.apps {
             app.delegate = self
         }
         for app in sharedModel.hiddenApps {
             app.delegate = self
         }
+        LCSwitcherCatalogManager.syncCatalogAsync(apps: sharedModel.apps, hiddenApps: sharedModel.hiddenApps)
         didAppear = true
     }
     
@@ -1029,6 +1050,7 @@ struct LCAppListView : View, LCAppBannerDelegate, LCAppModelDelegate {
             errorInfo = error.localizedDescription
             errorShow = true
             self.installprogressVisible = false
+            LCSwitcherCatalogManager.syncCatalogAsync(apps: sharedModel.apps, hiddenApps: sharedModel.hiddenApps)
         }
     }
     
@@ -1201,6 +1223,7 @@ struct LCAppListView : View, LCAppBannerDelegate, LCAppModelDelegate {
             }
 
             self.installprogressVisible = false
+            LCSwitcherCatalogManager.syncCatalogAsync(apps: sharedModel.apps, hiddenApps: sharedModel.hiddenApps)
         }
     }
     
@@ -1402,7 +1425,7 @@ struct LCAppListView : View, LCAppBannerDelegate, LCAppModelDelegate {
             sharedModel.hiddenApps.removeAll { now in
                 return app == now
             }
-            
+            LCSwitcherCatalogManager.syncCatalogAsync(apps: sharedModel.apps, hiddenApps: sharedModel.hiddenApps)
         }
     }
     
@@ -1427,7 +1450,7 @@ struct LCAppListView : View, LCAppBannerDelegate, LCAppModelDelegate {
                 UserDefaults.lcShared().mutableArrayValue(forKey: "LCGuestURLSchemes")
                     .addObjects(from: app.appInfo.urlSchemes() as! [Any])
             }
-            
+            LCSwitcherCatalogManager.syncCatalogAsync(apps: sharedModel.apps, hiddenApps: sharedModel.hiddenApps)
         }
     }
     
