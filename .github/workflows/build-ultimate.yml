@@ -10,7 +10,7 @@ on:
       release_tag:
         description: "Release tag name (when publish_release is true)"
         type: string
-        default: "v3.8.15.5-ultimate"
+        default: "v3.8.15.6-ultimate"
   push:
     branches: [main]
     paths-ignore:
@@ -178,25 +178,25 @@ jobs:
           ls -la LiveContainer/Dependencies
           ls -la LiveContainer/Dependencies/StikPairFFI.xcframework
 
-      - name: Cache Built-in LCAnimeTheme v1.4.3, LCModHub v1.6.3 & LCQuickSwitcher v1.0.0
+      - name: Cache Built-in LCAnimeTheme v1.4.4, LCModHub v1.6.3 & LCQuickSwitcher v1.1.0
         id: modules-cache
         uses: actions/cache@v4
         with:
           path: dist/builtin-modules
-          key: builtin-modules-lcat-143-lcmh-163-lcqs-100-v1
+          key: builtin-modules-lcat-144-lcmh-163-lcqs-110-v1
 
       - name: Fetch Built-in Module Release Artifacts
         if: steps.modules-cache.outputs.cache-hit != 'true'
         run: |
           mkdir -p dist/builtin-modules
           curl -fsSL -o dist/builtin-modules/LCAnimeTheme.dylib \
-            "https://github.com/123huaiyy/LCAnimeTheme/releases/download/v1.4.3/LCAnimeTheme.dylib"
+            "https://github.com/123huaiyy/LCAnimeTheme/releases/download/v1.4.4/LCAnimeTheme.dylib"
           curl -fsSL -o dist/builtin-modules/KanameRana_Default.lctheme \
-            "https://github.com/123huaiyy/LCAnimeTheme/releases/download/v1.4.3/KanameRana_Default.lctheme"
+            "https://github.com/123huaiyy/LCAnimeTheme/releases/download/v1.4.4/KanameRana_Default.lctheme"
           curl -fsSL -o dist/builtin-modules/LCModHub.dylib \
             "https://github.com/123huaiyy/LCModHub/releases/download/v1.6.3/LCModHub.dylib"
           curl -fsSL -o dist/builtin-modules/LCQuickSwitcher.dylib \
-            "https://github.com/123huaiyy/LCQuickSwitcher/releases/download/v1.0.0/LCQuickSwitcher.dylib"
+            "https://github.com/123huaiyy/LCQuickSwitcher/releases/download/v1.1.0/LCQuickSwitcher.dylib"
           ls -lh dist/builtin-modules
 
       - name: Verify Built-in LCQuickSwitcher Module Dependencies
@@ -285,12 +285,13 @@ jobs:
         run: |
           TAG="${{ inputs.release_tag }}"
           cat > dist/releases/release_notes.md <<'EOF'
-          - **Ultimate-ThemeMod 新增内置 [`LCQuickSwitcher v1.0.0`](https://github.com/123huaiyy/LCQuickSwitcher/releases/tag/v1.0.0) 应用内悬浮切换器**：
-            - 运行客体应用、内置 SideStore 或 StikDebug 时默认隐藏，双指双击屏幕显示或隐藏悬浮球。
-            - 展开后可切换其他已安装应用、内置 SideStore / StikDebug，或返回 LiveContainer 主界面（兼容单任务与多任务 `LiveProcess` 模式）。
-            - 可在「设置 → 内置主题与 Mod 模块」中控制开关与触发手势。
-          - **Ultimate 原版保持不变**：不添加 `LCQuickSwitcher` 模块与相关设置入口。
-          - 保留内置 StikDebug 3.3.0、后台保活开关、21 种界面语言与 `LCAnimeTheme v1.4.3` / `LCModHub v1.6.3`。
+          - **更新内置 [`LCAnimeTheme v1.4.4`](https://github.com/123huaiyy/LCAnimeTheme/releases/tag/v1.4.4)**（`Ultimate-ThemeMod`）：
+            - 修复横屏下布局切换被覆盖的问题，支持横屏布局策略选择；新增横幅磁贴、聚合文件夹、精选混合桌面共 9 种布局，支持背景图裁剪与图标圆角规范化。
+            - 同步 iOS 26 底部/顶部液态玻璃明暗及主题色调、修复设置开关色彩、搜索框文字截断与聚合文件夹点击问题；ThemeMod 下隐藏原版重复「App」大标题与搜索框。
+          - **更新内置 [`LCQuickSwitcher v1.1.0`](https://github.com/123huaiyy/LCQuickSwitcher/releases/tag/v1.1.0)**（`Ultimate-ThemeMod`）：
+            - 新增双指长按（0.35s）与三指轻点手势，支持悬浮球面板内直接切换触发方式、大小与默认显隐，修复旧版呼出卡顿并移除 `makeKeyAndVisible` 抢焦点。
+          - **内置 StikDebug 3.3.0 返回键修复**（双版本均包含）：
+            - 恢复像 SideStore 一致的左上角导航栏 `escape` 返回按钮，避开与 StikDebug 原有左上角按钮重叠导致的同触闪退。
           EOF
           gh release delete "$TAG" --yes 2>/dev/null || true
           gh release create "$TAG" \

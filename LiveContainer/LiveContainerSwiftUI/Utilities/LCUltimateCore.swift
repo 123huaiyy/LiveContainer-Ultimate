@@ -79,6 +79,11 @@ enum LCBuiltInModulesManager {
     private static let lcatBackdropTag = 0x4C434154
 
     private static func resetSecondaryAppearanceAfterThemeToggle(enabled: Bool) {
+        if enabled {
+            NotificationCenter.default.post(name: Notification.Name("com.lcanimetheme.settingsDidChange"), object: nil)
+            NotificationCenter.default.post(name: themeModeDidChangeNotification, object: nil)
+            return
+        }
         let windows = UIApplication.shared.connectedScenes
             .compactMap { $0 as? UIWindowScene }
             .flatMap { $0.windows }
@@ -86,8 +91,9 @@ enum LCBuiltInModulesManager {
             if window.overrideUserInterfaceStyle != .unspecified {
                 window.overrideUserInterfaceStyle = .unspecified
             }
+            window.tintColor = nil
             if let root = window.rootViewController {
-                walkViewControllerForAppearanceReset(root, enabled: enabled, visited: NSHashTable<UIViewController>.weakObjects())
+                walkViewControllerForAppearanceReset(root, enabled: false, visited: NSHashTable<UIViewController>.weakObjects())
             }
         }
     }
@@ -108,8 +114,18 @@ enum LCBuiltInModulesManager {
         if !enabled {
             if let nav = vc as? UINavigationController {
                 nav.navigationBar.tintColor = nil
+                if nav.navigationBar.overrideUserInterfaceStyle != .unspecified {
+                    nav.navigationBar.overrideUserInterfaceStyle = .unspecified
+                }
+            }
+            if let tab = vc as? UITabBarController {
+                tab.tabBar.tintColor = nil
+                if tab.tabBar.overrideUserInterfaceStyle != .unspecified {
+                    tab.tabBar.overrideUserInterfaceStyle = .unspecified
+                }
             }
             if let view = vc.viewIfLoaded, !isLCATLauncher {
+                view.tintColor = nil
                 restoreClearedScrollViews(in: view)
             }
         }
@@ -217,6 +233,79 @@ enum LCBuiltInModulesManager {
             return false
         }
         return isModHubLoaded
+    }
+}
+
+final class LCBuiltInThemeObserver: ObservableObject {
+    static let shared = LCBuiltInThemeObserver()
+
+    @Published private(set) var tintColor: Color? = nil
+    @Published private(set) var barTintColor: Color? = nil
+    @Published private(set) var preferredColorScheme: ColorScheme? = nil
+
+    private var observers: [NSObjectProtocol] = []
+
+    private init() {
+        refresh()
+        let nc = NotificationCenter.default
+        let names: [Notification.Name] = [
+            Notification.Name("com.lcanimetheme.settingsDidChange"),
+            LCBuiltInModulesManager.themeModeDidChangeNotification,
+            UIApplication.didBecomeActiveNotification
+        ]
+        for name in names {
+            let tok = nc.addObserver(forName: name, object: nil, queue: .main) { [weak self] _ in
+                self?.refresh()
+            }
+            observers.append(tok)
+        }
+    }
+
+    deinit {
+        for tok in observers {
+            NotificationCenter.default.removeObserver(tok)
+        }
+    }
+
+    func refresh() {
+        let enabled = LCBuiltInModulesManager.isAnimeThemeBundled &&
+                      LCBuiltInModulesManager.isAnimeThemeEnabled &&
+                      LCBuiltInModulesManager.isAnimeThemeLoaded
+        guard enabled else {
+            if tintColor != nil { tintColor = nil }
+            if barTintColor != nil { barTintColor = nil }
+            if preferredColorScheme != nil { preferredColorScheme = nil }
+            return
+        }
+
+        let ud = UserDefaults.standard
+        let applyGlobalBars = (ud.object(forKey: "LCATMirrorApplyGlobalBars") == nil) ? true : ud.bool(forKey: "LCATMirrorApplyGlobalBars")
+        let beautifyOtherPages = (ud.object(forKey: "LCATMirrorBeautifyOtherPages") == nil) ? true : ud.bool(forKey: "LCATMirrorBeautifyOtherPages")
+        let primaryHex = ud.string(forKey: "LCATMirrorPrimaryHex") ?? ""
+        let parsedColor = Self.colorFromHex(primaryHex)
+        let isDark = ud.bool(forKey: "LCATMirrorPresetIsDark")
+
+        let nextBarTint: Color? = applyGlobalBars ? parsedColor : nil
+        let nextTint: Color? = (applyGlobalBars || beautifyOtherPages) ? parsedColor : nil
+        let nextScheme: ColorScheme? = applyGlobalBars ? (isDark ? .dark : .light) : nil
+
+        if barTintColor != nextBarTint { barTintColor = nextBarTint }
+        if tintColor != nextTint { tintColor = nextTint }
+        if preferredColorScheme != nextScheme { preferredColorScheme = nextScheme }
+    }
+
+    private static func colorFromHex(_ hex: String) -> Color? {
+        var cleaned = hex.trimmingCharacters(in: .whitespacesAndNewlines)
+        if cleaned.hasPrefix("#") {
+            cleaned.removeFirst()
+        }
+        guard cleaned.count == 6, let val = UInt64(cleaned, radix: 16) else {
+            return nil
+        }
+        let r = Double((val >> 16) & 0xFF) / 255.0
+        let g = Double((val >> 8) & 0xFF) / 255.0
+        let b = Double(val & 0xFF) / 255.0
+        return Color(red: r, green: g, blue: b)
     }
 }
 

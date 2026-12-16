@@ -29,6 +29,7 @@ struct LCTweakFolderView : View {
     @State var tweakItems : [LCTweakItem]
     private var isRoot : Bool
     @EnvironmentObject private var sharedModel: SharedModel
+    @ObservedObject private var themeObserver = LCBuiltInThemeObserver.shared
     
     @State private var errorShow = false
     @State private var errorInfo = ""
@@ -139,6 +140,7 @@ struct LCTweakFolderView : View {
                 }
             }
         }
+        .tint(themeObserver.tintColor)
         .navigationTitle(isRoot ? "lc.tabView.tweaks".loc : baseUrl.lastPathComponent)
         .toolbar {
             ToolbarItem(placement: .topBarTrailing) {

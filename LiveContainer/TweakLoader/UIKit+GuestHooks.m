@@ -1971,23 +1971,136 @@ static BOOL LCHandleBuiltInStikDebugOpenURL(NSURL *url, void (^completion)(BOOL 
 }
 @end
 
-#pragma mark - Built-in foreground StikDebug navigation
+#pragma mark - Built-in foreground StikDebug navigation (Top-left SideStore-style Return Button)
+
+static const void *kLCStikDebugNavPendingKey = &kLCStikDebugNavPendingKey;
+static NSString *const kLCStikDebugReturnId = @"LCReturnToLiveContainer";
+
+@interface LCStikDebugNavReturnHelper : NSObject
+@property (nonatomic, assign) BOOL returning;
+@end
+
+@implementation LCStikDebugNavReturnHelper
+
++ (instancetype)shared {
+    static LCStikDebugNavReturnHelper *inst = nil;
+    static dispatch_once_t onceToken;
+    dispatch_once(&onceToken, ^{
+        inst = [LCStikDebugNavReturnHelper new];
+    });
+    return inst;
+}
+
+- (void)returnTapped:(UIBarButtonItem *)sender {
+    if (self.returning) return;
+    self.returning = YES;
+    UIImpactFeedbackGenerator *gen = [[UIImpactFeedbackGenerator alloc] initWithStyle:UIImpactFeedbackStyleLight];
+    [gen impactOccurred];
+    dispatch_async(dispatch_get_main_queue(), ^{
+        Class sharedCls = NSClassFromString(@"LCSharedUtils");
+        if (sharedCls && [sharedCls respondsToSelector:@selector(launchToGuestAppWithClassicMode:)]) {
+            [sharedCls launchToGuestAppWithClassicMode:0];
+        }
+        dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(1.5 * NSEC_PER_SEC)), dispatch_get_main_queue(), ^{
+            self.returning = NO;
+        });
+    });
+}
+
++ (BOOL)itemContainsReturnButton:(UINavigationItem *)item {
+    if (!item) return NO;
+    for (UIBarButtonItem *b in item.leftBarButtonItems) {
+        if ([b.accessibilityIdentifier isEqualToString:kLCStikDebugReturnId]) {
+            return YES;
+        }
+    }
+    if (@available(iOS 16.0, *)) {
+        for (UIBarButtonItemGroup *g in item.leadingItemGroups) {
+            for (UIBarButtonItem *b in g.barButtonItems) {
+                if ([b.accessibilityIdentifier isEqualToString:kLCStikDebugReturnId]) {
+                    return YES;
+                }
+            }
+        }
+    }
+    return NO;
+}
+
++ (void)ensureReturnButtonForNavBar:(UINavigationBar *)navBar {
+    if (!navBar || !navBar.window || navBar.window.windowLevel != UIWindowLevelNormal) return;
+    UIResponder *owner = navBar;
+    while (owner && ![owner isKindOfClass:UINavigationController.class]) {
+        owner = owner.nextResponder;
+    }
+    UINavigationController *nav = (UINavigationController *)owner;
+    if (![nav isKindOfClass:UINavigationController.class]) return;
+    if (nav.navigationBar != navBar || nav.presentingViewController != nil) return;
+    if (nav.viewControllers.count != 1) return;
+
+    UIViewController *topVC = nav.topViewController;
+    UINavigationItem *item = topVC.navigationItem ?: navBar.topItem;
+    if (!item || item.searchController.isActive) return;
+    if ([self itemContainsReturnButton:item]) return;
+
+    UIBarButtonItem *button = [[UIBarButtonItem alloc] initWithImage:[UIImage systemImageNamed:@"escape"]
+                                                             style:UIBarButtonItemStylePlain
+                                                            target:[self shared]
+                                                            action:@selector(returnTapped:)];
+    button.accessibilityIdentifier = kLCStikDebugReturnId;
+    button.accessibilityLabel = @"lc.common.returnToLiveContainer".loc;
+
+    if (@available(iOS 16.0, *)) {
+        NSArray<UIBarButtonItemGroup *> *groups = item.leadingItemGroups ?: @[];
+        if (groups.count > 0) {
+            // Preserve SwiftUI's existing leading UIBarButtonItemGroup untouched and append a separate group
+            // next to it, avoiding mid-layout overlap and simultaneous button activation.
+            UIBarButtonItemGroup *retGroup = [UIBarButtonItemGroup fixedGroupWithRepresentativeItem:nil items:@[button]];
+            item.leadingItemGroups = [groups arrayByAddingObject:retGroup];
+            return;
+        }
+        NSArray<UIBarButtonItem *> *leftItems = item.leftBarButtonItems ?: @[];
+        if (leftItems.count > 0) {
+            item.leftBarButtonItems = [leftItems arrayByAddingObject:button];
+            return;
+        }
+        UIBarButtonItemGroup *retGroup = [UIBarButtonItemGroup fixedGroupWithRepresentativeItem:nil items:@[button]];
+        item.leadingItemGroups = @[retGroup];
+    } else {
+        NSArray<UIBarButtonItem *> *leftItems = item.leftBarButtonItems ?: @[];
+        item.leftBarButtonItems = [leftItems arrayByAddingObject:button];
+    }
+}
+
+@end
 
 @implementation UINavigationBar (LCStikDebugReturnButton)
 
 - (void)lc_stikDebugLayoutSubviews {
-    // SwiftUI can rebuild the leading toolbar items when its view state changes.
-    // Restore the same escape button used in SideStore while keeping those items.
-    UIResponder *owner = self;
-    while (owner && ![owner isKindOfClass:UINavigationController.class]) {
-        owner = owner.nextResponder;
-    }
-    UINavigationController *navigation = (UINavigationController *)owner;
-    if (navigation && !navigation.presentingViewController && navigation.navigationBar == self
-        && navigation.viewControllers.count == 1 && self.topItem && !self.topItem.searchController.isActive) {
-        [NSClassFromString(@"LCSharedUtils") addReturnToLiveContainerButtonToNavigationItem:self.topItem];
-    }
     [self lc_stikDebugLayoutSubviews];
+    if (objc_getAssociatedObject(self, kLCStikDebugNavPendingKey)) return;
+    objc_setAssociatedObject(self, kLCStikDebugNavPendingKey, @YES, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+    __weak typeof(self) weakSelf = self;
+    dispatch_async(dispatch_get_main_queue(), ^{
+        __strong typeof(weakSelf) strongSelf = weakSelf;
+        if (!strongSelf) return;
+        objc_setAssociatedObject(strongSelf, kLCStikDebugNavPendingKey, nil, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+        [LCStikDebugNavReturnHelper ensureReturnButtonForNavBar:strongSelf];
+    });
+}
+
+@end
+
+@implementation UINavigationController (LCStikDebugReturnButton)
+
+- (void)lc_stikDebugNavViewDidAppear:(BOOL)animated {
+    [self lc_stikDebugNavViewDidAppear:animated];
+    __weak typeof(self) weakNav = self;
+    dispatch_async(dispatch_get_main_queue(), ^{
+        __strong typeof(weakNav) strongNav = weakNav;
+        if (strongNav.navigationBar) {
+            [LCStikDebugNavReturnHelper ensureReturnButtonForNavBar:strongNav.navigationBar];
+        }
+    });
 }
 
 @end
@@ -1995,4 +2108,6 @@ static BOOL LCHandleBuiltInStikDebugOpenURL(NSURL *url, void (^completion)(BOOL 
 static void LCInstallStikDebugReturnButtonHook(void) {
     LCSafeSwizzleMethod(UINavigationBar.class, @selector(layoutSubviews), UINavigationBar.class,
                         @selector(lc_stikDebugLayoutSubviews));
+    LCSafeSwizzleMethod(UINavigationController.class, @selector(viewDidAppear:), UINavigationController.class,
+                        @selector(lc_stikDebugNavViewDidAppear:));
 }

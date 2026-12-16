@@ -90793,6 +90793,26 @@
         "sv" : { "stringUnit" : { "state" : "translated", "value" : "Dubbeltryck 2 fingrar (Rek.)" } }
       }
     },
+    "lc.settings.floatingSwitcherTrigger.twoFingerHold" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : { "stringUnit" : { "state" : "translated", "value" : "Two-Finger Hold 0.35s (Easy)" } },
+        "zh-Hans" : { "stringUnit" : { "state" : "translated", "value" : "双指长按 0.35 秒（推荐·不累手）" } },
+        "zh-Hant" : { "stringUnit" : { "state" : "translated", "value" : "雙指長按 0.35 秒（推薦）" } },
+        "ja" : { "stringUnit" : { "state" : "translated", "value" : "2本指長押し 0.35秒（おすすめ）" } },
+        "ko" : { "stringUnit" : { "state" : "translated", "value" : "두 손가락 길게 누르기 0.35초(추천)" } }
+      }
+    },
+    "lc.settings.floatingSwitcherTrigger.threeFingerTap" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : { "stringUnit" : { "state" : "translated", "value" : "Three-Finger Single Tap" } },
+        "zh-Hans" : { "stringUnit" : { "state" : "translated", "value" : "三指轻点一下" } },
+        "zh-Hant" : { "stringUnit" : { "state" : "translated", "value" : "三指輕點一下" } },
+        "ja" : { "stringUnit" : { "state" : "translated", "value" : "3本指シングルタップ" } },
+        "ko" : { "stringUnit" : { "state" : "translated", "value" : "세 손가락 한 번 탭" } }
+      }
+    },
     "lc.settings.floatingSwitcherTrigger.both" : {
       "extractionState" : "manual",
       "localizations" : {

@@ -19,6 +19,7 @@ struct LCMultitaskSettingView: View {
     @AppStorage("LCDockWidth", store: LCUtils.appGroupUserDefault) var dockWidth: Double = 80
     @AppStorage("LCHideCollapsedDock", store: LCUtils.appGroupUserDefault) var hideCollapsedDock: Bool = false
     @AppStorage("LCRedirectURLToHost", store: LCUtils.appGroupUserDefault) var redirectURLToHost = false
+    @ObservedObject private var themeObserver = LCBuiltInThemeObserver.shared
     
     var body: some View {
         List {
@@ -78,7 +79,7 @@ struct LCMultitaskSettingView: View {
                     Slider(value: $dockWidth, in: 20...120) {
                         Text("lc.settings.dockWidth".loc)
                     }
-                    .tint(.accentColor)
+                    .tint(themeObserver.tintColor ?? .accentColor)
                 }
                 .padding(.vertical, 4)
                 Toggle(isOn: $hideCollapsedDock) {

@@ -258,7 +258,7 @@ def verify_ipa(path: str, edition: str) -> None:
             assert theme_bin[:4] in (b"\xcf\xfa\xed\xfe", b"\xca\xfe\xba\xbe"), "Invalid Mach-O header in LCAnimeTheme.dylib"
             assert modhub_bin[:4] in (b"\xcf\xfa\xed\xfe", b"\xca\xfe\xba\xbe"), "Invalid Mach-O header in LCModHub.dylib"
             assert switcher_bin[:4] in (b"\xcf\xfa\xed\xfe", b"\xca\xfe\xba\xbe"), "Invalid Mach-O header in LCQuickSwitcher.dylib"
-            assert b"1.4.3" in theme_bin, "LCAnimeTheme.dylib missing v1.4.3 version marker!"
+            assert b"1.4.4" in theme_bin, "LCAnimeTheme.dylib missing v1.4.4 version marker!"
             assert b"LCUltimateBuiltInHostManaged" in theme_bin, "LCAnimeTheme.dylib missing Frame-0 host-managed support!"
             assert b"LCUltimateBuiltInModHubEnabled" in modhub_bin, "LCModHub.dylib missing host-managed toggle support!"
             assert b"1.6.3" in modhub_bin, "LCModHub.dylib missing v1.6.3 version marker!"
@@ -271,8 +271,9 @@ def verify_ipa(path: str, edition: str) -> None:
             assert b"LCGuestFloatingSwitcherTriggerV2" in switcher_bin, "LCQuickSwitcher.dylib missing LCGuestFloatingSwitcherTriggerV2!"
             assert b"LCGuestFloatingSwitcherStartVisible" in switcher_bin, "LCQuickSwitcher.dylib missing LCGuestFloatingSwitcherStartVisible!"
             assert b"LCGuestFloatingSwitcherDiag" in switcher_bin, "LCQuickSwitcher.dylib missing LCGuestFloatingSwitcherDiag!"
+            assert b"1.1.0" in switcher_bin, "LCQuickSwitcher.dylib missing v1.1.0 version marker!"
             assert b"LiveContainerShared" not in switcher_bin, "LCQuickSwitcher.dylib must NOT link LiveContainerShared!"
-            print("  [OK] Ultimate-ThemeMod built-in LCAnimeTheme v1.4.3 + LCModHub v1.6.3 + LCQuickSwitcher + KanameRana_Default.lctheme verified")
+            print("  [OK] Ultimate-ThemeMod built-in LCAnimeTheme v1.4.4 + LCModHub v1.6.3 + LCQuickSwitcher v1.1.0 + KanameRana_Default.lctheme verified")
         else:
             assert theme_path not in names, f"{edition} must NOT include LCAnimeTheme.dylib"
             assert modhub_path not in names, f"{edition} must NOT include LCModHub.dylib"

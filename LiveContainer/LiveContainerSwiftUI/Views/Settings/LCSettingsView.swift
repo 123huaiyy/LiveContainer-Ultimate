@@ -98,6 +98,7 @@ struct LCSettingsView: View {
     
     @EnvironmentObject private var sharedModel : SharedModel
     @ObservedObject private var backgroundKeepAlive = LCBackgroundKeepAliveManager.shared
+    @ObservedObject private var themeObserver = LCBuiltInThemeObserver.shared
     
     @State private var isViewAppeared = false
     @State private var pairingStatus: LCPairingFileStatus? = nil
@@ -168,7 +169,7 @@ struct LCSettingsView: View {
                         }
                         .padding(.vertical, 2)
                     }
-                    .tint(.green)
+                    .tint(themeObserver.tintColor ?? .green)
                 } header: {
                     Text("Ultimate 性能增强".loc)
                 }
@@ -545,6 +546,7 @@ struct LCSettingsView: View {
                     }
                 }
             }
+            .tint(themeObserver.tintColor)
             .navigationBarTitle("lc.tabView.settings".loc)
             .alert("lc.settings.restartForLanguage".loc, isPresented: $showLanguageRestart) {
                 Button("lc.settings.reopenNow".loc) {
@@ -936,6 +938,7 @@ private struct LCQuickSwitcherModuleSettingsView: View {
     @AppStorage("LCGuestFloatingSwitcherTriggerV2", store: LCUtils.appGroupUserDefault) private var guestFloatingSwitcherTriggerMode = 0
     @AppStorage("LCGuestFloatingSwitcherStartVisible", store: LCUtils.appGroupUserDefault) private var guestFloatingSwitcherStartVisible = false
     @AppStorage("LCGuestFloatingSwitcherDiag", store: LCUtils.appGroupUserDefault) private var guestFloatingSwitcherDiag = ""
+    @ObservedObject private var themeObserver = LCBuiltInThemeObserver.shared
 
     var body: some View {
         Toggle(isOn: $guestFloatingSwitcherEnabled) {
@@ -947,11 +950,13 @@ private struct LCQuickSwitcherModuleSettingsView: View {
             }
             .padding(.vertical, 2)
         }
-        .tint(.blue)
+        .tint(themeObserver.tintColor ?? .blue)
 
         if guestFloatingSwitcherEnabled {
             Picker(selection: $guestFloatingSwitcherTriggerMode) {
                 Text("lc.settings.floatingSwitcherTrigger.doubleTap".loc).tag(0)
+                Text("lc.settings.floatingSwitcherTrigger.twoFingerHold".loc).tag(3)
+                Text("lc.settings.floatingSwitcherTrigger.threeFingerTap".loc).tag(4)
                 Text("lc.settings.floatingSwitcherTrigger.edgeSwipe".loc).tag(1)
                 Text("lc.settings.floatingSwitcherTrigger.both".loc).tag(2)
             } label: {
@@ -967,7 +972,7 @@ private struct LCQuickSwitcherModuleSettingsView: View {
                 }
                 .padding(.vertical, 2)
             }
-            .tint(.blue)
+            .tint(themeObserver.tintColor ?? .blue)
 
             if !guestFloatingSwitcherDiag.isEmpty {
                 Text(guestFloatingSwitcherDiag)

@@ -28,7 +28,7 @@
 | 版本 | 文件大小 | 定位与适用场景 | 直接下载 |
 | :--- | :---: | :--- | :---: |
 | **Ultimate 主力版（纯净三合一）** | `~78 MB` | **原版界面全功能主力版**：LiveContainer 3.8.15（原生 `Security.framework` 签名 + 设置页「后台保活」+ 21 种语言统一本地化）+ 完整原生 `ibtool` 编译 21 语种 SideStore 0.7.0 (`6c257acf`) + 完整内置 StikDebug 3.3.0（含 408 条补丁翻译 & `sing-box` 适配）& 无头 StikJIT 2.0.1（含内置离线 DDI） + 代理回环优先 / 一键无损覆写配置 / LocalDevVPN 兜底 + 一键刷新 SideStore + 本机无线自配对 + 游戏模式 + 三项内存权限保留 | [下载 Ultimate.ipa](https://github.com/123huaiyy/LiveContainer-Ultimate/releases/latest/download/LiveContainer-SideStore-3.8.15-Ultimate.ipa) |
-| **Ultimate-ThemeMod（内置主题 + Mod 零闪烁版）** | `~81 MB` | **在 Ultimate 主力版基础上原生内嵌独立模块**：内置 [`LCAnimeTheme v1.4.3`](https://github.com/123huaiyy/LCAnimeTheme/releases/tag/v1.4.3)（自带默认要乐奈主题包 `KanameRana_Default.lctheme`）、[`LCModHub v1.6.3`](https://github.com/123huaiyy/LCModHub/releases/tag/v1.6.3)（悬浮 Mod 工坊）与 [`LCQuickSwitcher v1.0.0`](https://github.com/123huaiyy/LCQuickSwitcher/releases/tag/v1.0.0)（应用内双指双击快速切换悬浮球）。启动第 1 帧直接进入二次元主题界面，在设置页与主题设置左上角可随时切回原版或分别开关各个模块 | [下载 Ultimate-ThemeMod.ipa](https://github.com/123huaiyy/LiveContainer-Ultimate/releases/latest/download/LiveContainer-SideStore-3.8.15-Ultimate-ThemeMod.ipa) |
+| **Ultimate-ThemeMod（内置主题 + Mod 零闪烁版）** | `~81 MB` | **在 Ultimate 主力版基础上原生内嵌独立模块**：内置 [`LCAnimeTheme v1.4.4`](https://github.com/123huaiyy/LCAnimeTheme/releases/tag/v1.4.4)（自带默认要乐奈主题包 `KanameRana_Default.lctheme`）、[`LCModHub v1.6.3`](https://github.com/123huaiyy/LCModHub/releases/tag/v1.6.3)（悬浮 Mod 工坊）与 [`LCQuickSwitcher v1.1.0`](https://github.com/123huaiyy/LCQuickSwitcher/releases/tag/v1.1.0)（应用内快速切换悬浮球）。启动第 1 帧直接进入二次元主题界面，在设置页与主题设置左上角可随时切回原版或分别开关各个模块 | [下载 Ultimate-ThemeMod.ipa](https://github.com/123huaiyy/LiveContainer-Ultimate/releases/latest/download/LiveContainer-SideStore-3.8.15-Ultimate-ThemeMod.ipa) |
 | **SHA-256 校验清单** | `~200 B` | 两个正式版 IPA 的 SHA-256 完整性校验文件 | [下载 SHA256SUMS.txt](https://github.com/123huaiyy/LiveContainer-Ultimate/releases/latest/download/SHA256SUMS.txt) |
 
 ---
@@ -45,7 +45,7 @@
 - **随时双向无损切换原版**：
   - 在 **设置 → 内置主题与 Mod 模块** 中关闭 **「启用二次元美化界面（关掉即切回原版）」**，或在二次元主题设置页左上角点击 **「切回原版」**，立即切回纯粹的 LiveContainer 原版 UI；随时再打开即可秒回美化主题。
   - 在同一设置分组中可独立开关 **「启用 Mod 工坊悬浮球（LCModHub）」**，实时生效无需重启。
-  - **应用内悬浮切换模块（[`LCQuickSwitcher v1.0.0`](https://github.com/123huaiyy/LCQuickSwitcher)）**：仅集成于 `Ultimate-ThemeMod`（`Ultimate` 原版保持不添加）。在客体应用、内置 SideStore 或 StikDebug 中默认隐藏；**双指双击屏幕**可显示/隐藏悬浮球，展开后可直接切换其他已安装应用、内置 SideStore / StikDebug 或返回 LiveContainer 主界面（兼容单任务与多任务 `LiveProcess` 模式），可在 **设置 → 内置主题与 Mod 模块** 中开关与调整触发方式。
+  - **应用内悬浮切换模块（[`LCQuickSwitcher v1.1.0`](https://github.com/123huaiyy/LCQuickSwitcher)）**：仅集成于 `Ultimate-ThemeMod`（`Ultimate` 原版保持不添加）。在客体应用、内置 SideStore 或 StikDebug 中默认隐藏；支持双指双击、双指长按（0.35s）、三指轻点或边缘侧滑显示/隐藏悬浮球，展开后可切换其他已安装应用、内置 SideStore / StikDebug 或返回 LiveContainer 主界面（兼容单任务与多任务 `LiveProcess` 模式），可在 **设置 → 内置主题与 Mod 模块** 或悬浮面板右上角设置图标中调整触发方式与尺寸。
 - **零冲突升级**：此前在 `Tweaks/` 目录手动放入过 `LCAnimeTheme.dylib` / `LCModHub.dylib` / `LCQuickSwitcher.dylib` 的用户，升级至 `Ultimate-ThemeMod.ipa` 后可清理 `Tweaks/` 中的重复文件。
 
 ### 3. 完整原生 `ibtool` 编译的 SideStore 0.7.0 简体中文汉化（`zh-Hans`）

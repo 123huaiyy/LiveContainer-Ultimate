@@ -623,7 +623,8 @@ struct LCAppListView : View, LCAppBannerDelegate, LCAppModelDelegate {
                 builtInThemeRevision += 1
             }
             
-            .navigationTitle("lc.appList.myApps".loc)
+            .navigationTitle(shouldRenderBuiltInAnimeTheme ? "" : "lc.appList.myApps".loc)
+            .navigationBarTitleDisplayMode(shouldRenderBuiltInAnimeTheme ? .inline : .automatic)
             .toolbar {
                 ToolbarItem(placement: .topBarLeading) {
                     if sharedModel.multiLCStatus != 2 {
@@ -897,7 +898,13 @@ struct LCAppListView : View, LCAppBannerDelegate, LCAppModelDelegate {
                 Task { await installFromUrl(urlStr: installUrl.absoluteString) }
             }
         }
-        .searchable(text: $searchContext.query)
+        .apply { view in
+            if shouldRenderBuiltInAnimeTheme {
+                view
+            } else {
+                view.searchable(text: $searchContext.query)
+            }
+        }
 
     }
     
