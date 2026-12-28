@@ -1,4 +1,4 @@
-# LiveContainer 3.8.18.1 Ultimate（三合一增强版）
+# LiveContainer 3.8.18.3 Ultimate（三合一增强版）
 
 <p align="center">
   <strong>LiveContainer 3.8.18 + 完整中文汉化补丁版 SideStore 0.7.0 + 内置 StikDebug 3.3.0 / StikJIT 2.0.1 三合一单槽位增强版</strong>
@@ -21,7 +21,7 @@
 
 ---
 
-## 3.8.18.1 更新
+## 3.8.18.3 更新
 
 - 新增应用网格、拖动排序、插件管理和可自定义的底栏、启动页。主题版适配新版应用设置和快捷切换。
 - 新增 SideStore 一键应用登录配置、自动选服和故障切换，加入针对 -20970 的登录补丁。
@@ -108,7 +108,7 @@
 
 ## 从源码自行构建
 
-以下步骤适用于公开仓库中的 3.8.15 源码。3.8.18.1 安装包见上方下载区。
+以下步骤适用于公开仓库中的 3.8.15 源码。3.8.18.3 安装包见上方下载区。
 
 本仓库内置完整 GitHub Actions 云端构建流水线（[`.github/workflows/build-ultimate.yml`](.github/workflows/build-ultimate.yml)），会自动拉取上游依赖、应用 `SideStorePatches/` 补丁、使用原生 `ibtool` 编译中文 Storyboard/XIB、编译 `StikPairFFI` Rust XCFramework、拉取内嵌 `LCAnimeTheme` / `LCModHub` / `LCQuickSwitcher` 发行件、打包双版本 IPA 并执行 [`scripts/verify_ipas.py`](scripts/verify_ipas.py) 全链路二进制取证校验：
 1. Fork 本仓库。
