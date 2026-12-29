@@ -391,7 +391,9 @@ struct LCDataManagementView : View {
             var movedTweakFolderCount = 0
             let sharedTweakFolders = try fm.contentsOfDirectory(atPath: LCPath.lcGroupTweakPath.path)
             for tweakFolderInUse in sharedTweakFolders {
-                if tweakFoldersInUse.contains(tweakFolderInUse) || tweakFolderInUse == "TweakLoader.dylib" {
+                let name = tweakFolderInUse.hasSuffix(".disabled") ? String(tweakFolderInUse.dropLast(".disabled".count)) : tweakFolderInUse
+                if tweakFoldersInUse.contains(name) || name == "TweakLoader.dylib" || name == "global" ||
+                   name == LCAddOn.folderName || name.hasSuffix(".framework") || name.hasSuffix(".dylib") {
                     continue
                 }
                 try fm.moveItem(at: LCPath.lcGroupTweakPath.appendingPathComponent(tweakFolderInUse), to: LCPath.tweakPath.appendingPathComponent(tweakFolderInUse))

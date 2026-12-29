@@ -9,6 +9,7 @@ import Foundation
 import SwiftUI
 
 struct LCTabView: View {
+    @State private var showHiddenAppsPage = false
     @State var errorShow = false
     @State var crashReportShow = false
     @State var errorInfo = ""
@@ -18,37 +19,21 @@ struct LCTabView: View {
     @State var shouldToggleMainWindowOpen = false
     @Environment(\.scenePhase) var scenePhase
     @StateObject var downloadHelper = DownloadHelper()
-    @ObservedObject private var themeObserver = LCBuiltInThemeObserver.shared
+    @StateObject private var addOnControllers = LCTabControllerStore()
 
+    @ObservedObject private var themeObserver = LCBuiltInThemeObserver.shared
     let pub = NotificationCenter.default.publisher(for: UIScene.didDisconnectNotification)
     
     var body: some View {
         TabView(selection: $sharedModel.selectedTab) {
-            if DataManager.shared.model.multiLCStatus != 2 {
-                LCSourcesView()
+            ForEach(sharedModel.visibleTabs) { tab in
+                tabContent(tab)
                     .tabItem {
-                        Label("lc.tabView.sources".loc, systemImage: "books.vertical")
+                        Label(tab.title, systemImage: tab.systemImage)
                     }
-                    .tag(LCTabIdentifier.sources)
+                    .badge(sharedModel.tabBadges[tab.id].map { Text(verbatim: $0) })
+                    .tag(tab.id)
             }
-            LCAppListView()
-                .tabItem {
-                    Label("lc.tabView.apps".loc, systemImage: "square.stack.3d.up.fill")
-                }
-                .tag(LCTabIdentifier.apps)
-            if DataManager.shared.model.multiLCStatus != 2 {
-                LCTweaksView()
-                    .tabItem{
-                        Label("lc.tabView.tweaks".loc, systemImage: "wrench.and.screwdriver")
-                    }
-                    .tag(LCTabIdentifier.tweaks)
-            }
-            
-            LCSettingsView()
-                .tabItem {
-                    Label("lc.tabView.settings".loc, systemImage: "gearshape.fill")
-                }
-                .tag(LCTabIdentifier.settings)
         }
         .tint(themeObserver.barTintColor ?? themeObserver.tintColor)
         .preferredColorScheme(themeObserver.preferredColorScheme)
@@ -62,6 +47,11 @@ struct LCTabView: View {
             })
         } message: {
             Text(errorInfo)
+        }
+        .sheet(isPresented: $showHiddenAppsPage) {
+            LCAppListView()
+                .downloadAlert(helper: downloadHelper)
+                .environmentObject(downloadHelper)
         }
         .sheet(isPresented: $crashReportShow) {
             NavigationView {
@@ -101,6 +91,10 @@ struct LCTabView: View {
             if LCBuiltInModulesManager.isQuickSwitcherBundled {
                 LCAppListHostCoordinator.shared.mainSceneSession = sceneDelegate.window?.windowScene?.session
             }
+            if UserDefaults.standard.dictionary(forKey: "LCPendingSwitcherLaunch") != nil {
+                if sharedModel.tabLayout.isVisible("apps") { sharedModel.selectedTab = "apps" }
+                else { showHiddenAppsPage = true }
+            }
             closeDuplicatedWindow()
             checkLastLaunchError()
             checkTeamId()
@@ -113,6 +107,11 @@ struct LCTabView: View {
                 if shouldToggleMainWindowOpen {
                     DataManager.shared.model.mainWindowOpened = false
                 }
+            }
+        }
+        .onReceive(NotificationCenter.default.publisher(for: NSNotification.InstallAppNotification)) { notification in
+            if let info = notification.object as? [String: Any], let url = info["url"] as? URL {
+                openAppsPage(.install(url))
             }
         }
         .onOpenURL { url in
@@ -135,36 +134,47 @@ struct LCTabView: View {
         }
     }
     
-    func dispatchURL(url: URL) {
-        repeat {
-            if url.isFileURL {
-                sharedModel.selectedTab = .apps
-                break
+    @ViewBuilder
+    private func tabContent(_ tab: LCTab) -> some View {
+        switch tab.id {
+        case "apps":
+            LCAppListView()
+                .ignoresSafeArea(.container)
+        case "tweaks":
+            LCTweaksView()
+        case "settings":
+            LCSettingsView()
+        default:
+            if let item = tab.addOnItem {
+                LCTabBarItemView(item: item, controllers: addOnControllers)
+                    .ignoresSafeArea(.container)
             }
-            let incomingScheme = url.scheme?.lowercased() ?? ""
-            if incomingScheme == "sidestore" || incomingScheme == "stikdebug" || incomingScheme == "stikjit" {
-                sharedModel.selectedTab = .apps
-                break
-            }
-            
-            guard let host = url.host?.lowercased() else {
-                return
-            }
-            
-            switch host {
-            case "livecontainer-launch", "install", "open-web-page", "open-url":
-                sharedModel.selectedTab = .apps
-            case "certificate":
-                sharedModel.selectedTab = .settings
-            case "source":
-                sharedModel.selectedTab = .sources
-            default:
-                return
-            }
-            
-        } while(false)
+        }
+    }
 
-        sharedModel.deepLink = url
+    func dispatchURL(url: URL) {
+        if url.isFileURL || ["sidestore", "stikjit", "stikdebug"].contains(url.scheme?.lowercased() ?? "") {
+            openAppsPage(.open(url))
+            return
+        }
+        switch url.host?.lowercased() {
+        case "livecontainer-launch", "install", "open-web-page", "open-url":
+            openAppsPage(.open(url))
+        case "certificate":
+            sharedModel.selectedTab = "settings"
+            sharedModel.settingsDeepLink = url
+        default:
+            LCUITweakHelper.handle(url)
+        }
+    }
+
+    private func openAppsPage(_ request: SharedModel.AppRequest) {
+        sharedModel.appRequest = request
+        if sharedModel.tabLayout.isVisible("apps") {
+            sharedModel.selectedTab = "apps"
+        } else {
+            showHiddenAppsPage = true
+        }
     }
 
     func handleForwardedMultitaskJITURL(url: URL) {

@@ -447,7 +447,7 @@ static NSString* invokeAppMain(NSString *selectedApp, NSString *selectedContaine
     } else {
         tweakFolder = [docPath stringByAppendingPathComponent:@"Tweaks"];
     }
-    setenv("LC_GLOBAL_TWEAKS_FOLDER", tweakFolder.UTF8String, 1);
+    setenv("LC_TWEAKS_FOLDER_ROOT", tweakFolder.UTF8String, 1);
 
     // Update TweakLoader symlink
     NSString *tweakLoaderPath = [tweakFolder stringByAppendingPathComponent:@"TweakLoader.dylib"];
@@ -1047,30 +1047,36 @@ int LiveContainerMain(int argc, char *argv[]) {
         void* sideStoreHandle = dlopen("@executable_path/Frameworks/SideStoreSupport.framework/SideStoreSupport", RTLD_LAZY);
     }
 
-    BOOL loadTweakToItself = [lcUserDefaults boolForKey:@"LCLoadTweaksToSelf"];
-    NSNumber *addOnsEnabledValue = [lcUserDefaults objectForKey:@"LCAddOnsEnabled"];
-    BOOL addOnsEnabled = (!addOnsEnabledValue || addOnsEnabledValue.boolValue);
-    NSString *hostTweakFolder = nil;
-    if (isSharedBundle) {
-        NSURL *appGroupPath = [NSFileManager.defaultManager containerURLForSecurityApplicationGroupIdentifier:[LCSharedUtils appGroupID]];
-        hostTweakFolder = [appGroupPath.path stringByAppendingPathComponent:@"LiveContainer/Tweaks"];
-    } else {
+    BOOL loadTweakToItself = [lcUserDefaults boolForKey:@"LCLoadTweaksToSelfv2"];
+    // LCAddOnsEnabled is true by default
+    NSNumber* addOnsEnabledObj = [lcUserDefaults objectForKey:@"LCAddOnsEnabled"];
+    BOOL addOnsEnabled = (!addOnsEnabledObj || [addOnsEnabledObj boolValue]);
+    if (loadTweakToItself || addOnsEnabled) {
         NSString *docPath = [NSFileManager.defaultManager URLsForDirectory:NSDocumentDirectory inDomains:NSUserDomainMask].lastObject.path;
-        hostTweakFolder = [docPath stringByAppendingPathComponent:@"Tweaks"];
-    }
-    NSString *uiAddOnFolder = [hostTweakFolder stringByAppendingPathComponent:@"UIAddOns"];
-    BOOL hasAddOns = addOnsEnabled && [NSFileManager.defaultManager contentsOfDirectoryAtPath:uiAddOnFolder error:nil].count > 0;
-    if (loadTweakToItself || hasAddOns) {
-        const char *mode = loadTweakToItself ? (hasAddOns ? "both" : "self") : "addons";
-        setenv("LC_HOST_TWEAK_MODE", mode, 1);
-        setenv("LC_TWEAKS_FOLDER_ROOT", hostTweakFolder.UTF8String, 1);
+        NSString *tweakFolder = [docPath stringByAppendingPathComponent:@"Tweaks"];
+
+        NSString* addOnFolder = [tweakFolder stringByAppendingPathComponent:@"UIAddOns"];
+
+        // The LC UI is never a guest, even when it has external add-ons.
+        // Keep the two preferences independent and leave guestAppInfo alone.
+        BOOL hasAddOns = addOnsEnabled && [NSFileManager.defaultManager contentsOfDirectoryAtPath:addOnFolder error:nil].count > 0;
+        if (loadTweakToItself || hasAddOns) {
+            const char *mode = loadTweakToItself ? (hasAddOns ? "both" : "self") : "addons";
+            setenv("LC_HOST_TWEAK_MODE", mode, 1);
+            setenv("LC_TWEAKS_FOLDER_ROOT", tweakFolder.UTF8String, 1);
 #if TARGET_OS_MACCATALYST || TARGET_OS_SIMULATOR
-        extern void DyldHookLoadableIntoProcess(void);
-        DyldHookLoadableIntoProcess();
+            extern void DyldHookLoadableIntoProcess(void);
+            DyldHookLoadableIntoProcess();
 #endif
-        dlopen("@executable_path/Frameworks/TweakLoader.dylib", RTLD_LAZY);
-        unsetenv("LC_HOST_TWEAK_MODE");
-        unsetenv("LC_TWEAKS_FOLDER_ROOT");
+            dlopen("@executable_path/Frameworks/TweakLoader.dylib", RTLD_LAZY);
+            unsetenv("LC_HOST_TWEAK_MODE");
+            unsetenv("LC_TWEAKS_FOLDER_ROOT");
+        }
+
+        if (addOnsEnabled) {
+            NSNumber* sourceManagerEnabled = [lcUserDefaults objectForKey:@"LCAddOnEnabled.LCSourceManagerAddOn"];
+            if(!sourceManagerEnabled || [sourceManagerEnabled boolValue]) dlopen("@executable_path/Frameworks/LCSourceManagerAddOn.dylib", RTLD_LAZY);
+        }
     }
 
     int (*LiveContainerSwiftUIMain)(void) = dlsym(LiveContainerSwiftUIHandle, "main");

@@ -615,7 +615,7 @@ extension LCUtils {
         let sideStoreApp = LCAppModel(appInfo: BuiltInSideStoreAppInfo.shared, delegate: delegate)
         
         Task {
-            try await sideStoreApp.runApp(bundleIdOverride: "builtinSideStore", urlStr: urlStr)
+            try await sideStoreApp.runApp(multitask: false, bundleIdOverride: "builtinSideStore", urlStr: urlStr)
         }
     }
 
@@ -625,6 +625,13 @@ extension LCUtils {
         onStatusMessage: ((String) -> Void)? = nil
     ) {
         let targetURL = autoRefreshAll ? "sidestore://refreshall" : nil
+        // All refresh entry points respect the same SideStore-only preference.
+        // Let SideStore choose the route after loading the actual pairing file.
+        guard LCLoopbackPolicy.isSideStoreAutoCheckEnabled else {
+            onStatusMessage?("正在打开内置 SideStore，未请求切换 VPN。")
+            openSideStore(delegate: delegate, urlStr: targetURL)
+            return
+        }
         Task {
             let policy = LCLoopbackPolicy.current
             let probe = await LCLocalDevVPNCoordinator.probeLoopbackAsync()

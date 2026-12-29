@@ -1,4 +1,4 @@
-# LiveContainer 3.8.18.3 Ultimate（三合一增强版）
+# LiveContainer 3.8.18.4 Ultimate（三合一增强版）
 
 <p align="center">
   <strong>LiveContainer 3.8.18 + 完整中文汉化补丁版 SideStore 0.7.0 + 内置 StikDebug 3.3.0 / StikJIT 2.0.1 三合一单槽位增强版</strong>
@@ -20,6 +20,13 @@
 基于官方 **LiveContainer 3.8.18 (`527ea7e`)**（已切换原生 `Security.framework` 签名器，移除 `ZSign` 与 `OpenSSL`）、源码补丁版 **SideStore `0.7.0+6c257acf`**（含 `iloader` 配对文件修复与 URL Scheme 校验修复、`SideSign 登录补丁`）与 **StikDebug `3.3.0` / StikJIT `2.0.1`** 源码级深度整合，仅占用 **1 个免费开发者侧载 App 名额**，**零额外 App ID 消耗**。精简保留两大官方发行版：**Ultimate 主力版** 与 **Ultimate-ThemeMod 内置主题与 Mod 零闪烁版**。
 
 ---
+
+## 3.8.18.4 更新
+
+- 修复「向 LC 注入模块」与 Add-ons 冲突导致部分模块失效、LCModHub 悬浮球不显示的问题，兼容原来的模块目录。
+- 改进 dylib 和 framework 导入及签名，安装失败时显示具体原因。
+- 美化版新增「跟随系统外观」，可分别选择浅色和深色主题。
+- 原版应用页可在「设置 → 界面」开启经典横排，默认保留网格。
 
 ## 3.8.18.3 更新
 
@@ -108,11 +115,9 @@
 
 ## 从源码自行构建
 
-以下步骤适用于公开仓库中的 3.8.15 源码。3.8.18.3 安装包见上方下载区。
+在 GitHub 的 **Actions → Build LiveContainer 3.8.18 Ultimate → Run workflow** 手动运行[构建流程](.github/workflows/build-ultimate.yml)。
 
-本仓库内置完整 GitHub Actions 云端构建流水线（[`.github/workflows/build-ultimate.yml`](.github/workflows/build-ultimate.yml)），会自动拉取上游依赖、应用 `SideStorePatches/` 补丁、使用原生 `ibtool` 编译中文 Storyboard/XIB、编译 `StikPairFFI` Rust XCFramework、拉取内嵌 `LCAnimeTheme` / `LCModHub` / `LCQuickSwitcher` 发行件、打包双版本 IPA 并执行 [`scripts/verify_ipas.py`](scripts/verify_ipas.py) 全链路二进制取证校验：
-1. Fork 本仓库。
-2. 在仓库的 **Actions → Build LiveContainer 3.8.15 Ultimate (Ultimate & Ultimate-ThemeMod)** 中点击 **Run workflow** 即可自动生成 `Ultimate.ipa`、`Ultimate-ThemeMod.ipa` 与 `SHA256SUMS.txt`。
+流程使用 Xcode 编译 LiveContainer 宿主、StikPairFFI 和带日夜主题补丁的 LCAnimeTheme。内置 SideStore、StikDebug、LCModHub 和 LCQuickSwitcher 沿用 3.8.18.3 公开安装包中的组件，打包前先核对 SHA-256。构建产物包含两份 IPA、两个更新源和校验清单。
 
 ---
 

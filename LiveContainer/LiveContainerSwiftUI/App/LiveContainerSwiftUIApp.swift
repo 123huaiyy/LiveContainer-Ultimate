@@ -15,6 +15,7 @@ struct LiveContainerSwiftUIApp : SwiftUI.App {
         LCBuiltInJITMultitaskIPC.startListening()
         LCSwitcherMultitaskIPC.startListening()
         LCBuiltInModulesManager.bootstrapIfBundled()
+        DataManager.shared.model.selectStartupTab()
         let fm = FileManager()
         var tempApps: [LCAppModel] = []
         var tempArm32EmuApps: [LCAppModel] = []
@@ -69,10 +70,11 @@ struct LiveContainerSwiftUIApp : SwiftUI.App {
             NSLog("[LC] error:\(error)")
         }
         
-        DataManager.shared.model.apps = tempApps
-        DataManager.shared.model.arm32EmuApps = tempArm32EmuApps
-        DataManager.shared.model.hiddenApps = tempHiddenApps
-        LCSwitcherCatalogManager.syncCatalogAsync(apps: tempApps, hiddenApps: tempHiddenApps)
+        let model = DataManager.shared.model
+        model.apps = model.gridOrder(hidden: false).restore(tempApps, id: \.gridIdentifier)
+        model.arm32EmuApps = tempArm32EmuApps
+        model.hiddenApps = model.gridOrder(hidden: true).restore(tempHiddenApps, id: \.gridIdentifier)
+        LCSwitcherCatalogManager.syncCatalogAsync(apps: model.apps, hiddenApps: model.hiddenApps)
         if let tempURLSchemes {
             UserDefaults.lcShared().set(Array(tempURLSchemes), forKey: "LCGuestURLSchemes")
         }
@@ -106,7 +108,9 @@ struct LiveContainerSwiftUIApp : SwiftUI.App {
                     continue
                 }
                 let folderName = tweakDir.hasSuffix(".disabled") ? String(tweakDir.dropLast(".disabled".count)) : tweakDir
-                tempTweakFolderNames.append(folderName)
+                if LCTweakItem.isAppFolder(folderName) {
+                    tempTweakFolderNames.append(folderName)
+                }
             }
         } catch {
             NSLog("[LC] error:\(error)")
@@ -125,7 +129,6 @@ struct LiveContainerSwiftUIApp : SwiftUI.App {
                 .environment(\.locale, Locale(identifier: language))
                 .environment(\.layoutDirection, isRTL ? .rightToLeft : .leftToRight)
                 .environmentObject(DataManager.shared.model)
-                .environmentObject(LCAppSortManager.shared)
         }
         
         if UIApplication.shared.supportsMultipleScenes, #available(iOS 16.1, *) {

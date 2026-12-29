@@ -1,124 +1,129 @@
 import Foundation
+import Combine
 
-protocol LCAppModelDelegate {
+@MainActor
+@objc(LCAppModelDelegate)
+protocol LCAppModelDelegate: AnyObject {
     func closeNavigationView()
-    func changeAppVisibility(app : LCAppModel)
     func jitLaunch(appName: String, classicMode: UInt) async
     func jitLaunch(withScript script: String, appName: String, classicMode: UInt) async
     func jitLaunch(withPID pid: Int, withScript script: String?, appName: String) async
-    func showRunWhenMultitaskAlert() async -> Bool?
+    func showRunWhenMultitaskAlert() async -> Bool
 }
 
-class LCAppModel: ObservableObject, Hashable, Identifiable {
+@objc(LCAppModel)
+@objcMembers
+public class LCAppModel: NSObject, ObservableObject, Identifiable {
     
-    @Published var appInfo : LCAppInfo
+    @Published private(set) dynamic var appInfo : LCAppInfo
     
-    @Published var isAppRunning = false
-    @Published var isSigningInProgress = false
-    @Published var signProgress = 0.0
-    private var observer : NSKeyValueObservation?
+    @Published private(set) dynamic var isAppRunning = false
+    @Published private(set) dynamic var isSigningInProgress = false
+    @Published private(set) dynamic var signProgress = 0.0
+    private var observer: NSKeyValueObservation?
+    private var signingProgress: Progress?
     
-    @Published var uiIsJITNeeded : Bool {
+    @Published dynamic var uiIsJITNeeded : Bool {
         didSet {
             appInfo.isJITNeeded = uiIsJITNeeded
         }
     }
-    @Published var uiHelperProcessesSupport: Bool {
+    @Published dynamic var uiHelperProcessesSupport: Bool {
         didSet {
             appInfo.helperProcessesSupport = uiHelperProcessesSupport
         }
     }
-    @Published var uiClassicMode : Bool {
+    @Published dynamic var uiClassicMode : Bool {
         didSet {
             appInfo.classicMode = uiClassicMode
         }
     }
-    @Published var uiIsHidden : Bool
-    @Published var uiIsLocked : Bool
-    @Published var uiIsShared : Bool
-    @Published var uiDefaultDataFolder : String?
-    @Published var uiContainers : [LCContainer]
-    @Published var uiSelectedContainer : LCContainer?
-    @Published var uiIs32bit : Bool
-    @Published var uiIs32bitEmulator : Bool
-    @Published var uiTweakFolder : String? {
+    @Published private(set) dynamic var uiIsHidden : Bool
+    @Published private(set) dynamic var uiIsLocked : Bool
+    @Published dynamic var uiIsShared : Bool
+    @Published dynamic var uiDefaultDataFolder : String?
+    @Published dynamic var uiContainers : [LCContainer]
+    @Published dynamic var uiSelectedContainer : LCContainer?
+    @Published dynamic var uiIs32bit : Bool
+    @Published dynamic var uiIs32bitEmulator : Bool
+    @Published dynamic var uiTweakFolder : String? {
         didSet {
             appInfo.tweakFolder = uiTweakFolder
         }
     }
-    @Published var uiDoSymlinkInbox : Bool {
+    @Published dynamic var uiDoSymlinkInbox : Bool {
         didSet {
             appInfo.doSymlinkInbox = uiDoSymlinkInbox
         }
     }
-    @Published var uiUseLCBundleId : Bool {
+    @Published dynamic var uiUseLCBundleId : Bool {
         didSet {
             appInfo.doUseLCBundleId = uiUseLCBundleId
         }
     }
     
-    @Published var uiFixFilePickerNew : Bool {
+    @Published dynamic var uiFixFilePickerNew : Bool {
         didSet {
             appInfo.fixFilePickerNew = uiFixFilePickerNew
         }
     }
-    @Published var uiFixLocalNotification : Bool {
+    @Published dynamic var uiFixLocalNotification : Bool {
         didSet {
             appInfo.fixLocalNotification = uiFixLocalNotification
         }
     }
-    @Published var uiFixBackgroundTaskIdentifiers : Bool {
+    @Published dynamic var uiFixBackgroundTaskIdentifiers : Bool {
         didSet {
             appInfo.fixBackgroundTaskIdentifiers = uiFixBackgroundTaskIdentifiers
         }
     }
     
-    @Published var uiHideLiveContainer : Bool {
+    @Published dynamic var uiHideLiveContainer : Bool {
         didSet {
             appInfo.hideLiveContainer = uiHideLiveContainer
         }
     }
-    @Published var uiTweakLoaderInjectFailed : Bool
-    @Published var uiDontInjectTweakLoader : Bool {
+    @Published dynamic var uiTweakLoaderInjectFailed : Bool
+    @Published dynamic var uiDontInjectTweakLoader : Bool {
         didSet {
             appInfo.dontInjectTweakLoader = uiDontInjectTweakLoader
         }
     }
-    @Published var uiDontLoadTweakLoader : Bool {
+    @Published dynamic var uiDontLoadTweakLoader : Bool {
         didSet {
             appInfo.dontLoadTweakLoader = uiDontLoadTweakLoader
         }
     }
-    @Published var uiOrientationLock : LCOrientationLock {
+    @Published dynamic var uiOrientationLock : LCOrientationLock {
         didSet {
             appInfo.orientationLock = uiOrientationLock
         }
     }
-    @Published var uiSelectedLanguage : String {
+    @Published dynamic var uiSelectedLanguage : String {
         didSet {
             appInfo.selectedLanguage = uiSelectedLanguage
         }
     }
     
-    @Published var uiDontSign : Bool {
+    @Published dynamic var uiDontSign : Bool {
         didSet {
             appInfo.dontSign = uiDontSign
         }
     }
     
-    @Published var jitLaunchScriptJs: String? {
+    @Published dynamic var jitLaunchScriptJs: String? {
         didSet {
             appInfo.jitLaunchScriptJs = jitLaunchScriptJs
         }
     }
     
-    @Published var uiSelected32BitEmulator : String {
+    @Published dynamic var uiSelected32BitEmulator : String {
         didSet {
             appInfo.selected32BitEmulator = uiSelected32BitEmulator
         }
     }
     
-    @Published var uiSpoofSDKVersion : Bool {
+    @Published dynamic var uiSpoofSDKVersion : Bool {
         didSet {
             appInfo.spoofSDKVersion = uiSpoofSDKVersion
         }
@@ -130,13 +135,13 @@ class LCAppModel: ObservableObject, Hashable, Identifiable {
         }
     }
     
-    @Published var uiRemark : String {
+    @Published dynamic var uiRemark : String {
         didSet {
             appInfo.remark = uiRemark
         }
     }
     
-    @Published var uiIsMultitaskModeSpecificed : MultitaskSpecified {
+    @Published dynamic var uiIsMultitaskModeSpecificed : MultitaskSpecified {
         didSet {
             appInfo.multitaskSpecified = uiIsMultitaskModeSpecificed;
         }
@@ -171,10 +176,11 @@ class LCAppModel: ObservableObject, Hashable, Identifiable {
         }
     }
     
-    @Published var supportedLanguages : [String]?
+    @Published dynamic var supportedLanguages : [String]?
     
-    var delegate : LCAppModelDelegate?
+    weak var delegate: LCAppModelDelegate?
     
+    @objc
     init(appInfo : LCAppInfo, delegate: LCAppModelDelegate? = nil) {
         self.appInfo = appInfo
         self.delegate = delegate
@@ -212,6 +218,7 @@ class LCAppModel: ObservableObject, Hashable, Identifiable {
         self.uiRemark = appInfo.remark ?? ""
         self.uiIs32bit = appInfo.is32bit
         self.uiIs32bitEmulator = appInfo.is32bitEmulator
+        super.init()
         for container in uiContainers {
             if container.folderName == uiDefaultDataFolder {
                 self.uiSelectedContainer = container;
@@ -220,16 +227,8 @@ class LCAppModel: ObservableObject, Hashable, Identifiable {
         }
     }
     
-    static func == (lhs: LCAppModel, rhs: LCAppModel) -> Bool {
-        return lhs === rhs
-    }
-    
-    func hash(into hasher: inout Hasher) {
-        hasher.combine(ObjectIdentifier(self))
-    }
-    
     // You should let LCAppModel.runApp to decide whether to run in multitask mode, but you may override the multitask parameter if necessary
-    func runApp(multitask: Bool? = nil, containerFolderName : String? = nil, bundleIdOverride : String? = nil, urlStr : String? = nil, forceJIT: Bool? = nil) async throws{
+    @nonobjc func runApp(multitask: Bool? = nil, containerFolderName : String? = nil, bundleIdOverride : String? = nil, urlStr : String? = nil, forceJIT: Bool? = nil) async throws{
         if isAppRunning {
             return
         }
@@ -429,15 +428,39 @@ class LCAppModel: ObservableObject, Hashable, Identifiable {
         try await signApp(force: true)
     }
     
+    // Signing callbacks can arrive off the main thread. Ignore late updates
+    // from the previous phase or from an earlier launch of this app.
+    @objc
+    func observeSigning(_ progress: Progress) {
+        DispatchQueue.main.async { [weak self] in
+            guard let self else { return }
+            self.signingProgress = progress
+            self.signProgress = progress.fractionCompleted
+            self.isSigningInProgress = true
+            self.observer = progress.observe(\.fractionCompleted, options: [.initial, .new]) { [weak self] current, _ in
+                DispatchQueue.main.async {
+                    guard let self, self.signingProgress === current else { return }
+                    self.signProgress = current.fractionCompleted
+                }
+            }
+        }
+    }
+
+    private func finishSigning() {
+        DispatchQueue.main.async { [weak self] in
+            guard let self, self.signingProgress != nil else { return }
+            self.observer = nil
+            self.signingProgress = nil
+            self.isSigningInProgress = false
+            self.signProgress = 0
+        }
+    }
+
     func signApp(force: Bool = false) async throws {
         var signError : String? = nil
         var signSuccess = false
-        defer {
-            Task{ await MainActor.run {
-                self.isSigningInProgress = false
-            }}
-        }
-        
+        defer { finishSigning() }
+
         await withUnsafeContinuation({ c in
             appInfo.patchExecAndSignIfNeed(completionHandler: { success, error in
                 signError = error;
@@ -447,12 +470,7 @@ class LCAppModel: ObservableObject, Hashable, Identifiable {
                 guard let signProgress else {
                     return
                 }
-                self.isSigningInProgress = true
-                self.observer = signProgress.observe(\.fractionCompleted) { p, v in
-                    DispatchQueue.main.async {
-                        self.signProgress = signProgress.fractionCompleted
-                    }
-                }
+                self.observeSigning(signProgress)
             }, forceSign: force)
         })
         if let signError {
@@ -461,67 +479,70 @@ class LCAppModel: ObservableObject, Hashable, Identifiable {
             }
         }
         
-        // Sign the selected folder plus both legacy and new global locations.
+        // Shared apps use the group root, just as in LCBootstrap. Global
+        // modules also need signing when there is no per-app folder.
         guard !appInfo.dontInjectTweakLoader else { return }
         let root = appInfo.isShared ? LCPath.lcGroupTweakPath : LCPath.tweakPath
-        let observe: (Progress) -> Void = { p in
-            Task { await MainActor.run {
-                self.isSigningInProgress = true
-            }}
+        guard FileManager.default.fileExists(atPath: root.path) else { return }
+        if let folder = appInfo.tweakFolder, LCTweakItem.isAppFolder(folder) {
+            try await LCUtils.signTweaks(tweakFolderUrl: root.appendingPathComponent(folder), force: force,
+                                         recursive: true, progressHandler: observeSigning)
         }
-        if let tweakFolder = appInfo.tweakFolder, !tweakFolder.isEmpty,
-           tweakFolder != "global", tweakFolder != "UIAddOns" {
-            try await LCUtils.signTweaks(tweakFolderUrl: root.appendingPathComponent(tweakFolder), force: force,
-                                         recursive: true, progressHandler: observe)
-        }
-        try await LCUtils.signTweaks(tweakFolderUrl: root, force: force, progressHandler: observe)
+        try await LCUtils.signTweaks(tweakFolderUrl: root, force: force, progressHandler: observeSigning)
         let global = root.appendingPathComponent("global", isDirectory: true)
         if FileManager.default.fileExists(atPath: global.path) {
-            try await LCUtils.signTweaks(tweakFolderUrl: global, force: force, progressHandler: observe)
+            try await LCUtils.signTweaks(tweakFolderUrl: global, force: force, progressHandler: observeSigning)
         }
     }
 
+    @MainActor
     func setLocked(newLockState: Bool) async {
-        // if locked state in appinfo already match with the new state, we just the change
-        if appInfo.isLocked == newLockState {
-            return
-        }
-        
-        if newLockState {
-            appInfo.isLocked = true
-        } else {
-            // authenticate before cancelling locked state
-            do {
-                let result = try await LCUtils.authenticateUser()
-                if !result {
-                    uiIsLocked = true
-                    return
-                }
-            } catch {
-                uiIsLocked = true
-                return
-            }
-            
-            // auth pass, we need to cancel app's lock and hidden state
-            appInfo.isLocked = false
+        guard appInfo.isLocked != newLockState else { return }
+        if !newLockState {
+            guard (try? await LCUtils.authenticateUser()) == true else { return }
             if appInfo.isHidden {
-                await toggleHidden()
+                applyVisibility(hidden: false)
             }
         }
+        appInfo.isLocked = newLockState
+        uiIsLocked = newLockState
     }
-    
-    func toggleHidden() async {
-        delegate?.closeNavigationView()
-        if appInfo.isHidden {
-            appInfo.isHidden = false
-            uiIsHidden = false
+
+    @MainActor
+    func setHidden(_ hidden: Bool) async {
+        guard appInfo.isHidden != hidden else { return }
+        if hidden {
+            await setLocked(newLockState: true)
         } else {
-            appInfo.isHidden = true
-            uiIsHidden = true
+            guard (try? await LCUtils.authenticateUser()) == true else { return }
         }
-        delegate?.changeAppVisibility(app: self)
+        applyVisibility(hidden: hidden)
     }
-    
+
+    @MainActor
+    func toggleHidden() async {
+        await setHidden(!appInfo.isHidden)
+    }
+
+    @MainActor
+    func applyThemeVisibility(_ hidden: Bool) -> Bool {
+        guard hidden || DataManager.shared.model.isHiddenAppUnlocked else { return false }
+        if hidden {
+            appInfo.isLocked = true
+            uiIsLocked = true
+        }
+        applyVisibility(hidden: hidden)
+        return true
+    }
+
+    @MainActor
+    private func applyVisibility(hidden: Bool) {
+        delegate?.closeNavigationView()
+        appInfo.isHidden = hidden
+        uiIsHidden = hidden
+        DataManager.shared.model.updateVisibility(of: self)
+    }
+
     func loadSupportedLanguages() throws {
         let fm = FileManager.default
         if supportedLanguages != nil {
@@ -559,6 +580,7 @@ class LCAppModel: ObservableObject, Hashable, Identifiable {
         }
     }
     
+    @objc
     static func copy(fromApp: LCAppModel, toAppInfo: LCAppInfo) {
         // copy previous configration to new app
         toAppInfo.autoSaveDisabled = true
@@ -574,6 +596,8 @@ class LCAppModel: ObservableObject, Hashable, Identifiable {
         toAppInfo.fixWindowSceneBlackScreen = fromApp.appInfo.fixWindowSceneBlackScreen
         toAppInfo.doSymlinkInbox = fromApp.appInfo.doSymlinkInbox
 
+        toAppInfo.remark = fromApp.appInfo.remark
+        toAppInfo.selected32BitEmulator = fromApp.appInfo.selected32BitEmulator
         toAppInfo.selectedLanguage = fromApp.appInfo.selectedLanguage
 
         toAppInfo.orientationLock = fromApp.appInfo.orientationLock

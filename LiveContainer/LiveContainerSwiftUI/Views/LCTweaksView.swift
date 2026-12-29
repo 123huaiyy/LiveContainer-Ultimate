@@ -22,12 +22,21 @@ struct LCTweakItem : Hashable {
     }
 
     static let disabledSuffix = ".disabled"
+
+    static func isAppFolder(_ name: String) -> Bool {
+        !name.isEmpty && !name.contains("/") && !name.hasPrefix(".") &&
+        !name.hasSuffix(disabledSuffix) && !name.hasSuffix(".framework") &&
+        name != "global" && name.caseInsensitiveCompare(LCAddOn.folderName) != .orderedSame
+    }
 }
 
 struct LCTweakFolderView : View {
     @State var baseUrl : URL
     @State var tweakItems : [LCTweakItem]
     private var isRoot : Bool
+    private var isAddOns: Bool {
+        baseUrl.standardizedFileURL.path == LCPath.tweakPath.appendingPathComponent(LCAddOn.folderName).standardizedFileURL.path
+    }
     @EnvironmentObject private var sharedModel: SharedModel
     @ObservedObject private var themeObserver = LCBuiltInThemeObserver.shared
     
@@ -47,7 +56,6 @@ struct LCTweakFolderView : View {
         self.isRoot = isRoot
         var tmpTweakItems : [LCTweakItem] = []
         let fm = FileManager()
-        try? fm.createDirectory(at: baseUrl, withIntermediateDirectories: true)
         do {
             let files = try fm.contentsOfDirectory(atPath: baseUrl.path)
             for fileName in files {
@@ -104,7 +112,8 @@ struct LCTweakFolderView : View {
                             }
                         }
                         .opacity(tweakItem.isEnabled ? 1 : 0.4)
-                        if tweakItem.displayName != "TweakLoader.dylib" {
+                        if tweakItem.displayName != "TweakLoader.dylib" &&
+                            !(isRoot && tweakItem.isEnabled && tweakItem.displayName == LCAddOn.folderName) {
                             Toggle("", isOn: Binding(
                                 get: { tweakItem.isEnabled },
                                 set: { setTweakEnabled(tweakItem: tweakItem, enabled: $0) }
@@ -130,7 +139,9 @@ struct LCTweakFolderView : View {
                     deleteTweakItem(indexSet: indexSet)
                 }
             } footer: {
-                if isRoot {
+                if isAddOns {
+                    Text("lc.addOns.restart".loc)
+                } else if isRoot || baseUrl.lastPathComponent == "global" {
                     Text("lc.tweakView.globalFolderDesc".loc)
                         .foregroundStyle(.gray)
                         .font(.system(size: 12))
@@ -154,15 +165,6 @@ struct LCTweakFolderView : View {
                 }
 
             }
-            if isRoot {
-                ToolbarItem(placement: .topBarTrailing) {
-                    NavigationLink {
-                        LCTweakFolderView(baseUrl: LCPath.tweakPath.appendingPathComponent("UIAddOns", isDirectory: true))
-                    } label: {
-                        Label("UIAddOns", systemImage: "puzzlepiece.extension")
-                    }
-                }
-            }
             ToolbarItem(placement: .topBarTrailing) {
                 if !isTweakSigning {
                     Menu {
@@ -179,10 +181,12 @@ struct LCTweakFolderView : View {
                             Label("lc.tweakView.importTweak".loc, systemImage: "square.and.arrow.down")
                         }
                         
-                        Button {
-                            Task { await createNewFolder() }
-                        } label: {
-                            Label("lc.tweakView.newFolder".loc, systemImage: "folder.badge.plus")
+                        if !isAddOns && baseUrl.lastPathComponent != "global" {
+                            Button {
+                                Task { await createNewFolder() }
+                            } label: {
+                                Label("lc.tweakView.newFolder".loc, systemImage: "folder.badge.plus")
+                            }
                         }
                     } label: {
                         Label("add", systemImage: "plus")
@@ -313,6 +317,13 @@ struct LCTweakFolderView : View {
         guard let indexToRename = indexToRename else {
             return
         }
+        guard !newName.contains("/"), !newName.hasPrefix("."), !newName.hasSuffix(LCTweakItem.disabledSuffix),
+              !tweakItem.isTweak || newName.hasSuffix(".dylib"),
+              !tweakItem.isFramework || newName.hasSuffix(".framework") else {
+            errorInfo = CocoaError(.fileWriteInvalidFileName).localizedDescription
+            errorShow = true
+            return
+        }
         let newFileName = tweakItem.isEnabled ? newName : newName + LCTweakItem.disabledSuffix
         let newUrl = self.baseUrl.appendingPathComponent(newFileName)
 
@@ -328,17 +339,14 @@ struct LCTweakFolderView : View {
         let newTweakItem = LCTweakItem(fileUrl: newUrl, isFolder: tweakItem.isFolder, isFramework: tweakItem.isFramework, isTweak: tweakItem.isTweak, isEnabled: tweakItem.isEnabled)
         tweakItems.insert(newTweakItem, at: indexToRename)
 
-        if isRoot {
-            let indexToRename2 = sharedModel.tweakFolderNames.firstIndex(of: tweakItem.displayName)
-            guard let indexToRename2 = indexToRename2 else {
-                return
+        if isRoot && tweakItem.isFolder && !tweakItem.isFramework {
+            sharedModel.tweakFolderNames.removeAll { $0 == tweakItem.displayName }
+            if LCTweakItem.isAppFolder(newName) {
+                sharedModel.tweakFolderNames.append(newName)
             }
-            sharedModel.tweakFolderNames.remove(at: indexToRename2)
-            sharedModel.tweakFolderNames.insert(newName, at: indexToRename2)
-
         }
     }
-    
+
     func signAllTweaks() async {
         do {
             defer {
@@ -361,6 +369,12 @@ struct LCTweakFolderView : View {
             return
         }
         let fm = FileManager()
+        guard !newName.contains("/"), !newName.hasPrefix("."), !newName.hasSuffix(".framework"),
+              !newName.hasSuffix(LCTweakItem.disabledSuffix) else {
+            errorInfo = CocoaError(.fileWriteInvalidFileName).localizedDescription
+            errorShow = true
+            return
+        }
         let dest = baseUrl.appendingPathComponent(newName)
         do {
             try fm.createDirectory(at: dest, withIntermediateDirectories: false)
@@ -370,7 +384,7 @@ struct LCTweakFolderView : View {
             return
         }
         tweakItems.append(LCTweakItem(fileUrl: dest, isFolder: true, isFramework: false, isTweak: false, isEnabled: true))
-        if isRoot {
+        if isRoot && LCTweakItem.isAppFolder(newName) {
             sharedModel.tweakFolderNames.append(newName)
         }
     }

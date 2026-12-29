@@ -32,7 +32,7 @@ struct LCPerformanceJITCenterView: View {
     @AppStorage("LCStikJITForceScript", store: LCUtils.appGroupUserDefault) var globalForceScript = false
     @AppStorage("LCSwitchAppWithoutAsking") var silentSwitchApp = false
     @AppStorage(LCLoopbackPolicy.storageKey, store: LCUtils.appGroupUserDefault) var loopbackPolicy: LCLoopbackPolicy = .autoLoopbackFirst
-    @AppStorage(LCLoopbackPolicy.sideStoreAutoCheckKey, store: LCUtils.appGroupUserDefault) var sideStoreAutoCheckLoopback = true
+    @AppStorage(LCLoopbackPolicy.sideStoreAutoCheckKey, store: LCUtils.appGroupUserDefault) var sideStoreAutoCheckLoopback = LCLoopbackPolicy.sideStoreAutoCheckDefault
     @AppStorage(LCCellularJITSettings.autoAirplaneKey, store: LCUtils.appGroupUserDefault) var cellularAutoAirplaneJIT = false
     @AppStorage(LCCellularJITSettings.shortcutNameKey, store: LCUtils.appGroupUserDefault) var cellularShortcutName = LCCellularJITSettings.defaultShortcutName
     @AppStorage(LCDDISourceMode.storageKey, store: LCUtils.appGroupUserDefault) var ddiSourceMode: LCDDISourceMode = .bundled
@@ -156,7 +156,7 @@ struct LCPerformanceJITCenterView: View {
                     Button {
                         triggerOneTapSideStoreRefresh()
                     } label: {
-                        Label("一键检测回环并刷新内置 SideStore".loc, systemImage: "arrow.triangle.2.circlepath.circle.fill")
+                        Label("一键刷新内置 SideStore".loc, systemImage: "arrow.triangle.2.circlepath.circle.fill")
                             .font(.headline)
                     }
                     .disabled(isBusy)
@@ -187,7 +187,10 @@ struct LCPerformanceJITCenterView: View {
                 }
 
                 if UserDefaults.sideStoreExist() {
-                    Toggle("打开 SideStore 前自动检测回环（不通则用 LocalDevVPN 兜底）".loc, isOn: $sideStoreAutoCheckLoopback)
+                    Toggle("打开或刷新 SideStore 前检查回环".loc, isOn: $sideStoreAutoCheckLoopback)
+                    Text("使用电脑生成的 Lockdown 配对文件时，建议关闭。关闭后不会自动跳转 LocalDevVPN，开启后按回环策略连接。此开关不影响 JIT。".loc)
+                        .font(.caption)
+                        .foregroundColor(.secondary)
                 }
 
                 if UserDefaults.stikDebugExist() {
@@ -448,7 +451,7 @@ struct LCPerformanceJITCenterView: View {
 
     private func triggerOneTapSideStoreRefresh() {
         isBusy = true
-        busyStatus = "正在实测 10.7.0.1 本地回环（UDP + TCP lockdownd）..."
+        busyStatus = "正在准备刷新 SideStore…"
         LCUtils.openSideStoreWithLoopbackCheck(autoRefreshAll: true) { msg in
             self.isBusy = false
             self.busyStatus = ""
@@ -1099,7 +1102,7 @@ struct LCLoopbackProxyGuideView: View {
     private var loopbackPolicy: LCLoopbackPolicy = .autoLoopbackFirst
 
     @AppStorage(LCLoopbackPolicy.sideStoreAutoCheckKey, store: LCUtils.appGroupUserDefault)
-    private var sideStoreAutoCheckLoopback = true
+    private var sideStoreAutoCheckLoopback = LCLoopbackPolicy.sideStoreAutoCheckDefault
 
     @AppStorage(LCCellularJITSettings.autoAirplaneKey, store: LCUtils.appGroupUserDefault)
     private var cellularAutoAirplaneJIT = false
@@ -1264,7 +1267,7 @@ struct LCLoopbackProxyGuideView: View {
                             }
                         }
                     } label: {
-                        Label("一键检测回环并刷新内置 SideStore".loc, systemImage: "arrow.triangle.2.circlepath.circle.fill")
+                        Label("一键刷新内置 SideStore".loc, systemImage: "arrow.triangle.2.circlepath.circle.fill")
                             .font(.headline)
                     }
                     .disabled(isProbing)
@@ -1298,7 +1301,10 @@ struct LCLoopbackProxyGuideView: View {
                     }
                 }
                 if UserDefaults.sideStoreExist() {
-                    Toggle("进入 SideStore 前自动检测回环".loc, isOn: $sideStoreAutoCheckLoopback)
+                    Toggle("打开或刷新 SideStore 前检查回环".loc, isOn: $sideStoreAutoCheckLoopback)
+                    Text("使用电脑生成的 Lockdown 配对文件时，建议关闭。关闭后不会自动跳转 LocalDevVPN，开启后按回环策略连接。此开关不影响 JIT。".loc)
+                        .font(.caption)
+                        .foregroundColor(.secondary)
                 }
                 Toggle("纯流量自动飞行模式开 JIT（快捷指令联动）".loc, isOn: $cellularAutoAirplaneJIT)
                 NavigationLink {

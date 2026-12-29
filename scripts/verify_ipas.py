@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Forensic automated verification of all LiveContainer 3.8.15 Ultimate IPA editions."""
+"""Forensic automated verification of all LiveContainer 3.8.18 Ultimate IPA editions."""
 
 import hashlib
 import os
@@ -34,10 +34,45 @@ def verify_ipa(path: str, edition: str) -> None:
         assert bad is None, f"Corrupt zip member: {bad}"
         names = set(z.namelist())
 
-        # 1. Verify main Info.plist (version 3.8.15, Bundle ID, Game Mode, ProMotion, URL schemes)
+        # 1. Verify main Info.plist (version 3.8.18, Bundle ID, Game Mode, ProMotion, URL schemes)
         info = plistlib.loads(z.read("Payload/LiveContainer.app/Info.plist"))
         assert info["CFBundleIdentifier"] == "com.kdt.livecontainer", f"Unexpected Bundle ID: {info['CFBundleIdentifier']}"
-        assert info["CFBundleShortVersionString"] == "3.8.15", f"Unexpected version: {info['CFBundleShortVersionString']}"
+        assert info["CFBundleShortVersionString"] == "3.8.18", f"Unexpected version: {info['CFBundleShortVersionString']}"
+        assert b"NexSideloading" in z.read("Payload/LiveContainer.app/iRAM-Plus-LICENSE.txt")
+        ss = z.read("Payload/LiveContainer.app/Frameworks/SideStoreApp.framework/SideStore")
+        # Short Swift strings can be inline immediates rather than contiguous
+        # bytes in __TEXT (for example the 15-byte X-Xcode-Version key).
+        # Assert stable login markers here and the restored transport below.
+        for text in ("LCLoginQuickApply", "一键应用登录配置", "LCLoginGeneration",
+                     "X-Apple-I-Client-Bundle-Id", "X-Apple-Client-App-Name",
+                     "X-Apple-App-Info", "X-Apple-I-SRL-NO", "com.apple.dt.Xcode",
+                     "akd/1.0 CFNetwork/811.5.4 Darwin/16.7.0", "Mac OS X;10.12.6;16G29"):
+            assert text.encode("utf-8") in ss, f"Missing login integration: {text}"
+        for text in ("CoreDeviceProxy and RSD handshake ready",
+                     "reusing healthy direct RSD connection",
+                     "direct RSD connection is no longer healthy; replacing it",
+                     "transport failed after connect; invalidating cached tunnel",
+                     "retrying profile install once on a fresh heartbeat/tunnel"):
+            assert text.encode("utf-8") in ss, f"Missing restored v3 direct transport/recovery: {text}"
+        for text in ("portal certificate serials once for this refresh group",
+                     "Reusing recent on-device Anisette headers for the same identity and ADI blob"):
+            assert text.encode("utf-8") in ss, f"Missing refresh-speed path: {text}"
+        for text in ("[LoginRecovery] Apple refused Anisette identity; rotating to fresh identity",
+                     "[LoginRecovery] Anisette fetch failed with stored ADI; rotating identity for one fresh attempt",
+                     "Cleared Anisette identity (adiPb, identifier and provisioning serial)",
+                     "[LoginRecovery] Two identities provisioned with the compatible serial fallback were refused; using the original serial mode for new identities in this sign-in"):
+            assert text.encode("utf-8") in ss, f"Missing login-recovery path: {text}"
+        for text in ("Lockdown 直连（免回环）", "设备配对验证成功"):
+            assert text.encode("utf-8") not in ss, f"Unexpected early direct-draft overlay UI: {text}"
+        for phrase in ("内存权限已激活，无需重签。", "正在重试下载描述文件", "本机在当前团队中已停用"):
+            assert phrase.encode("utf-8") in ss, phrase
+        for marker in [b"INCREASED_MEMORY_LIMIT", b"EXTENDED_VIRTUAL_ADDRESSING", b"bundleIdCapabilities", b"LCIRAMSection"]:
+            assert marker in ss, marker
+        assert info.get("LCUpdateEdition") == edition
+        revision = open(os.path.join(os.path.dirname(__file__), "revision.txt")).read().strip()
+        assert info["CFBundleVersion"] == "3818." + revision
+        assert b"ultimate-thememod.json" in z.read("Payload/LiveContainer.app/Frameworks/SideStoreSupport.framework/SideStoreSupport")
+        assert b"123huaiyy/LiveContainer-Ultimate/releases/download/" in z.read("Payload/LiveContainer.app/Frameworks/SideStoreApp.framework/SideStore")
         assert info.get("LSSupportsGameMode") is True, "Missing LSSupportsGameMode=true"
         assert info.get("GCSupportsGameMode") is True, "Missing GCSupportsGameMode=true"
         assert info.get("LSApplicationCategoryType") == "public.app-category.games", "Wrong LSApplicationCategoryType"
@@ -68,9 +103,9 @@ def verify_ipa(path: str, edition: str) -> None:
         ss_ver = ss_info.get("CFBundleShortVersionString", "")
         assert ss_ver.startswith("0.7.0") and "6c257acf" in ss_ver, f"Unexpected embedded SideStore version: {ss_ver}"
 
-        # 4b. Verify 3.8.15 Security.framework signer migration (no legacy ZSign.dylib or OpenSSL.framework)
-        assert "Payload/LiveContainer.app/Frameworks/ZSign.dylib" not in names, "Legacy ZSign.dylib should be removed in 3.8.15!"
-        assert not any(n.startswith("Payload/LiveContainer.app/Frameworks/OpenSSL.framework/") for n in names), "Legacy OpenSSL.framework should be removed in 3.8.15!"
+        # 4b. Verify 3.8.18 Security.framework signer migration (no legacy ZSign.dylib or OpenSSL.framework)
+        assert "Payload/LiveContainer.app/Frameworks/ZSign.dylib" not in names, "Legacy ZSign.dylib should be removed in 3.8.18!"
+        assert not any(n.startswith("Payload/LiveContainer.app/Frameworks/OpenSSL.framework/") for n in names), "Legacy OpenSSL.framework should be removed in 3.8.18!"
 
         # Search SideStore Mach-O binaries/frameworks for our SideSign retention, fallback & refreshall markers
         marker_found = False
@@ -172,6 +207,7 @@ def verify_ipa(path: str, edition: str) -> None:
 
         # 6. Verify LiveContainer main binary entitlements keep clean base entitlements (never forged)
         lc_bin = z.read("Payload/LiveContainer.app/LiveContainer")
+        assert b"LC_HOST_TWEAK_MODE" in z.read("Payload/LiveContainer.app/Frameworks/LiveContainerShared.framework/LiveContainerShared"), "Host module routing is missing"
         xmls = re.findall(rb"<\?xml.*?</plist>", lc_bin, re.S)
         assert xmls, "No embedded entitlements XML found in LiveContainer binary"
         ent_text = xmls[-1].decode("utf-8", "ignore")
@@ -183,6 +219,12 @@ def verify_ipa(path: str, edition: str) -> None:
 
         # 7. Verify Performance & JIT Center, Loopback-First Guide, Built-in Modules Manager, and iOS 27 Self-Pairing
         ui_bin = z.read("Payload/LiveContainer.app/Frameworks/LiveContainerSwiftUI.framework/LiveContainerSwiftUI")
+        assert "Payload/LiveContainer.app/Frameworks/LCSourceManagerAddOn.dylib" in names
+        for hook in (b"LCUltimateSideStoreOptInVPNPreflightV2", b"LCHiddenAppGridOrder", b"LCCustomSortOrder", b"LCPendingSwitcherLaunch", b"LCATLauncherViewController",
+                     b"openAppSettingsForBundlePath:folderName:isShared:", b"LCBuiltInThemeHostBridge"):
+            assert hook in ui_bin, hook
+        assert b"lc.settings.classicAppRows" in ui_bin, "Missing optional classic rows"
+        assert b"LCATSettingsDidChangeNotification" in ui_bin, "Missing theme observer"
         assert b"LCPerformanceJITCenterView" in ui_bin, "Missing LCPerformanceJITCenterView in LiveContainerSwiftUI"
         assert b"LCLoopbackProxyGuideView" in ui_bin, "Missing LCLoopbackProxyGuideView in LiveContainerSwiftUI"
         assert b"LCUltimateBuiltInAnimeThemeEnabled" in ui_bin, "Missing LCUltimateBuiltInAnimeThemeEnabled in LiveContainerSwiftUI"
@@ -203,6 +245,7 @@ def verify_ipa(path: str, edition: str) -> None:
         assert b"Frameworks/LCQuickSwitcher.dylib" in ui_bin, "Missing Frameworks/LCQuickSwitcher.dylib gate in LiveContainerSwiftUI"
         assert b"LCSwitcherMultitaskIPC" in ui_bin, "Missing LCSwitcherMultitaskIPC in LiveContainerSwiftUI"
         tweakloader_bin = z.read("Payload/LiveContainer.app/Frameworks/TweakLoader.dylib")
+        assert all(k in tweakloader_bin for k in (b"LC_HOST_TWEAK_MODE", b"UIAddOns", b"global")), "Missing module routing"
         assert b"fixWindowSceneBlackScreen" in tweakloader_bin, "Missing fixWindowSceneBlackScreen hook in TweakLoader.dylib"
         assert b"lc_window_fix.log" in tweakloader_bin, "Missing window diagnostics logger in TweakLoader.dylib"
         assert b"LCGuestFloatingSwitcherManager" not in tweakloader_bin, "TweakLoader.dylib must NOT contain LCGuestFloatingSwitcherManager (belongs in LCQuickSwitcher.dylib)"

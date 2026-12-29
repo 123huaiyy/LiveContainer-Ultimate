@@ -249,6 +249,7 @@ final class LCBuiltInThemeObserver: ObservableObject {
         refresh()
         let nc = NotificationCenter.default
         let names: [Notification.Name] = [
+            Notification.Name("LCATSettingsDidChangeNotification"),
             Notification.Name("com.lcanimetheme.settingsDidChange"),
             LCBuiltInModulesManager.themeModeDidChangeNotification,
             UIApplication.didBecomeActiveNotification
@@ -320,13 +321,13 @@ enum LCEditionInfo {
 
 #if LC_ULTIMATE_DEBUG
     static let isDebugEdition = true
-    static let editionName = "3.8.15 Ultimate Debug"
+    static let editionName = "3.8.18 Ultimate Debug"
 #elseif LC_ENABLE_BUILTIN_STIKJIT
     static let isDebugEdition = false
-    static let editionName = "3.8.15 Ultimate"
+    static let editionName = "3.8.18 Ultimate"
 #else
     static let isDebugEdition = false
-    static let editionName = "3.8.15 Performance"
+    static let editionName = "3.8.18 Performance"
 #endif
 
     static var defaultJITEnabler: JITEnablerType {
@@ -858,7 +859,16 @@ enum LCLoopbackPolicy: Int, CaseIterable, Identifiable {
     }
 
     static let storageKey = "LCUltimateLoopbackPolicy"
-    static let sideStoreAutoCheckKey = "LCUltimateSideStoreAutoCheckLoopback"
+    // A legacy default of true must not force a VPN before SideStore can try Lockdown.
+    static var sideStoreAutoCheckKey: String {
+        if #available(iOS 26.4, *) { return "LCUltimateSideStoreOptInVPNPreflightV2" }
+        return "LCUltimateSideStoreAutoCheckLoopback"
+    }
+
+    static var sideStoreAutoCheckDefault: Bool {
+        if #available(iOS 26.4, *) { return false }
+        return true
+    }
 
     static var current: LCLoopbackPolicy {
         get {
@@ -877,7 +887,7 @@ enum LCLoopbackPolicy: Int, CaseIterable, Identifiable {
         get {
             let defaults = LCUtils.appGroupUserDefault
             if defaults.object(forKey: sideStoreAutoCheckKey) == nil {
-                return true
+                return sideStoreAutoCheckDefault
             }
             return defaults.bool(forKey: sideStoreAutoCheckKey)
         }
@@ -1510,7 +1520,7 @@ struct LCUltimateDiagnosticSnapshot {
 
         return LCUltimateDiagnosticSnapshot(
             editionName: LCEditionInfo.editionName,
-            appVersion: (info["CFBundleShortVersionString"] as? String) ?? "3.8.15",
+            appVersion: (info["CFBundleShortVersionString"] as? String) ?? "3.8.18",
             bundleID: (info["CFBundleIdentifier"] as? String) ?? "",
             iosVersion: iosVersion,
             physicalMemoryBytes: (raw["physicalMemoryBytes"] as? NSNumber)?.uint64Value ?? ProcessInfo.processInfo.physicalMemory,
@@ -1875,12 +1885,12 @@ final class LCBackgroundKeepAliveManager: NSObject, ObservableObject {
 @MainActor
 final class LCAppListHostCoordinator {
     static let shared = LCAppListHostCoordinator()
-    var hostView: LCAppListView?
+    weak var hostView: LCAppListViewController?
     weak var mainSceneSession: UISceneSession?
 
     private init() {}
 
-    func registerHost(_ view: LCAppListView) {
+    func registerHost(_ view: LCAppListViewController) {
         guard LCBuiltInModulesManager.isQuickSwitcherBundled else { return }
         hostView = view
     }

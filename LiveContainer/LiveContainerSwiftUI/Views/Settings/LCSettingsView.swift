@@ -77,7 +77,8 @@ struct LCSettingsView: View {
     @AppStorage("LCOpenWebPageWithoutAsking") var silentOpenWebPage = false
     @AppStorage("LCDontSignApp", store: LCUtils.appGroupUserDefault) var dontSignApp = false
     @AppStorage("LCStrictHiding", store: LCUtils.appGroupUserDefault) var strictHiding = false
-    @AppStorage("dynamicColors", store: LCUtils.appGroupUserDefault) var dynamicColors = true
+    @AppStorage("LCClassicAppRows", store: LCUtils.appGroupUserDefault) private var classicRows = false
+    @AppStorage("LCIconColumns", store: LCUtils.appGroupUserDefault) private var iconColumns = LCAppGridLayout.defaultColumns
     @AppStorage("darkModeIcon", store: LCUtils.appGroupUserDefault) var darkModeIcon = false
     
     @AppStorage("LCSideJITServerAddress", store: LCUtils.appGroupUserDefault) var sideJITServerAddress : String = ""
@@ -86,8 +87,7 @@ struct LCSettingsView: View {
     
     @State var store : Store = .Unknown
     
-    @AppStorage("LCLoadTweaksToSelf") var injectToLCItelf = false
-    @AppStorage("LCAddOnsEnabled") var addOnsEnabled = true
+    @AppStorage("LCLoadTweaksToSelfv2") var injectToLCItelf = false
     @AppStorage(LCBuiltInModulesManager.animeThemeEnabledKey) var builtInAnimeThemeEnabled = true
     @AppStorage(LCBuiltInModulesManager.modHubEnabledKey) var builtInModHubEnabled = true
     @AppStorage("LCIgnoreJITOnLaunch") var ignoreJITOnLaunch = false
@@ -137,8 +137,8 @@ struct LCSettingsView: View {
                             LCUtils.openSideStoreWithLoopbackCheck(autoRefreshAll: true)
                         } label: {
                             VStack(alignment: .leading, spacing: 2) {
-                                Label("一键检测回环并刷新 SideStore".loc, systemImage: "arrow.triangle.2.circlepath.circle.fill")
-                                Text("代理本地回环已通直接刷新，不通时自动用 LocalDevVPN 兜底".loc)
+                                Label("一键刷新 SideStore".loc, systemImage: "arrow.triangle.2.circlepath.circle.fill")
+                                Text(LCLoopbackPolicy.isSideStoreAutoCheckEnabled ? "已开启回环预检，按回环策略连接".loc : "直接进入 SideStore 刷新，不自动跳转 VPN".loc)
                                     .font(.caption)
                                     .foregroundColor(.secondary)
                             }
@@ -244,7 +244,7 @@ struct LCSettingsView: View {
                         Text("lc.settings.jitLessDesc".loc)
                     }
                 }
-                if (store != .Unknown && store != .ADP) || LCUtils.isAppGroupAltStoreLike() {
+                if LCSharedUtils.appGroupID() != nil {
                     Section{
                         NavigationLink {
                             LCLazyNavigationDestination {
@@ -365,12 +365,23 @@ struct LCSettingsView: View {
                     } label: {
                         Text("lc.settings.selected32BitEmulator".loc)
                     }
+
+
+                    NavigationLink("lc.addOns.title".loc) {
+                        LCAddOnsView()
+                    }
+
                 }
                 
                 Section{
-                    Toggle(isOn: $dynamicColors) {
-                        Text("lc.settings.dynamicColors".loc)
+                    NavigationLink("lc.addOns.tabs".loc) {
+                        LCTabManagementView()
                     }
+                    Toggle("lc.settings.classicAppRows".loc, isOn: $classicRows)
+                    if !classicRows {
+                        Stepper("lc.settings.iconColumns %lld".localizeWithFormat(iconColumns), value: $iconColumns, in: 3...(SharedModel.isPhone ? 6 : 10))
+                    }
+
                     if #available(iOS 18.0, *) {
                         Toggle(isOn: $darkModeIcon) {
                             Text("lc.settings.darkModeIcon".loc)
@@ -379,8 +390,6 @@ struct LCSettingsView: View {
                     
                 } header: {
                     Text("lc.settings.interface".loc)
-                } footer: {
-                    Text("lc.settings.dynamicColors.desc".loc)
                 }
                 Section{
                     Toggle(isOn: $frameShortIcon) {
@@ -493,9 +502,6 @@ struct LCSettingsView: View {
                     Section {
                         Toggle(isOn: $injectToLCItelf) {
                             Text("lc.settings.injectLCItself".loc)
-                        }
-                        Toggle(isOn: $addOnsEnabled) {
-                            Text("启用 UIAddOns 模块".loc)
                         }
                         Toggle(isOn: $ignoreJITOnLaunch) {
                             Text("Ignore JIT on Launching App")
@@ -628,23 +634,23 @@ struct LCSettingsView: View {
             backgroundKeepAlive.ensureActiveIfEnabled()
             refreshPairingStatusAsync()
             if !isViewAppeared {
-                guard sharedModel.selectedTab == .settings, let link = sharedModel.deepLink else { return }
-                sharedModel.deepLink = nil
+                guard sharedModel.selectedTab == "settings", let link = sharedModel.settingsDeepLink else { return }
+                sharedModel.settingsDeepLink = nil
                 handleURL(url: link)
                 isViewAppeared = true
             }
         }
         .onChange(of: sharedModel.selectedTab) { newTab in
-            if newTab == .settings {
+            if newTab == "settings" {
                 refreshPairingStatusAsync()
             }
         }
         .onChange(of: JITEnabler) { _ in
             refreshPairingStatusAsync()
         }
-        .onChange(of: sharedModel.deepLink) { link in
-            guard sharedModel.selectedTab == .settings, let link else { return }
-            sharedModel.deepLink = nil
+        .onChange(of: sharedModel.settingsDeepLink) { link in
+            guard sharedModel.selectedTab == "settings", let link else { return }
+            sharedModel.settingsDeepLink = nil
             handleURL(url: link)
         }
     }

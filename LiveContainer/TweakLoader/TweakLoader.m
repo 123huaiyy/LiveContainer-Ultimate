@@ -87,11 +87,9 @@ static void showDlerrAlert(NSString *error) {
  __attribute__((constructor))
 static void TweakLoaderConstructor(void) {
     const char *tweakFolderC = getenv("LC_TWEAKS_FOLDER_ROOT");
-    if (!tweakFolderC) tweakFolderC = getenv("LC_GLOBAL_TWEAKS_FOLDER");
     if (!tweakFolderC || !*tweakFolderC) return;
     NSURL *root = [NSURL fileURLWithPath:@(tweakFolderC) isDirectory:YES];
     unsetenv("LC_TWEAKS_FOLDER_ROOT");
-    unsetenv("LC_GLOBAL_TWEAKS_FOLDER");
     const char *mode = getenv("LC_HOST_TWEAK_MODE");
     BOOL host = mode != NULL;
     BOOL selfEnabled = host && (!strcmp(mode, "self") || !strcmp(mode, "both"));
