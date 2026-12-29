@@ -109,6 +109,85 @@ void LCPatchAddRPath(const char *path, struct mach_header_64 *header) {
     insertRPathCommand("@loader_path", header);
 }
 
+// Module imports operate only on a staged copy. A framework can contain a
+// universal binary, an existing rpath or no space after the load commands.
+static BOOL prepareTweakSlice(uint8_t *bytes, size_t size, BOOL willSign) {
+    if (size < sizeof(struct mach_header_64)) return NO;
+    struct mach_header_64 *header = (void *)bytes;
+    if (header->magic != MH_MAGIC_64 || header->cputype != CPU_TYPE_ARM64 || header->filetype != MH_DYLIB ||
+        header->sizeofcmds > size - sizeof(*header)) return NO;
+    const char *paths[] = {"@executable_path/../../Tweaks", "@loader_path"};
+    size_t cursor = sizeof(*header), end = cursor + header->sizeofcmds, firstData = size;
+    for (uint32_t i = 0; i < header->ncmds; ++i) {
+        if (end - cursor < sizeof(struct load_command)) return NO;
+        struct load_command *cmd = (void *)(bytes + cursor);
+        if (cmd->cmdsize < sizeof(*cmd) || cmd->cmdsize % 8 || cmd->cmdsize > end - cursor) return NO;
+        if (cmd->cmd == LC_SEGMENT_64) {
+            struct segment_command_64 *seg = (void *)cmd;
+            if (cmd->cmdsize < sizeof(*seg) || seg->nsects > (cmd->cmdsize - sizeof(*seg)) / sizeof(struct section_64)) return NO;
+            struct section_64 *sections = (void *)(seg + 1);
+            if (seg->fileoff) firstData = MIN(firstData, seg->fileoff);
+            for (uint32_t j = 0; j < seg->nsects; ++j) {
+                if (sections[j].offset) firstData = MIN(firstData, sections[j].offset);
+            }
+        } else if (cmd->cmd == LC_RPATH) {
+            struct rpath_command *rpath = (void *)cmd;
+            if (cmd->cmdsize < sizeof(*rpath) || rpath->path.offset >= cmd->cmdsize) return NO;
+            const char *path = (const char *)cmd + rpath->path.offset;
+            if (!memchr(path, 0, cmd->cmdsize - rpath->path.offset)) return NO;
+            for (int j = 0; j < 2; ++j) if (paths[j] && !strcmp(paths[j], path)) paths[j] = NULL;
+        }
+        cursor += cmd->cmdsize;
+    }
+    if (cursor != end || firstData < end || !header->ncmds) return NO;
+    // Do not invalidate an existing signature when LC cannot re-sign.
+    if (!willSign || firstData == size) return YES;
+    for (int i = 0; i < 2; ++i) {
+        if (!paths[i]) continue;
+        uint32_t length = rnd32((uint32_t)(sizeof(struct rpath_command) + strlen(paths[i]) + 1), 8);
+        if (length > firstData - end) continue;
+        for (size_t j = end; j < end + length; ++j) if (bytes[j]) return YES;
+        struct rpath_command *cmd = (void *)(bytes + end);
+        cmd->cmd = LC_RPATH;
+        cmd->cmdsize = length;
+        cmd->path.offset = sizeof(*cmd);
+        memcpy(cmd + 1, paths[i], strlen(paths[i]) + 1);
+        header->ncmds++;
+        header->sizeofcmds += length;
+        end += length;
+    }
+    return YES;
+}
+
+NSString *LCPrepareTweak(NSURL *executable, bool willSign) {
+    NSError *error = nil;
+    NSMutableData *data = [NSMutableData dataWithContentsOfURL:executable options:0 error:&error];
+    if (!data) return error.localizedDescription ?: @"Cannot read module";
+    uint8_t *bytes = data.mutableBytes;
+    size_t size = data.length;
+    BOOL compatible = NO;
+    if (size >= sizeof(struct fat_header) && ((struct fat_header *)bytes)->magic == FAT_CIGAM) {
+        struct fat_header *fat = (void *)bytes;
+        uint32_t count = OSSwapInt32(fat->nfat_arch);
+        struct fat_arch *arch = (void *)(fat + 1);
+        if (count > (size - sizeof(*fat)) / sizeof(*arch)) return @"Invalid universal binary";
+        for (uint32_t i = 0; i < count; ++i) {
+            if (OSSwapInt32(arch[i].cputype) != CPU_TYPE_ARM64) continue;
+            size_t offset = OSSwapInt32(arch[i].offset), length = OSSwapInt32(arch[i].size);
+            if (offset < sizeof(*fat) + count * sizeof(*arch) || offset % 8 || offset > size || length > size - offset ||
+                !prepareTweakSlice(bytes + offset, length, willSign)) return @"Invalid arm64 module";
+            compatible = YES;
+        }
+    } else {
+        compatible = prepareTweakSlice(bytes, size, willSign);
+    }
+    if (!compatible) return @"Expected an arm64 dynamic library";
+    if (willSign && ![data writeToURL:executable options:NSDataWritingAtomic error:&error]) {
+        return error.localizedDescription ?: @"Cannot prepare module";
+    }
+    return nil;
+}
+
 int LCPatchExecSlice(const char *path, struct mach_header_64 *header, bool doInject) {
     uint8_t *imageHeaderPtr = (uint8_t*)header + sizeof(struct mach_header_64);
     int ans = 0;

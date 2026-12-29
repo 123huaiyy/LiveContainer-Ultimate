@@ -10,61 +10,47 @@ import LocalAuthentication
 extension LCUtils {
     public static let appGroupUserDefault = UserDefaults.init(suiteName: LCSharedUtils.appGroupID()) ?? UserDefaults.standard
     
-    public static func signTweaks(tweakFolderUrl: URL, force : Bool = false, progressHandler : ((Progress) -> Void)? = nil) async throws {
+    public static func signTweaks(tweakFolderUrl: URL, force : Bool = false, recursive: Bool = false, progressHandler : ((Progress) -> Void)? = nil) async throws {
         guard LCSharedUtils.certificatePassword() != nil else {
             return
         }
         let fm = FileManager.default
-        // a disabled folder is renamed to .disabled; skip it, it gets signed again once re-enabled
-        if !fm.fileExists(atPath: tweakFolderUrl.path) {
-            let disabledUrl = tweakFolderUrl.deletingLastPathComponent().appendingPathComponent(tweakFolderUrl.lastPathComponent + ".disabled")
-            if fm.fileExists(atPath: disabledUrl.path) {
+        // Keep signing in sync with TweakLoader: never traverse special
+        // directories from the root, and sign framework executables just once.
+        var filesToSign: [URL] = []
+        func collect(_ url: URL, descend: Bool) throws {
+            let name = url.lastPathComponent
+            guard !name.hasPrefix("."), !name.hasSuffix(LCTweakItem.disabledSuffix),
+                  name != "TweakLoader.dylib" else { return }
+            let type = try fm.attributesOfItem(atPath: url.path)[.type] as? FileAttributeType
+            let binary: URL
+            if type == .typeDirectory && name.hasSuffix(".framework") {
+                guard let executable = Bundle(url: url)?.executableURL,
+                      executable.deletingLastPathComponent().standardizedFileURL.path == url.standardizedFileURL.path,
+                      try executable.resourceValues(forKeys: [.fileResourceTypeKey]).fileResourceType == .regular else {
+                    // An unrelated broken framework must not prevent all apps from starting.
+                    if url != tweakFolderUrl && !force { return }
+                    throw CocoaError(.fileReadCorruptFile, userInfo: [NSFilePathErrorKey: url.path])
+                }
+                binary = executable
+            } else if type == .typeDirectory && descend {
+                for child in try fm.contentsOfDirectory(at: url, includingPropertiesForKeys: nil, options: .skipsHiddenFiles) {
+                    try collect(child, descend: recursive)
+                }
+                return
+            } else if type == .typeRegular && name.hasSuffix(".dylib") {
+                binary = url
+            } else {
                 return
             }
+            if force || !checkCodeSignature((binary.path as NSString).utf8String) {
+                filesToSign.append(binary)
+            }
         }
-        var isFolder :ObjCBool = false
-        if(fm.fileExists(atPath: tweakFolderUrl.path, isDirectory: &isFolder) && !isFolder.boolValue) {
-            return
-        }
-        
-        // check if re-sign is needed
-        // if signature is invalid, we need to re-sign. dylib and framework's main binary are supported
-        let fileURLs = try fm.contentsOfDirectory(at: tweakFolderUrl, includingPropertiesForKeys: nil)
+        guard fm.fileExists(atPath: tweakFolderUrl.path) else { return }
+        try collect(tweakFolderUrl, descend: true)
+        guard !filesToSign.isEmpty else { return }
 
-        var filesToSign: [URL] = []
-        
-        for fileURL in fileURLs {
-            var fileURL = fileURL
-            let attributes = try fm.attributesOfItem(atPath: fileURL.path)
-            let fileType = attributes[.type] as? FileAttributeType
-            if(fileType != FileAttributeType.typeDirectory && fileType != FileAttributeType.typeRegular) {
-                continue
-            }
-            let name = fileURL.lastPathComponent
-            let baseName = name.hasSuffix(".disabled") ? String(name.dropLast(".disabled".count)) : name
-            if(fileType == FileAttributeType.typeDirectory) {
-                if(!baseName.hasSuffix(".framework")) {
-                    continue
-                }
-                guard let frameworkBundle = Bundle(url: fileURL), let executableURL = frameworkBundle.executableURL else {
-                    continue
-                }
-                fileURL = executableURL
-            } else if (fileType == FileAttributeType.typeRegular && !baseName.hasSuffix(".dylib")) {
-                continue
-            }
-
-            if !force, checkCodeSignature((fileURL.path as NSString).utf8String) {
-                continue;
-            }
-            
-            filesToSign.append(fileURL)
-        }
-        
-        if filesToSign.isEmpty {
-            return
-        }
-        
         for fileURL in filesToSign {
             LCPatchAppBundleFixupARM64eSlice(fileURL)
         }
@@ -76,11 +62,11 @@ extension LCUtils {
                     return
                 }
                 
-                guard let error else {
-                    c.resume()
-                    return
+                if let error {
+                    c.resume(throwing: error)
+                } else {
+                    c.resume(throwing: "lc.tweakView.signFailed".loc)
                 }
-                c.resume(throwing: error)
             }
             if let progress {
                 progressHandler?(progress)

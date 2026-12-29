@@ -87,6 +87,7 @@ struct LCSettingsView: View {
     @State var store : Store = .Unknown
     
     @AppStorage("LCLoadTweaksToSelf") var injectToLCItelf = false
+    @AppStorage("LCAddOnsEnabled") var addOnsEnabled = true
     @AppStorage(LCBuiltInModulesManager.animeThemeEnabledKey) var builtInAnimeThemeEnabled = true
     @AppStorage(LCBuiltInModulesManager.modHubEnabledKey) var builtInModHubEnabled = true
     @AppStorage("LCIgnoreJITOnLaunch") var ignoreJITOnLaunch = false
@@ -492,6 +493,9 @@ struct LCSettingsView: View {
                     Section {
                         Toggle(isOn: $injectToLCItelf) {
                             Text("lc.settings.injectLCItself".loc)
+                        }
+                        Toggle(isOn: $addOnsEnabled) {
+                            Text("启用 UIAddOns 模块".loc)
                         }
                         Toggle(isOn: $ignoreJITOnLaunch) {
                             Text("Ignore JIT on Launching App")

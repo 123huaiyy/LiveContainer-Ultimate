@@ -461,28 +461,23 @@ class LCAppModel: ObservableObject, Hashable, Identifiable {
             }
         }
         
-        // sign its tweak
-        guard let tweakFolder = appInfo.tweakFolder else {
-            return
-        }
-        
-        let tweakFolderUrl : URL
-        if(appInfo.isShared) {
-            tweakFolderUrl = LCPath.lcGroupTweakPath.appendingPathComponent(tweakFolder)
-        } else {
-            tweakFolderUrl = LCPath.tweakPath.appendingPathComponent(tweakFolder)
-        }
-        try await LCUtils.signTweaks(tweakFolderUrl: tweakFolderUrl, force: force) { p in
-            Task{ await MainActor.run {
+        // Sign the selected folder plus both legacy and new global locations.
+        guard !appInfo.dontInjectTweakLoader else { return }
+        let root = appInfo.isShared ? LCPath.lcGroupTweakPath : LCPath.tweakPath
+        let observe: (Progress) -> Void = { p in
+            Task { await MainActor.run {
                 self.isSigningInProgress = true
             }}
         }
-        
-        // sign global tweak
-        try await LCUtils.signTweaks(tweakFolderUrl: LCPath.tweakPath, force: force) { p in
-            Task{ await MainActor.run {
-                self.isSigningInProgress = true
-            }}
+        if let tweakFolder = appInfo.tweakFolder, !tweakFolder.isEmpty,
+           tweakFolder != "global", tweakFolder != "UIAddOns" {
+            try await LCUtils.signTweaks(tweakFolderUrl: root.appendingPathComponent(tweakFolder), force: force,
+                                         recursive: true, progressHandler: observe)
+        }
+        try await LCUtils.signTweaks(tweakFolderUrl: root, force: force, progressHandler: observe)
+        let global = root.appendingPathComponent("global", isDirectory: true)
+        if FileManager.default.fileExists(atPath: global.path) {
+            try await LCUtils.signTweaks(tweakFolderUrl: global, force: force, progressHandler: observe)
         }
     }
 

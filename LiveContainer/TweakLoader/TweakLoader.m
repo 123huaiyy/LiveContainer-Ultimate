@@ -14,10 +14,13 @@ static NSString *loadTweakAtURL(NSURL *url) {
         NSURL* infoPlistURL = [url URLByAppendingPathComponent:@"Info.plist"];
         NSDictionary* infoDict = [NSDictionary dictionaryWithContentsOfURL:infoPlistURL];
         NSString* binary = infoDict[@"CFBundleExecutable"];
-        if(!binary || ![binary isKindOfClass:NSString.class]) {
+        if (![binary isKindOfClass:NSString.class] || !binary.length || ![binary isEqualToString:binary.lastPathComponent] || [binary hasPrefix:@"."]) {
             return [NSString stringWithFormat:@"Unable to load %@: Unable to read Info.Plist", tweak];
         }
         tweakPath = [[url URLByAppendingPathComponent:binary] path];
+        if (![[NSFileManager.defaultManager attributesOfItemAtPath:tweakPath error:nil].fileType isEqualToString:NSFileTypeRegular]) {
+            return [NSString stringWithFormat:@"Missing executable in %@", tweak];
+        }
     }
     
     void *handle = dlopen(tweakPath.UTF8String, RTLD_LAZY | RTLD_GLOBAL);
@@ -34,25 +37,30 @@ static NSString *loadTweakAtURL(NSURL *url) {
     }
 }
 
-static void loadTweaksRecursively(NSURL *folderURL, NSMutableArray *errors) {
-    NSArray<NSURL *> *items = [NSFileManager.defaultManager contentsOfDirectoryAtURL:folderURL includingPropertiesForKeys:@[NSURLIsDirectoryKey] options:0 error:nil];
-    for (NSURL *fileURL in items) {
-        NSString *name = fileURL.lastPathComponent;
-        if ([name hasSuffix:@".disabled"]) {
-            NSLog(@"Skipping disabled tweak %@", name);
+// The root, global and UIAddOns directories are flat. Only per-app folders
+// support subdirectories. Never follow a symlink into another module directory.
+static void collectTweaks(NSURL *folder, BOOL recursive, NSMutableArray<NSURL *> *items,
+                          NSMutableSet<NSString *> *seen) {
+    NSFileManager *fm = NSFileManager.defaultManager;
+    if (![[fm attributesOfItemAtPath:folder.path error:nil].fileType isEqualToString:NSFileTypeDirectory]) return;
+    NSArray<NSURL *> *urls = [fm contentsOfDirectoryAtURL:folder includingPropertiesForKeys:@[NSURLFileResourceTypeKey]
+                                                  options:NSDirectoryEnumerationSkipsHiddenFiles error:nil];
+    for (NSURL *url in urls) {
+        NSString *name = url.lastPathComponent;
+        if ([name hasSuffix:@".disabled"] || [name isEqualToString:@"TweakLoader.dylib"]) continue;
+        NSString *type = nil;
+        [url getResourceValue:&type forKey:NSURLFileResourceTypeKey error:nil];
+        if ([type isEqualToString:NSURLFileResourceTypeDirectory]) {
+            if (![name hasSuffix:@".framework"]) {
+                if (recursive) collectTweaks(url, YES, items, seen);
+                continue;
+            }
+        } else if (![type isEqualToString:NSURLFileResourceTypeRegular] || ![name hasSuffix:@".dylib"]) {
             continue;
         }
-        NSNumber *isDirectory = nil;
-        [fileURL getResourceValue:&isDirectory forKey:NSURLIsDirectoryKey error:nil];
-        // a .framework is a directory but loads as a single tweak
-        if (isDirectory.boolValue && ![name hasSuffix:@".framework"]) {
-            loadTweaksRecursively(fileURL, errors);
-        } else {
-            NSString *error = loadTweakAtURL(fileURL);
-            if (error) {
-                [errors addObject:error];
-            }
-        }
+        if ([seen containsObject:name]) continue;
+        [seen addObject:name];
+        [items addObject:url];
     }
 }
 
@@ -77,27 +85,51 @@ static void showDlerrAlert(NSString *error) {
 }
 
  __attribute__((constructor))
-static void TweakLoaderConstructor() {
-    const char *tweakFolderC = getenv("LC_GLOBAL_TWEAKS_FOLDER");
-    NSString *globalTweakFolder = @(tweakFolderC);
+static void TweakLoaderConstructor(void) {
+    const char *tweakFolderC = getenv("LC_TWEAKS_FOLDER_ROOT");
+    if (!tweakFolderC) tweakFolderC = getenv("LC_GLOBAL_TWEAKS_FOLDER");
+    if (!tweakFolderC || !*tweakFolderC) return;
+    NSURL *root = [NSURL fileURLWithPath:@(tweakFolderC) isDirectory:YES];
+    unsetenv("LC_TWEAKS_FOLDER_ROOT");
     unsetenv("LC_GLOBAL_TWEAKS_FOLDER");
-    
-    if([NSUserDefaults.guestAppInfo[@"dontInjectTweakLoader"] boolValue]) {
-        // don't load any tweak since tweakloader is loaded after all initializers
-        NSLog(@"Skip loading tweaks");
-        return;
-    }
-    
+    const char *mode = getenv("LC_HOST_TWEAK_MODE");
+    BOOL host = mode != NULL;
+    BOOL selfEnabled = host && (!strcmp(mode, "self") || !strcmp(mode, "both"));
+    BOOL addOns = host && (!strcmp(mode, "addons") || !strcmp(mode, "both"));
+    unsetenv("LC_HOST_TWEAK_MODE");
+    NSDictionary *guest = NSUserDefaults.guestAppInfo;
+    if ([guest[@"dontInjectTweakLoader"] boolValue]) return;
+
     NSMutableArray *errors = [NSMutableArray new];
-    
-    NSArray<NSURL *> *globalTweaks = [NSFileManager.defaultManager contentsOfDirectoryAtURL:[NSURL fileURLWithPath:globalTweakFolder]
-    includingPropertiesForKeys:@[] options:0 error:nil];
-    NSString *tweakFolderName = NSUserDefaults.guestAppInfo[@"LCTweakFolder"];
-    
-    if([globalTweaks count] <= 1 && tweakFolderName.length == 0) {
-        // nothing to load
-        return;
+    NSMutableArray<NSURL *> *tweaks = [NSMutableArray array];
+    NSMutableSet<NSString *> *seen = [NSMutableSet set];
+    if (host) {
+        // The built-in copies have their own enable switches and initialization.
+        for (NSString *name in @[@"LCModHub.dylib", @"LCAnimeTheme.dylib", @"LCQuickSwitcher.dylib", @"LCSourceManagerAddOn.dylib"]) {
+            NSString *path = [NSUserDefaults.lcMainBundle.privateFrameworksPath stringByAppendingPathComponent:name];
+            if ([NSFileManager.defaultManager fileExistsAtPath:path]) [seen addObject:name];
+        }
     }
+    // A selected app's own copy wins by name. Load it after the other
+    // globals so dependencies from those directories are already available.
+    NSMutableArray<NSURL *> *appTweaks = [NSMutableArray array];
+    NSString *selected = guest[@"LCTweakFolder"];
+    if (!host && [selected isKindOfClass:NSString.class] && selected.length &&
+        [selected isEqualToString:selected.lastPathComponent] && ![selected hasPrefix:@"."] &&
+        ![selected hasSuffix:@".disabled"] && ![selected hasSuffix:@".framework"] &&
+        ![selected.lowercaseString isEqualToString:@"uiaddons"] && ![selected isEqualToString:@"global"]) {
+        collectTweaks([root URLByAppendingPathComponent:selected], YES, appTweaks, seen);
+    }
+    if (addOns) collectTweaks([root URLByAppendingPathComponent:@"UIAddOns"], NO, tweaks, seen);
+    if (!host || selfEnabled) {
+        collectTweaks([root URLByAppendingPathComponent:@"global"], NO, tweaks, seen);
+        // The LC module picker and older releases install global modules here.
+        if (host || (!NSUserDefaults.isSideStore && !NSUserDefaults.isStikDebug)) {
+            collectTweaks(root, NO, tweaks, seen);
+        }
+    }
+    [tweaks addObjectsFromArray:appTweaks];
+    if (!tweaks.count) return;
 
     // Load CydiaSubstrate
     const char *lcMainBundlePath;
@@ -108,36 +140,14 @@ static void TweakLoaderConstructor() {
     }
     char substratePath[PATH_MAX];
     snprintf(substratePath, sizeof(substratePath), "%s/Frameworks/CydiaSubstrate.framework/CydiaSubstrate", lcMainBundlePath);
-    dlopen(substratePath, RTLD_LAZY | RTLD_GLOBAL);
-    const char *substrateError = dlerror();
-    if (substrateError) {
-        [errors addObject:@(substrateError)];
+    if (!dlopen(substratePath, RTLD_LAZY | RTLD_GLOBAL)) {
+        const char *substrateError = dlerror();
+        if (substrateError) [errors addObject:@(substrateError)];
     }
 
-    // Load global tweaks
-    NSLog(@"Loading tweaks from the global folder");
-
-    for (NSURL *fileURL in globalTweaks) {
-        NSString *name = fileURL.lastPathComponent;
-        if ([name isEqualToString:@"TweakLoader.dylib"]) {
-            // skip loading myself
-            continue;
-        }
-        if ([name hasSuffix:@".disabled"]) {
-            NSLog(@"Skipping disabled global tweak %@", name);
-            continue;
-        }
-        NSString *error = loadTweakAtURL(fileURL);
-        if (error) {
-            [errors addObject:error];
-        }
-    }
-
-    // Load selected tweak folder, recursively
-    if (tweakFolderName.length > 0) {
-        NSLog(@"Loading tweaks from the selected folder");
-        NSString *tweakFolder = [globalTweakFolder stringByAppendingPathComponent:tweakFolderName];
-        loadTweaksRecursively([NSURL fileURLWithPath:tweakFolder], errors);
+    for (NSURL *url in tweaks) {
+        NSString *error = loadTweakAtURL(url);
+        if (error) [errors addObject:error];
     }
 
     if (errors.count > 0) {

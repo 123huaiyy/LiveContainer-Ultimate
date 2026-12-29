@@ -183,16 +183,25 @@ jobs:
         uses: actions/cache@v4
         with:
           path: dist/builtin-modules
-          key: builtin-modules-lcat-144-lcmh-163-lcqs-110-v1
+          key: builtin-modules-lcat-4e97764-lcmh-163-lcqs-110-system-${{ hashFiles('scripts/LCAnimeTheme-system.patch') }}
 
-      - name: Fetch Built-in Module Release Artifacts
+      - name: Check out LCAnimeTheme v1.4.4 sources
+        if: steps.modules-cache.outputs.cache-hit != 'true'
+        uses: actions/checkout@v4
+        with:
+          repository: 123huaiyy/LCAnimeTheme
+          ref: 4e97764290a2bed54e6e41e8ed838daf9d0a50bc
+          path: dist/theme-src
+          persist-credentials: false
+
+      - name: Build system appearance support and fetch remaining modules
         if: steps.modules-cache.outputs.cache-hit != 'true'
         run: |
+          set -euo pipefail
           mkdir -p dist/builtin-modules
-          curl -fsSL -o dist/builtin-modules/LCAnimeTheme.dylib \
-            "https://github.com/123huaiyy/LCAnimeTheme/releases/download/v1.4.4/LCAnimeTheme.dylib"
-          curl -fsSL -o dist/builtin-modules/KanameRana_Default.lctheme \
-            "https://github.com/123huaiyy/LCAnimeTheme/releases/download/v1.4.4/KanameRana_Default.lctheme"
+          git -C dist/theme-src apply "$GITHUB_WORKSPACE/scripts/LCAnimeTheme-system.patch"
+          DEVELOPER_DIR="$(xcode-select -p)" bash dist/theme-src/scripts/build.sh
+          cp dist/theme-src/dist/{LCAnimeTheme.dylib,KanameRana_Default.lctheme} dist/builtin-modules/
           curl -fsSL -o dist/builtin-modules/LCModHub.dylib \
             "https://github.com/123huaiyy/LCModHub/releases/download/v1.6.3/LCModHub.dylib"
           curl -fsSL -o dist/builtin-modules/LCQuickSwitcher.dylib \

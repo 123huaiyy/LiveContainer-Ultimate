@@ -1,0 +1,254 @@
+diff --git a/Sources/LCATAppCells.m b/Sources/LCATAppCells.m
+--- a/Sources/LCATAppCells.m
++++ b/Sources/LCATAppCells.m
+@@ -22,7 +22,7 @@
+ }
+
+ static UIColor *LCATAdaptiveDesktopLabelColor(LCATSettingsStore *settings, BOOL isDarkWall) {
+-    if (settings.customTextColorHex.length > 0) {
++    if (!settings.followsSystemAppearance && settings.customTextColorHex.length > 0) {
+         return [settings resolvedTextColor];
+     }
+     if (isDarkWall) {
+diff --git a/Sources/LCATEntry.m b/Sources/LCATEntry.m
+--- a/Sources/LCATEntry.m
++++ b/Sources/LCATEntry.m
+@@ -124,6 +124,8 @@
+ static void LCATDiscoveryTick(BOOL forceSync) {
+     if (UIApplication.sharedApplication.applicationState == UIApplicationStateBackground) return;
+
++    // Also called on scene activation and by the existing foreground guard.
++    [[LCATSettingsStore shared] refreshSystemAppearance];
+     NSHashTable<LCATLauncherViewController *> *visibleLaunchers = [NSHashTable weakObjectsHashTable];
+     BOOL multitaskGuestOnScreen = NO;
+     BOOL builtInManaged = LCATIsBuiltInHostManaged();
+diff --git a/Sources/LCATSettingsViewController.m b/Sources/LCATSettingsViewController.m
+--- a/Sources/LCATSettingsViewController.m
++++ b/Sources/LCATSettingsViewController.m
+@@ -295,7 +295,7 @@
+
+ - (NSInteger)tableView:(UITableView *)tableView numberOfRowsInSection:(NSInteger)section {
+     switch (section) {
+-        case 0: return 5;  // Preset selector / Primary color / Text color / Card border color / Rana decor toggle
++        case 0: return [LCATSettingsStore shared].followsSystemAppearance ? 4 : 6;
+         case 1: return 11; // Portrait bg / Landscape bg / Blur / Brightness / Opacity / Scale / OffsetX / OffsetY / Crop / Parallax / Clear bg
+         case 2: return 26; // Layout / LandscapePolicy / LandscapeLayout / Density / Columns / IconSize / Spacing / CornerStyle / CornerRadius / NaturalShadow / IconBorder / IconHighlight / SmartNormalize / MinimalDotBadge / BgReadability / IconGlow / CardOpacity / ShowNames / FontFamily / FontSize / ShowJIT / PerGameAutoTheme / SortMode / CategoryBar / AutoAccent / OpenDetailOnTap
+         case 3: return 9;  // LiquidGlass / Native iOS26 Glass / Intensity / NavStyle / ButtonStyle / PopupStyle / GlobalBars / BeautifyOtherPages / StatusPill
+@@ -393,6 +393,13 @@
+     NSInteger sec = indexPath.section, row = indexPath.row;
+
+     if (sec == 0) {
++        if (row == 0) return [self switchCellTitle:@"跟随系统外观" value:s.followsSystemAppearance tag:140 action:@selector(switchChanged:)];
++        if (s.followsSystemAppearance) {
++            if (row == 1) return [self valueCellTitle:@"浅色主题" detail:[s systemPresetForDark:NO].displayName colorDot:nil];
++            if (row == 2) return [self valueCellTitle:@"深色主题" detail:[s systemPresetForDark:YES].displayName colorDot:nil];
++            return [self switchCellTitle:@"要乐奈（Kaname Rāna）元素装饰" value:s.ranaDecorationsEnabled tag:100 action:@selector(switchChanged:)];
++        }
++        row--;
+         if (row == 0) return [self valueCellTitle:@"切换内置二次元主题（9 套）" detail:s.activePreset.displayName colorDot:nil];
+         if (row == 1) return [self valueCellTitle:@"全局主题主色" detail:s.customPrimaryColorHex ?: @"跟随预设" colorDot:[s resolvedPrimaryColor]];
+         if (row == 2) return [self valueCellTitle:@"全局文字颜色" detail:s.customTextColorHex ?: @"跟随预设" colorDot:[s resolvedTextColor]];
+@@ -535,6 +542,15 @@
+     LCATSettingsStore *s = [LCATSettingsStore shared];
+     BOOL on = sw.on;
+     switch (sw.tag) {
++        case 140:
++            if (on) {
++                s.lightPresetId = [s systemPresetForDark:NO].presetId;
++                s.darkPresetId = [s systemPresetForDark:YES].presetId;
++            }
++            s.followsSystemAppearance = on;
++            [s saveAndNotify];
++            [self.tableView reloadData];
++            return;
+         case 100: s.ranaDecorationsEnabled = on; break;
+         case 101: s.parallaxEnabled = on; break;
+         case 102: s.iconBorderEnabled = on; break;
+@@ -669,7 +685,13 @@
+     NSInteger sec = indexPath.section, row = indexPath.row;
+
+     if (sec == 0) {
+-        if (row == 0) [self showPresetPicker];
++        if (row == 0) return;
++        if (s.followsSystemAppearance) {
++            if (row == 1 || row == 2) [self showPresetPickerForStyle:row == 2 ? UIUserInterfaceStyleDark : UIUserInterfaceStyleLight];
++            return;
++        }
++        row--;
++        if (row == 0) [self showPresetPickerForStyle:UIUserInterfaceStyleUnspecified];
+         else if (row == 1) [self pickColorForTarget:LCATColorTargetPrimary title:@"全局主题主色"];
+         else if (row == 2) [self pickColorForTarget:LCATColorTargetText title:@"全局文字颜色"];
+         else if (row == 3) [self pickColorForTarget:LCATColorTargetCardBorder title:@"卡片边框颜色"];
+@@ -816,13 +838,25 @@
+     [self presentViewController:sheet animated:YES completion:nil];
+ }
+
+-- (void)showPresetPicker {
+-    UIAlertController *sheet = [UIAlertController alertControllerWithTitle:@"内置二次元主题（9 套）" message:@"选择后立即生效，无需重启" preferredStyle:UIAlertControllerStyleActionSheet];
++- (void)showPresetPickerForStyle:(UIUserInterfaceStyle)style {
++    BOOL manual = style == UIUserInterfaceStyleUnspecified;
++    BOOL dark = style == UIUserInterfaceStyleDark;
++    NSString *title = manual ? @"内置二次元主题（9 套）" : (dark ? @"深色主题" : @"浅色主题");
++    NSString *hint = manual ? @"选择后立即生效，无需重启" : @"系统使用对应外观时自动切换。关闭跟随可恢复手动配色。";
++    UIAlertController *sheet = [UIAlertController alertControllerWithTitle:title message:hint preferredStyle:UIAlertControllerStyleActionSheet];
+     for (LCATThemePreset *p in [LCATThemePreset allPresets]) {
++        if (!manual && p.isDark != dark) continue;
+         NSString *label = [NSString stringWithFormat:@"%@ — %@", p.displayName, p.subtitle];
+         [sheet addAction:[UIAlertAction actionWithTitle:label style:UIAlertActionStyleDefault handler:^(UIAlertAction *a) {
+             LCATHapticImpact(UIImpactFeedbackStyleMedium, 0.7);
+-            [[LCATSettingsStore shared] applyPresetWithId:p.presetId];
++            LCATSettingsStore *store = [LCATSettingsStore shared];
++            if (manual) {
++                [store applyPresetWithId:p.presetId];
++            } else {
++                if (dark) store.darkPresetId = p.presetId;
++                else store.lightPresetId = p.presetId;
++                [store saveAndNotify];
++            }
+             [self.tableView reloadData];
+             [self.previewHeader refreshPreview];
+         }]];
+diff --git a/Sources/LCATThemeModel.h b/Sources/LCATThemeModel.h
+--- a/Sources/LCATThemeModel.h
++++ b/Sources/LCATThemeModel.h
+@@ -157,6 +157,11 @@
+
+ // Active Theme
+ @property (nonatomic, copy) NSString *activePresetId;
++@property (nonatomic) BOOL followsSystemAppearance;
++@property (nonatomic, copy) NSString *lightPresetId;
++@property (nonatomic, copy) NSString *darkPresetId;
++- (LCATThemePreset *)systemPresetForDark:(BOOL)dark;
++- (void)refreshSystemAppearance;
+ @property (nonatomic, copy, nullable) NSString *customPrimaryColorHex;
+ @property (nonatomic, copy, nullable) NSString *customTextColorHex;
+ @property (nonatomic, copy, nullable) NSString *customCardBorderColorHex;
+diff --git a/Sources/LCATThemeModel.m b/Sources/LCATThemeModel.m
+--- a/Sources/LCATThemeModel.m
++++ b/Sources/LCATThemeModel.m
+@@ -200,6 +200,7 @@
+ @end
+
+ @interface LCATSettingsStore ()
++@property (nonatomic) BOOL systemIsDark;
+ @property (nonatomic, strong) NSMutableDictionary<NSString *, LCATGameCustomConfig *> *gameConfigCache;
+ @end
+
+@@ -226,6 +227,9 @@
+
+ - (void)loadDefaultsInMemory {
+     self.activePresetId = @"rana_matcha";
++    self.followsSystemAppearance = NO;
++    self.lightPresetId = @"";
++    self.darkPresetId = @"";
+     self.customPrimaryColorHex = nil;
+     self.customTextColorHex = nil;
+     self.customCardBorderColorHex = nil;
+@@ -370,6 +374,9 @@
+     if (![d isKindOfClass:NSDictionary.class]) return;
+
+     self.activePresetId = LCATOptStr(d, @"activePresetId", self.activePresetId);
++    self.followsSystemAppearance = LCATOptBool(d, @"followsSystemAppearance", NO);
++    self.lightPresetId = LCATOptStr(d, @"lightPresetId", @"");
++    self.darkPresetId = LCATOptStr(d, @"darkPresetId", @"");
+     self.customPrimaryColorHex = LCATOptStr(d, @"customPrimaryColorHex", nil);
+     self.customTextColorHex = LCATOptStr(d, @"customTextColorHex", nil);
+     self.customCardBorderColorHex = LCATOptStr(d, @"customCardBorderColorHex", nil);
+@@ -528,6 +535,9 @@
+ - (NSDictionary *)serializedDictionary {
+     NSMutableDictionary *d = [NSMutableDictionary dictionary];
+     d[@"activePresetId"] = self.activePresetId ?: @"rana_matcha";
++    d[@"followsSystemAppearance"] = @(self.followsSystemAppearance);
++    d[@"lightPresetId"] = self.lightPresetId ?: @"";
++    d[@"darkPresetId"] = self.darkPresetId ?: @"";
+     if (self.customPrimaryColorHex.length) d[@"customPrimaryColorHex"] = self.customPrimaryColorHex;
+     if (self.customTextColorHex.length) d[@"customTextColorHex"] = self.customTextColorHex;
+     if (self.customCardBorderColorHex.length) d[@"customCardBorderColorHex"] = self.customCardBorderColorHex;
+@@ -631,7 +641,26 @@
+     return d;
+ }
+
++// Read the screen, since the themed window and SwiftUI can both override
++// their own style. A system change never rewrites a user's saved colors.
++- (BOOL)readSystemAppearance {
++    if (!self.followsSystemAppearance || !NSThread.isMainThread) return NO;
++    UIUserInterfaceStyle style = UIScreen.mainScreen.traitCollection.userInterfaceStyle;
++    if (style == UIUserInterfaceStyleUnspecified) return NO;
++    BOOL dark = style == UIUserInterfaceStyleDark;
++    if (dark == self.systemIsDark) return NO;
++    self.systemIsDark = dark;
++    return YES;
++}
++
++- (void)refreshSystemAppearance {
++    if (![self readSystemAppearance]) return;
++    [self syncHostThemeDefaults];
++    [NSNotificationCenter.defaultCenter postNotificationName:LCATSettingsDidChangeNotification object:self];
++}
++
+ - (void)syncHostThemeDefaults {
++    [self readSystemAppearance];
+     NSUserDefaults *ud = NSUserDefaults.standardUserDefaults;
+     LCATThemePreset *p = [self activePreset];
+     [ud setObject:[LCATSettingsStore hexFromColor:[self resolvedPrimaryColor]] forKey:@"LCATMirrorPrimaryHex"];
+@@ -662,6 +691,8 @@
+
+ - (void)applyPresetWithId:(NSString *)presetId {
+     LCATThemePreset *p = [LCATThemePreset presetForId:presetId];
++    // Explicit theme pack imports select a manual theme.
++    self.followsSystemAppearance = NO;
+     self.activePresetId = p.presetId;
+     self.customPrimaryColorHex = nil;
+     self.customTextColorHex = nil;
+@@ -672,12 +703,20 @@
+     [self saveAndNotify];
+ }
+
++- (LCATThemePreset *)systemPresetForDark:(BOOL)dark {
++    NSString *key = dark ? self.darkPresetId : self.lightPresetId;
++    LCATThemePreset *p = [LCATThemePreset presetForId:key.length ? key : self.activePresetId];
++    if (p.isDark == dark) return p;
++    return [LCATThemePreset presetForId:dark ? @"star_sea" : @"rana_matcha"];
++}
++
+ - (LCATThemePreset *)activePreset {
++    if (self.followsSystemAppearance) return [self systemPresetForDark:self.systemIsDark];
+     return [LCATThemePreset presetForId:self.activePresetId];
+ }
+
+ - (UIColor *)resolvedPrimaryColor {
+-    if (self.customPrimaryColorHex.length) {
++    if (!self.followsSystemAppearance && self.customPrimaryColorHex.length) {
+         return [LCATSettingsStore colorFromHex:self.customPrimaryColorHex fallback:self.activePreset.primaryColor];
+     }
+     return self.activePreset.primaryColor;
+@@ -687,7 +726,7 @@
+ - (UIColor *)resolvedAccentColor { return self.activePreset.accentColor; }
+
+ - (UIColor *)resolvedTextColor {
+-    if (self.customTextColorHex.length) {
++    if (!self.followsSystemAppearance && self.customTextColorHex.length) {
+         return [LCATSettingsStore colorFromHex:self.customTextColorHex fallback:self.activePreset.textColor];
+     }
+     return self.activePreset.textColor;
+@@ -696,7 +735,7 @@
+ - (UIColor *)resolvedSecondaryTextColor { return self.activePreset.secondaryTextColor; }
+
+ - (UIColor *)resolvedCardBorderColor {
+-    if (self.customCardBorderColorHex.length) {
++    if (!self.followsSystemAppearance && self.customCardBorderColorHex.length) {
+         return [LCATSettingsStore colorFromHex:self.customCardBorderColorHex fallback:self.activePreset.cardBorderColor];
+     }
+     return self.activePreset.cardBorderColor;
+diff --git a/Sources/LCATThemePackManager.m b/Sources/LCATThemePackManager.m
+--- a/Sources/LCATThemePackManager.m
++++ b/Sources/LCATThemePackManager.m
+@@ -285,7 +285,7 @@
+     manifest[@"author"] = author.length ? author : @"LCAnimeTheme User";
+     manifest[@"version"] = LCAT_VERSION;
+     manifest[@"description"] = @"由 LCAnimeTheme 导出的主题包";
+-    manifest[@"themePresetId"] = store.activePresetId ?: @"rana_matcha";
++    manifest[@"themePresetId"] = store.activePreset.presetId ?: @"rana_matcha";
+     manifest[@"layoutMode"] = @(store.layoutMode == LCATLayoutModeNativeList ? LCATLayoutModeAnimeCard : store.layoutMode);
+
+     manifest[@"colors"] = @{
