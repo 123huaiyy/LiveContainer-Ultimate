@@ -305,6 +305,9 @@ def verify_ipa(path: str, edition: str) -> None:
             assert switcher_bin[:4] in (b"\xcf\xfa\xed\xfe", b"\xca\xfe\xba\xbe"), "Invalid Mach-O header in LCQuickSwitcher.dylib"
             assert b"1.4.4" in theme_bin, "LCAnimeTheme.dylib missing v1.4.4 version marker!"
             assert all(key in theme_bin for key in (b"followsSystemAppearance", b"lightPresetId", b"darkPresetId")), "LCAnimeTheme.dylib missing system appearance support!"
+            # Reject the old startup-time reader, including accidental reuse of the previous dylib.
+            assert b"readSystemAppearance\0" not in theme_bin, "ThemeMod still contains the early appearance reader"
+            assert b"refreshSystemAppearanceFromScreen:\0" in theme_bin, "ThemeMod missing scene-based appearance refresh"
             assert b"LCUltimateBuiltInHostManaged" in theme_bin, "LCAnimeTheme.dylib missing Frame-0 host-managed support!"
             assert b"LCUltimateBuiltInModHubEnabled" in modhub_bin, "LCModHub.dylib missing host-managed toggle support!"
             assert b"1.6.3" in modhub_bin, "LCModHub.dylib missing v1.6.3 version marker!"

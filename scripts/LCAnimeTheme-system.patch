@@ -13,15 +13,26 @@ diff --git a/Sources/LCATAppCells.m b/Sources/LCATAppCells.m
 diff --git a/Sources/LCATEntry.m b/Sources/LCATEntry.m
 --- a/Sources/LCATEntry.m
 +++ b/Sources/LCATEntry.m
-@@ -124,6 +124,8 @@
+@@ -124,6 +124,7 @@
  static void LCATDiscoveryTick(BOOL forceSync) {
      if (UIApplication.sharedApplication.applicationState == UIApplicationStateBackground) return;
 
-+    // Also called on scene activation and by the existing foreground guard.
-+    [[LCATSettingsStore shared] refreshSystemAppearance];
++    BOOL checkedAppearance = NO;
      NSHashTable<LCATLauncherViewController *> *visibleLaunchers = [NSHashTable weakObjectsHashTable];
      BOOL multitaskGuestOnScreen = NO;
      BOOL builtInManaged = LCATIsBuiltInHostManaged();
+@@ -134,6 +135,11 @@
+         if (![scene isKindOfClass:UIWindowScene.class]) continue;
+         if (scene.activationState == UISceneActivationStateUnattached || scene.activationState == UISceneActivationStateBackground) continue;
+         UIWindowScene *ws = (UIWindowScene *)scene;
++        if (!checkedAppearance && scene.activationState == UISceneActivationStateForegroundActive) {
++            checkedAppearance = YES;
++            LCATSettingsStore *settings = [LCATSettingsStore shared];
++            if (settings.followsSystemAppearance) [settings refreshSystemAppearanceFromScreen:ws.screen];
++        }
+         for (UIWindow *window in ws.windows) {
+             if (window.hidden || window.alpha < 0.01 || window.windowLevel != UIWindowLevelNormal) continue;
+             if (checkMultitask && [LCATHostBridge isMultitaskGuestVisibleInWindow:window]) {
 diff --git a/Sources/LCATSettingsViewController.m b/Sources/LCATSettingsViewController.m
 --- a/Sources/LCATSettingsViewController.m
 +++ b/Sources/LCATSettingsViewController.m
@@ -48,7 +59,7 @@ diff --git a/Sources/LCATSettingsViewController.m b/Sources/LCATSettingsViewCont
          if (row == 0) return [self valueCellTitle:@"切换内置二次元主题（9 套）" detail:s.activePreset.displayName colorDot:nil];
          if (row == 1) return [self valueCellTitle:@"全局主题主色" detail:s.customPrimaryColorHex ?: @"跟随预设" colorDot:[s resolvedPrimaryColor]];
          if (row == 2) return [self valueCellTitle:@"全局文字颜色" detail:s.customTextColorHex ?: @"跟随预设" colorDot:[s resolvedTextColor]];
-@@ -535,6 +542,15 @@
+@@ -535,6 +542,16 @@
      LCATSettingsStore *s = [LCATSettingsStore shared];
      BOOL on = sw.on;
      switch (sw.tag) {
@@ -58,13 +69,14 @@ diff --git a/Sources/LCATSettingsViewController.m b/Sources/LCATSettingsViewCont
 +                s.darkPresetId = [s systemPresetForDark:YES].presetId;
 +            }
 +            s.followsSystemAppearance = on;
++            if (on) [s updateSystemAppearanceFromScreen:self.view.window.windowScene.screen];
 +            [s saveAndNotify];
 +            [self.tableView reloadData];
 +            return;
          case 100: s.ranaDecorationsEnabled = on; break;
          case 101: s.parallaxEnabled = on; break;
          case 102: s.iconBorderEnabled = on; break;
-@@ -669,7 +685,13 @@
+@@ -669,7 +686,13 @@
      NSInteger sec = indexPath.section, row = indexPath.row;
 
      if (sec == 0) {
@@ -79,7 +91,7 @@ diff --git a/Sources/LCATSettingsViewController.m b/Sources/LCATSettingsViewCont
          else if (row == 1) [self pickColorForTarget:LCATColorTargetPrimary title:@"全局主题主色"];
          else if (row == 2) [self pickColorForTarget:LCATColorTargetText title:@"全局文字颜色"];
          else if (row == 3) [self pickColorForTarget:LCATColorTargetCardBorder title:@"卡片边框颜色"];
-@@ -816,13 +838,25 @@
+@@ -816,13 +839,25 @@
      [self presentViewController:sheet animated:YES completion:nil];
  }
 
@@ -111,7 +123,7 @@ diff --git a/Sources/LCATSettingsViewController.m b/Sources/LCATSettingsViewCont
 diff --git a/Sources/LCATThemeModel.h b/Sources/LCATThemeModel.h
 --- a/Sources/LCATThemeModel.h
 +++ b/Sources/LCATThemeModel.h
-@@ -157,6 +157,11 @@
+@@ -157,6 +157,12 @@
 
  // Active Theme
  @property (nonatomic, copy) NSString *activePresetId;
@@ -119,7 +131,8 @@ diff --git a/Sources/LCATThemeModel.h b/Sources/LCATThemeModel.h
 +@property (nonatomic, copy) NSString *lightPresetId;
 +@property (nonatomic, copy) NSString *darkPresetId;
 +- (LCATThemePreset *)systemPresetForDark:(BOOL)dark;
-+- (void)refreshSystemAppearance;
++- (BOOL)updateSystemAppearanceFromScreen:(nullable UIScreen *)screen;
++- (void)refreshSystemAppearanceFromScreen:(UIScreen *)screen;
  @property (nonatomic, copy, nullable) NSString *customPrimaryColorHex;
  @property (nonatomic, copy, nullable) NSString *customTextColorHex;
  @property (nonatomic, copy, nullable) NSString *customCardBorderColorHex;
@@ -134,7 +147,18 @@ diff --git a/Sources/LCATThemeModel.m b/Sources/LCATThemeModel.m
  @property (nonatomic, strong) NSMutableDictionary<NSString *, LCATGameCustomConfig *> *gameConfigCache;
  @end
 
-@@ -226,6 +227,9 @@
+@@ -219,6 +220,10 @@
+         _gameConfigCache = [NSMutableDictionary dictionary];
+         [self loadDefaultsInMemory];
+         [self loadFromDisk];
++        // This runs in the dylib initializer, before UIKit is ready.
++        if (self.followsSystemAppearance) {
++            _systemIsDark = [NSUserDefaults.standardUserDefaults boolForKey:@"LCATMirrorPresetIsDark"];
++        }
+         [self syncHostThemeDefaults];
+     }
+     return self;
+@@ -226,6 +231,9 @@
 
  - (void)loadDefaultsInMemory {
      self.activePresetId = @"rana_matcha";
@@ -144,7 +168,7 @@ diff --git a/Sources/LCATThemeModel.m b/Sources/LCATThemeModel.m
      self.customPrimaryColorHex = nil;
      self.customTextColorHex = nil;
      self.customCardBorderColorHex = nil;
-@@ -370,6 +374,9 @@
+@@ -370,6 +378,9 @@
      if (![d isKindOfClass:NSDictionary.class]) return;
 
      self.activePresetId = LCATOptStr(d, @"activePresetId", self.activePresetId);
@@ -154,7 +178,7 @@ diff --git a/Sources/LCATThemeModel.m b/Sources/LCATThemeModel.m
      self.customPrimaryColorHex = LCATOptStr(d, @"customPrimaryColorHex", nil);
      self.customTextColorHex = LCATOptStr(d, @"customTextColorHex", nil);
      self.customCardBorderColorHex = LCATOptStr(d, @"customCardBorderColorHex", nil);
-@@ -528,6 +535,9 @@
+@@ -528,6 +539,9 @@
  - (NSDictionary *)serializedDictionary {
      NSMutableDictionary *d = [NSMutableDictionary dictionary];
      d[@"activePresetId"] = self.activePresetId ?: @"rana_matcha";
@@ -164,15 +188,15 @@ diff --git a/Sources/LCATThemeModel.m b/Sources/LCATThemeModel.m
      if (self.customPrimaryColorHex.length) d[@"customPrimaryColorHex"] = self.customPrimaryColorHex;
      if (self.customTextColorHex.length) d[@"customTextColorHex"] = self.customTextColorHex;
      if (self.customCardBorderColorHex.length) d[@"customCardBorderColorHex"] = self.customCardBorderColorHex;
-@@ -631,7 +641,26 @@
+@@ -631,10 +645,34 @@
      return d;
  }
 
 +// Read the screen, since the themed window and SwiftUI can both override
 +// their own style. A system change never rewrites a user's saved colors.
-+- (BOOL)readSystemAppearance {
-+    if (!self.followsSystemAppearance || !NSThread.isMainThread) return NO;
-+    UIUserInterfaceStyle style = UIScreen.mainScreen.traitCollection.userInterfaceStyle;
++- (BOOL)updateSystemAppearanceFromScreen:(UIScreen *)screen {
++    if (!self.followsSystemAppearance || !NSThread.isMainThread || !screen) return NO;
++    UIUserInterfaceStyle style = screen.traitCollection.userInterfaceStyle;
 +    if (style == UIUserInterfaceStyleUnspecified) return NO;
 +    BOOL dark = style == UIUserInterfaceStyleDark;
 +    if (dark == self.systemIsDark) return NO;
@@ -180,18 +204,27 @@ diff --git a/Sources/LCATThemeModel.m b/Sources/LCATThemeModel.m
 +    return YES;
 +}
 +
-+- (void)refreshSystemAppearance {
-+    if (![self readSystemAppearance]) return;
++- (void)refreshSystemAppearanceFromScreen:(UIScreen *)screen {
++    if (![self updateSystemAppearanceFromScreen:screen]) return;
 +    [self syncHostThemeDefaults];
 +    [NSNotificationCenter.defaultCenter postNotificationName:LCATSettingsDidChangeNotification object:self];
 +}
 +
  - (void)syncHostThemeDefaults {
-+    [self readSystemAppearance];
++    // Both init and the startup layout migration call this. Keep it UIKit-free.
      NSUserDefaults *ud = NSUserDefaults.standardUserDefaults;
      LCATThemePreset *p = [self activePreset];
-     [ud setObject:[LCATSettingsStore hexFromColor:[self resolvedPrimaryColor]] forKey:@"LCATMirrorPrimaryHex"];
-@@ -662,6 +691,8 @@
+-    [ud setObject:[LCATSettingsStore hexFromColor:[self resolvedPrimaryColor]] forKey:@"LCATMirrorPrimaryHex"];
++    double r, g, b, a;
++    BOOL custom = !self.followsSystemAppearance && self.customPrimaryColorHex.length &&
++        LCATParseHexRGB(self.customPrimaryColorHex, &r, &g, &b, &a);
++    NSString *hex = (custom || LCATParseHexRGB(p.primaryHex, &r, &g, &b, &a))
++        ? LCATFormatHexRGB(r, g, b) : @"#45C476";
++    [ud setObject:hex forKey:@"LCATMirrorPrimaryHex"];
+     [ud setBool:p.isDark forKey:@"LCATMirrorPresetIsDark"];
+     [ud setBool:self.applyGlobalBarTheming forKey:@"LCATMirrorApplyGlobalBars"];
+     [ud setBool:self.beautifyOtherPages forKey:@"LCATMirrorBeautifyOtherPages"];
+@@ -662,6 +700,8 @@
 
  - (void)applyPresetWithId:(NSString *)presetId {
      LCATThemePreset *p = [LCATThemePreset presetForId:presetId];
@@ -200,7 +233,7 @@ diff --git a/Sources/LCATThemeModel.m b/Sources/LCATThemeModel.m
      self.activePresetId = p.presetId;
      self.customPrimaryColorHex = nil;
      self.customTextColorHex = nil;
-@@ -672,12 +703,20 @@
+@@ -672,12 +712,20 @@
      [self saveAndNotify];
  }
 
@@ -222,7 +255,7 @@ diff --git a/Sources/LCATThemeModel.m b/Sources/LCATThemeModel.m
          return [LCATSettingsStore colorFromHex:self.customPrimaryColorHex fallback:self.activePreset.primaryColor];
      }
      return self.activePreset.primaryColor;
-@@ -687,7 +726,7 @@
+@@ -687,7 +735,7 @@
  - (UIColor *)resolvedAccentColor { return self.activePreset.accentColor; }
 
  - (UIColor *)resolvedTextColor {
@@ -231,7 +264,7 @@ diff --git a/Sources/LCATThemeModel.m b/Sources/LCATThemeModel.m
          return [LCATSettingsStore colorFromHex:self.customTextColorHex fallback:self.activePreset.textColor];
      }
      return self.activePreset.textColor;
-@@ -696,7 +735,7 @@
+@@ -696,7 +744,7 @@
  - (UIColor *)resolvedSecondaryTextColor { return self.activePreset.secondaryTextColor; }
 
  - (UIColor *)resolvedCardBorderColor {

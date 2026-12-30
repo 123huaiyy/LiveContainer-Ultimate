@@ -1,4 +1,4 @@
-# LiveContainer 3.8.18.5 Ultimate（三合一增强版）
+# LiveContainer 3.8.18.6 Ultimate（三合一增强版）
 
 <p align="center">
   <strong>LiveContainer 3.8.18 + 完整中文汉化补丁版 SideStore 0.7.0 + 内置 StikDebug 3.3.0 / StikJIT 2.0.1 三合一单槽位增强版</strong>
@@ -20,6 +20,12 @@
 基于官方 **LiveContainer 3.8.18 (`527ea7e`)**（已切换原生 `Security.framework` 签名器，移除 `ZSign` 与 `OpenSSL`）、源码补丁版 **SideStore `0.7.0+6c257acf`**（含 `iloader` 配对文件修复与 URL Scheme 校验修复、`SideSign 登录补丁`）与 **StikDebug `3.3.0` / StikJIT `2.0.1`** 源码级深度整合，仅占用 **1 个免费开发者侧载 App 名额**，**零额外 App ID 消耗**。精简保留两大官方发行版：**Ultimate 主力版** 与 **Ultimate-ThemeMod 内置主题与 Mod 零闪烁版**。
 
 ---
+
+## 3.8.18.6 更新
+
+- 修复美化版开启「跟随系统外观」后，部分设备再次启动时黑屏约 5 秒并闪退的问题。
+- 启动时先沿用上次的主题，窗口进入前台后再读取系统外观。已保存的浅色、深色主题选择会保留。
+- 普通版同步更新版本号。两版均保留 iPhone Duo 适配、模块加载、登录和免回环逻辑。
 
 ## 3.8.18.5 更新
 
