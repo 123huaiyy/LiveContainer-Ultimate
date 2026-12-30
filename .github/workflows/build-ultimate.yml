@@ -13,7 +13,9 @@ concurrency:
 jobs:
   build-ultimate:
     name: Build StikPairFFI + LiveContainer 3.8.18 (Ultimate + ThemeMod)
-    runs-on: macos-26
+    # Xcode 27.2 is the first stable toolchain used by the iPhone Duo build.
+    # Keep the runner explicit so this cannot silently fall back to an iOS 26 SDK.
+    runs-on: xcode-27
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
@@ -21,7 +23,18 @@ jobs:
       - name: Setup Xcode
         uses: maxim-lobanov/setup-xcode@v1.6.0
         with:
-          xcode-version: 'latest-stable'
+          xcode-version: '27.2'
+
+      - name: Verify iPhone Duo SDK
+        shell: bash
+        run: |
+          set -euo pipefail
+          xcodebuild -version
+          sdk_version="$(xcrun --sdk iphoneos --show-sdk-version)"
+          case "$sdk_version" in
+            27.*) echo "Using iPhoneOS SDK $sdk_version for iPhone Duo" ;;
+            *) echo "Expected iPhoneOS 27.x SDK, got $sdk_version" >&2; exit 1 ;;
+          esac
 
       - name: Verify grid order migration and hidden app separation
         run: |

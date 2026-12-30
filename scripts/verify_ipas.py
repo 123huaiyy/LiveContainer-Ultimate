@@ -38,6 +38,8 @@ def verify_ipa(path: str, edition: str) -> None:
         info = plistlib.loads(z.read("Payload/LiveContainer.app/Info.plist"))
         assert info["CFBundleIdentifier"] == "com.kdt.livecontainer", f"Unexpected Bundle ID: {info['CFBundleIdentifier']}"
         assert info["CFBundleShortVersionString"] == "3.8.18", f"Unexpected version: {info['CFBundleShortVersionString']}"
+        sdk_name = info.get("DTSDKName", "")
+        assert re.fullmatch(r"iphoneos27(?:\.\d+)?", sdk_name), f"iPhone Duo build requires iPhoneOS 27.x SDK, got {sdk_name!r}"
         assert b"NexSideloading" in z.read("Payload/LiveContainer.app/iRAM-Plus-LICENSE.txt")
         ss = z.read("Payload/LiveContainer.app/Frameworks/SideStoreApp.framework/SideStore")
         # Short Swift strings can be inline immediates rather than contiguous
@@ -79,7 +81,7 @@ def verify_ipa(path: str, edition: str) -> None:
         assert info.get("CADisableMinimumFrameDurationOnPhone") is True, "Missing ProMotion key"
         queries = set(info.get("LSApplicationQueriesSchemes", []))
         assert {"localdevvpn", "sing-box", "stikdebug", "stikjit", "sidestore", "stash", "loon", "clash", "clashmi", "shadowrocket", "karing", "shortcuts"}.issubset(queries), f"Missing query schemes: {queries}"
-        print(f"  [OK] Main Info.plist: v{info['CFBundleShortVersionString']} ({info.get('LCVersionInfo')}), Game Mode + ProMotion verified")
+        print(f"  [OK] Main Info.plist: v{info['CFBundleShortVersionString']} ({info.get('LCVersionInfo')}), iPhoneOS {sdk_name} + Game Mode + ProMotion verified")
 
         # 2. Verify LiveProcess Info.plist Game Mode
         lp_info = plistlib.loads(z.read("Payload/LiveContainer.app/PlugIns/LiveProcess.appex/Info.plist"))
