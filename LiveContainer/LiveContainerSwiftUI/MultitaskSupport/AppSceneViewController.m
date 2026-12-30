@@ -154,7 +154,9 @@
         }
     };
     void (^updateSceneClientSettings)(id) = ^void(UIMutableApplicationSceneClientSettings *clientSettings) {
-        clientSettings.interfaceOrientation = UIInterfaceOrientationPortrait;
+        UIInterfaceOrientation orientation = self.view.window.windowScene.interfaceOrientation;
+        clientSettings.interfaceOrientation = !self.isNativeWindow && orientation != UIInterfaceOrientationUnknown
+            ? orientation : UIInterfaceOrientationPortrait;
         clientSettings.statusBarStyle = 0;
     };
 

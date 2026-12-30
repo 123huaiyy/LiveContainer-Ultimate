@@ -168,8 +168,10 @@ public class LCAppModel: NSObject, ObservableObject, Identifiable {
     public var shouldLaunchInMultitaskMode : Bool {
         get {
             if #available(iOS 16.0, *) {
-                return uiIsMultitaskModeSpecificed == .yes ||
-                (uiIsMultitaskModeSpecificed == .default && UserDefaults.standard.bool(forKey: "LCLaunchInMultitaskMode"))
+                if uiIsMultitaskModeSpecificed != .default { return uiIsMultitaskModeSpecificed == .yes }
+                // QuickSwitcher needs a LiveProcess from the first launch onward.
+                return UserDefaults.standard.bool(forKey: "LCLaunchInMultitaskMode") ||
+                    (LCSwitcherCatalogManager.preservesTasks && appInfo.defaultClassicMode == 0)
             } else {
                 return false
             }

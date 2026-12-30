@@ -7,6 +7,7 @@
 #import "VirtualWindowsHostView.h"
 #import "../../LiveContainer/Localization.h"
 #import "utils.h"
+#import "../../LiveContainer/LCMultitaskRotation.h"
 
 @interface DecoratedAppSceneViewController()
 @property(nonatomic) NSArray* activatedVerticalConstraints;
@@ -15,6 +16,10 @@
 @property(nonatomic) CGRect originalFrame;
 @property(nonatomic) UIBarButtonItem *maximizeButton;
 @property(nonatomic) bool isAppTerminationRequested;
+@property(nonatomic) int rotationToken;
+@property(nonatomic) UIInterfaceOrientationMask previousOrientation;
+@property(nonatomic) BOOL maximizedForVideo;
+@property(nonatomic) NSUInteger rotationGeneration;
 @end
 
 @implementation DecoratedAppSceneViewController
@@ -24,6 +29,7 @@
     [MultitaskDockManager.shared.windowHostingView addSubview:self.view];
     [rootVC addChildViewController:self];
     
+    _rotationToken = -1;
     _dataUUID = dataUUID;
     _scaleRatio = 1.0;
     _isMaximized = [NSUserDefaults.lcUserDefaults boolForKey:@"LCLaunchMultitaskMaximized"];
@@ -33,7 +39,14 @@
     
     [MultitaskDockManager.shared addRunningApp:windowName appUUID:dataUUID view:self.view];
     
+    __weak typeof(self) weakSelf = self;
     NSArray *menuItems = @[
+        [UIAction actionWithTitle:@"lc.multitask.videoLandscape".loc image:[UIImage systemImageNamed:@"rectangle.landscape.rotate"] identifier:nil handler:^(UIAction *action) {
+            [weakSelf applyVideoOrientation:UIInterfaceOrientationMaskLandscape manual:YES];
+        }],
+        [UIAction actionWithTitle:@"lc.multitask.videoPortrait".loc image:[UIImage systemImageNamed:@"rectangle.portrait.rotate"] identifier:nil handler:^(UIAction *action) {
+            [weakSelf applyVideoOrientation:UIInterfaceOrientationMaskPortrait manual:YES];
+        }],
         [UIAction actionWithTitle:@"lc.multitask.copyPid".loc image:[UIImage systemImageNamed:@"doc.on.doc"] identifier:nil handler:^(UIAction * _Nonnull action) {
             UIPasteboard.generalPasteboard.string = @(self.appSceneVC.pid).stringValue;
         }],
@@ -50,7 +63,6 @@
     ];
     
 
-    __weak typeof(self) weakSelf = self;
     [self.navigationItem setTitleMenuProvider:^UIMenu *(NSArray<UIMenuElement *> *suggestedActions){
         if(!weakSelf.appSceneVC.isAppRunning) {
             return [UIMenu menuWithTitle:NSLocalizedString(@"lc.multitaskAppWindow.appTerminated", nil) children:@[]];
@@ -96,7 +108,7 @@
 
 - (void)setupDecoratedView {
     CGFloat navBarHeight = 44;
-    BOOL isLandscape = UIInterfaceOrientationIsLandscape(UIApp.statusBarOrientation);
+    BOOL isLandscape = UIInterfaceOrientationIsLandscape(self.view.window.windowScene.interfaceOrientation);
     CGRect frame = CGRectMake(0, 0, isLandscape ? 480 : 320, (isLandscape ? 320 : 480) + navBarHeight);
     CGPoint rootViewCenter = self.view.superview.center;
     frame.origin = CGPointMake(rootViewCenter.x - frame.size.width / 2, rootViewCenter.y - frame.size.height / 2);
@@ -239,6 +251,103 @@
     }];
 }
 
+- (void)observeVideoRequests {
+    if (self.pid <= 0 || self.rotationToken >= 0) return;
+    NSString *key = LCVideoRequestKey(self.pid);
+    __weak typeof(self) weakSelf = self;
+    int token = -1;
+    uint32_t result = notify_register_dispatch(key.UTF8String, &token, dispatch_get_main_queue(), ^(int current) {
+        typeof(self) owner = weakSelf;
+        if (!owner || current != owner.rotationToken) return;
+        NSUserDefaults *defaults = NSUserDefaults.lcSharedDefaults;
+        if (![defaults boolForKey:LCFollowVideoRotation]) return;
+        [defaults synchronize];
+        NSDictionary *message = [defaults dictionaryForKey:key];
+        NSNumber *time = message[@"time"], *raw = message[@"mask"];
+        if (![time isKindOfClass:NSNumber.class] || ![raw isKindOfClass:NSNumber.class] ||
+            fabs(CFAbsoluteTimeGetCurrent() - time.doubleValue) > 3) return;
+        [defaults removeObjectForKey:key];
+        [owner applyVideoOrientation:LCVideoOrientationMask(raw.unsignedIntegerValue) manual:NO];
+    });
+    if (result == NOTIFY_STATUS_OK) self.rotationToken = token;
+}
+
+- (void)stopObservingVideoRequests {
+    if (_rotationToken < 0) return;
+    notify_cancel(_rotationToken);
+    _rotationToken = -1;
+    [NSUserDefaults.lcSharedDefaults removeObjectForKey:LCVideoRequestKey(self.pid)];
+}
+
+- (void)dealloc {
+    if (_rotationToken >= 0) notify_cancel(_rotationToken);
+}
+
+- (BOOL)canRotateVideo {
+    UIWindowScene *scene = self.view.window.windowScene;
+    if (!scene || scene.activationState != UISceneActivationStateForegroundActive ||
+        self.appSceneVC.shouldIgnoreSceneUpdates || !self.appSceneVC.isAppRunning) return NO;
+    for (UIView *candidate in self.view.superview.subviews.reverseObjectEnumerator) {
+        if (!candidate.hidden && candidate.alpha > 0.01) return candidate == self.view;
+    }
+    return NO;
+}
+
+- (void)relinquishVideoRotation {
+    if (!self.previousOrientation && !self.maximizedForVideo) return;
+    self.rotationGeneration++;
+    UIInterfaceOrientationMask previous = self.previousOrientation;
+    self.previousOrientation = 0;
+    self.maximizedForVideo = NO;
+    if (previous) {
+        UIWindowSceneGeometryPreferencesIOS *geometry = [[UIWindowSceneGeometryPreferencesIOS alloc] initWithInterfaceOrientations:previous];
+        [self.view.window.windowScene requestGeometryUpdateWithPreferences:geometry errorHandler:nil];
+    }
+}
+
+- (void)applyVideoOrientation:(UIInterfaceOrientationMask)mask manual:(BOOL)manual {
+    if (![self canRotateVideo]) return;
+    UIWindowScene *scene = self.view.window.windowScene;
+    BOOL landscape = (mask & UIInterfaceOrientationMaskLandscape) != 0;
+    if (!landscape && !manual && !self.previousOrientation &&
+        (!mask || !self.isMaximized || !UIInterfaceOrientationIsLandscape(scene.interfaceOrientation))) return;
+    if (!mask) mask = self.previousOrientation;
+    if (!mask) return;
+    NSUInteger generation = ++self.rotationGeneration;
+    if (landscape) {
+        if (!self.previousOrientation) {
+            UIInterfaceOrientation current = scene.interfaceOrientation;
+            self.previousOrientation = current == UIInterfaceOrientationUnknown ? UIInterfaceOrientationMaskPortrait : (1UL << current);
+        }
+        if (!self.isMaximized) {
+            self.maximizedForVideo = YES;
+            [self maximizeWindow];
+        }
+    } else {
+        self.previousOrientation = 0;
+        if (self.maximizedForVideo && self.isMaximized) [self maximizeWindow];
+        self.maximizedForVideo = NO;
+        generation = self.rotationGeneration;
+    }
+    [self.view.window.rootViewController setNeedsUpdateOfSupportedInterfaceOrientations];
+    UIWindowSceneGeometryPreferencesIOS *geometry = [[UIWindowSceneGeometryPreferencesIOS alloc] initWithInterfaceOrientations:mask];
+    __weak typeof(self) weakSelf = self;
+    [scene requestGeometryUpdateWithPreferences:geometry errorHandler:^(NSError *error) {
+        dispatch_async(dispatch_get_main_queue(), ^{
+            typeof(self) owner = weakSelf;
+            if (!owner || owner.rotationGeneration != generation) return;
+            owner.previousOrientation = 0;
+            if (owner.maximizedForVideo && owner.isMaximized) [owner maximizeWindow];
+            owner.maximizedForVideo = NO;
+            if (manual && [owner canRotateVideo]) {
+                UIAlertController *alert = [UIAlertController alertControllerWithTitle:@"lc.common.error".loc message:error.localizedDescription preferredStyle:UIAlertControllerStyleAlert];
+                [alert addAction:[UIAlertAction actionWithTitle:@"lc.common.ok".loc style:UIAlertActionStyleCancel handler:nil]];
+                [owner presentViewController:alert animated:YES completion:nil];
+            }
+        });
+    }];
+}
+
 - (void)closeWindow {
     _isAppTerminationRequested = true;
     if([_appSceneVC isAppRunning]) {
@@ -250,11 +359,12 @@
 
 - (void)minimizeWindow {
     if (self.view.hidden) return;
+    [self relinquishVideoRotation];
     [UIView animateWithDuration:0.3 delay:0 options:UIViewAnimationOptionCurveEaseInOut animations:^{
         self.view.alpha = 0;
         self.view.transform = CGAffineTransformMakeScale(0.1, 0.1);
     } completion:^(BOOL finished) {
-        if (!finished) return;
+        if (!finished || self.view.alpha > 0.01) return;
         self.view.hidden = YES;
         self.view.transform = CGAffineTransformIdentity;
         [self.view.superview sendSubviewToBack:self.view];
@@ -262,6 +372,7 @@
 }
 
 - (void)minimizeWindowPiP {
+    [self relinquishVideoRotation];
     [UIView animateWithDuration:0.3 delay:0 options:UIViewAnimationOptionCurveEaseInOut animations:^{
         self.view.alpha = 0;
     } completion:^(BOOL finished) {
@@ -281,6 +392,9 @@
     
     [self.view layoutIfNeeded];
     if (self.isMaximized) {
+        [self relinquishVideoRotation];
+        self.isMaximized = NO;
+        [self updateVerticalConstraints];
         updateSettingsBlock = ^(UIMutableApplicationSceneSettings *settings) {
             [self updateWindowedFrameWithSettings:settings];
         };
@@ -295,7 +409,6 @@
             
             [self.view layoutIfNeeded];
         } completion:^(BOOL finished) {
-            self.isMaximized = NO;
             UIImage *maximizeImage = [UIImage systemImageNamed:@"arrow.up.left.and.arrow.down.right.circle"];
             UIImageConfiguration *maximizeConfig = [UIImageSymbolConfiguration configurationWithPointSize:16.0 weight:UIImageSymbolWeightMedium];
             self.maximizeButton.image = [maximizeImage imageWithConfiguration:maximizeConfig];
@@ -324,6 +437,8 @@
 }
 
 - (void)appSceneVCAppDidExit:(AppSceneViewController*)vc {
+    [self stopObservingVideoRequests];
+    [self relinquishVideoRotation];
     BOOL skipTerminationScreen = [NSUserDefaults.lcSharedDefaults boolForKey:@"LCSkipTerminatedScreen"];
     BOOL isManual = _isAppTerminationRequested;
     if(isManual || skipTerminationScreen) {
@@ -364,6 +479,7 @@
             [self presentViewController:alert animated:YES completion:nil];
         } else {
             self.pid = vc.pid;
+            [self observeVideoRequests];
             [self updateOriginalFrame];
             if (self.pidAvailableHandler) {
                 self.pidAvailableHandler(@(self.pid), nil);
@@ -389,7 +505,7 @@
         } else {
             [self updateWindowedFrameWithSettings:settings];
         }
-        CGRect newFrame = CGRectMake(0, 0, self.view.bounds.size.width, self.view.bounds.size.height - self.navigationBar.frame.size.height/self.scaleRatio);
+        CGRect newFrame = CGRectMake(0, 0, self.view.bounds.size.width, self.view.bounds.size.height - (self.navigationBar.hidden ? 0 : self.navigationBar.frame.size.height/self.scaleRatio));
         
         if(UIInterfaceOrientationIsLandscape(baseSettings.interfaceOrientation)) {
             settings.frame = CGRectMake(0, 0, newFrame.size.height, newFrame.size.width);
@@ -484,6 +600,13 @@
 - (void)touchesBegan:(NSSet<UITouch *> *)touches withEvent:(UIEvent *)event {
     [super touchesBegan:touches withEvent:event];
     // FIXME: how to bring view to front when touching the passthrough view?
+    for (UIView *other in self.view.superview.subviews) {
+        if (other == self.view) continue;
+        UIViewController *owner = other._viewDelegate;
+        if ([owner isKindOfClass:DecoratedAppSceneViewController.class]) {
+            [(DecoratedAppSceneViewController *)owner relinquishVideoRotation];
+        }
+    }
     [self.view.superview bringSubviewToFront:self.view];
 }
 
@@ -491,7 +614,8 @@
     [self.view layoutIfNeeded];
     [UIView animateWithDuration:0.3 animations:^{
         BOOL bottomWindowBar = [NSUserDefaults.lcSharedDefaults boolForKey:@"LCMultitaskBottomWindowBar"];
-        BOOL hideWindowBar = MultitaskDockManager.shared.isCollapsed && self.isMaximized;
+        BOOL hideWindowBar = MultitaskDockManager.shared.hidesWindowControls ||
+            (MultitaskDockManager.shared.isCollapsed && self.isMaximized);
         CGFloat navBarHeight = hideWindowBar ? 0 : 44;
         self.navigationBar.alpha = hideWindowBar ? 0 : 1;
         self.navigationBar.hidden = hideWindowBar;
@@ -544,7 +668,7 @@
     // scale peripheryInsets to match the scale ratio
     settings.peripheryInsets = UIEdgeInsetsMake(settings.peripheryInsets.top/_scaleRatio, settings.peripheryInsets.left/_scaleRatio, settings.peripheryInsets.bottom/_scaleRatio, settings.peripheryInsets.right/_scaleRatio);
     if(UIDevice.currentDevice.userInterfaceIdiom != UIUserInterfaceIdiomPad) {
-        UIInterfaceOrientation currentOrientation = UIApp.statusBarOrientation;
+        UIInterfaceOrientation currentOrientation = self.view.window.windowScene.interfaceOrientation;
         if(UIInterfaceOrientationIsLandscape(currentOrientation)) {
             safeAreaInsets.top = 0;
         }

@@ -250,6 +250,10 @@ def verify_ipa(path: str, edition: str) -> None:
         assert all(k in tweakloader_bin for k in (b"LC_HOST_TWEAK_MODE", b"UIAddOns", b"global")), "Missing module routing"
         assert b"fixWindowSceneBlackScreen" in tweakloader_bin, "Missing fixWindowSceneBlackScreen hook in TweakLoader.dylib"
         assert b"lc_window_fix.log" in tweakloader_bin, "Missing window diagnostics logger in TweakLoader.dylib"
+        for key in (b"LCFollowVideoRotation", b"LCQuickSwitcherMultitask", b"LCImmersiveMultitask",
+                    b"lc.multitask.videoLandscape", b"lc.multitask.videoPortrait"):
+            assert key in ui_bin, f"Missing virtual window feature {key!r}"
+        assert b"LCFollowVideoRotation" in tweakloader_bin, "Missing LiveProcess rotation relay"
         assert b"LCGuestFloatingSwitcherManager" not in tweakloader_bin, "TweakLoader.dylib must NOT contain LCGuestFloatingSwitcherManager (belongs in LCQuickSwitcher.dylib)"
         shared_bin = z.read("Payload/LiveContainer.app/Frameworks/LiveContainerShared.framework/LiveContainerShared")
         assert b"com.apple.mobile.lockdown" in shared_bin, "Missing TCP lockdownd loopback probe in LiveContainerShared"

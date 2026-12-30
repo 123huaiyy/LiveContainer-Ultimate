@@ -2,6 +2,7 @@
 #import "LCSharedUtils.h"
 #import "UIKitPrivate.h"
 #import "../LiveContainer/utils.h"
+#import "../LiveContainer/LCMultitaskRotation.h"
 #import <LocalAuthentication/LocalAuthentication.h>
 #import <stdarg.h>
 #import <unistd.h>
@@ -58,6 +59,8 @@ static NSUInteger gDiagDumpCount = 0;
 @end
 
 @interface LCUIWindowSceneHookShim : NSObject
+- (void)lc_video_requestGeometry:(UIWindowSceneGeometryPreferences *)preferences
+                    errorHandler:(void (^)(NSError *))handler API_AVAILABLE(ios(16.0));
 - (void)hook_ws_openURL:(NSURL *)url options:(UISceneOpenExternalURLOptions *)options completionHandler:(void (^)(BOOL success))completion;
 @end
 
@@ -424,6 +427,13 @@ static void UIKitGuestHooksInit() {
     swizzle(UIApplication.class, @selector(setDelegate:), @selector(hook_setDelegate:));
     swizzle(UIScene.class, @selector(scene:didReceiveActions:fromTransitionContext:), @selector(hook_scene:didReceiveActions:fromTransitionContext:));
     swizzle(UIScene.class, @selector(openURL:options:completionHandler:), @selector(hook_openURL:options:completionHandler:));
+    if (@available(iOS 16.0, *)) {
+        if (NSUserDefaults.isLiveProcess && !NSUserDefaults.isSideStore && !NSUserDefaults.isStikDebug &&
+            [NSUserDefaults.lcSharedDefaults integerForKey:@"LCMultitaskMode"] == 0) {
+            LCSafeSwizzleMethod(UIWindowScene.class, @selector(requestGeometryUpdateWithPreferences:errorHandler:),
+                                LCUIWindowSceneHookShim.class, @selector(lc_video_requestGeometry:errorHandler:));
+        }
+    }
     if (UIWindowScene.class) {
         Method sceneOpenM = class_getInstanceMethod(UIScene.class, @selector(openURL:options:completionHandler:));
         Method wsOpenM = class_getInstanceMethod(UIWindowScene.class, @selector(openURL:options:completionHandler:));
@@ -1777,6 +1787,21 @@ static BOOL LCHandleBuiltInStikDebugOpenURL(NSURL *url, void (^completion)(BOOL 
 @end
 
 @implementation LCUIWindowSceneHookShim
+- (void)lc_video_requestGeometry:(UIWindowSceneGeometryPreferences *)preferences
+                    errorHandler:(void (^)(NSError *))handler API_AVAILABLE(ios(16.0)) {
+    // Keep UIKit's request and completion behavior intact. The containing scene
+    // needs its own geometry request for full-screen video on a virtual window.
+    [self lc_video_requestGeometry:preferences errorHandler:handler];
+    NSUserDefaults *defaults = NSUserDefaults.lcSharedDefaults;
+    if (![defaults boolForKey:LCFollowVideoRotation] ||
+        ![preferences isKindOfClass:UIWindowSceneGeometryPreferencesIOS.class]) return;
+    UIInterfaceOrientationMask mask = ((UIWindowSceneGeometryPreferencesIOS *)preferences).interfaceOrientations;
+    NSString *key = LCVideoRequestKey(getpid());
+    [defaults setObject:@{@"mask": @(mask), @"time": @(CFAbsoluteTimeGetCurrent())} forKey:key];
+    [defaults synchronize];
+    notify_post(key.UTF8String);
+}
+
 - (void)hook_ws_openURL:(NSURL *)url options:(UISceneOpenExternalURLOptions *)options completionHandler:(void (^)(BOOL success))completion {
     if (LCHandleBuiltInStikDebugOpenURL(url, completion)) {
         return;

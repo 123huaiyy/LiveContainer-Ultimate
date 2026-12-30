@@ -19,6 +19,8 @@ struct LCMultitaskSettingView: View {
     @AppStorage("LCDockWidth", store: LCUtils.appGroupUserDefault) var dockWidth: Double = 80
     @AppStorage("LCHideCollapsedDock", store: LCUtils.appGroupUserDefault) var hideCollapsedDock: Bool = false
     @AppStorage("LCRedirectURLToHost", store: LCUtils.appGroupUserDefault) var redirectURLToHost = false
+    @AppStorage("LCFollowVideoRotation", store: LCUtils.appGroupUserDefault) private var followRotation = false
+    @AppStorage("LCImmersiveMultitask", store: LCUtils.appGroupUserDefault) private var immersive = false
     @ObservedObject private var themeObserver = LCBuiltInThemeObserver.shared
     
     var body: some View {
@@ -66,6 +68,18 @@ struct LCMultitaskSettingView: View {
                 }
             }
             
+            if multitaskMode == .virtualWindow {
+                Section {
+                    Toggle("lc.settings.followVideoRotation".loc, isOn: $followRotation)
+                    Toggle("lc.settings.immersiveMultitask".loc, isOn: $immersive)
+                } footer: {
+                    Text("lc.settings.virtualWindowHelp".loc)
+                }
+            }
+            if LCBuiltInModulesManager.isQuickSwitcherBundled {
+                Section { LCQuickSwitcherTaskToggle() }
+            }
+
             Section {
                 VStack(alignment: .leading, spacing: 12) {
                     HStack {
@@ -89,5 +103,24 @@ struct LCMultitaskSettingView: View {
         }
         .navigationTitle("lc.appBanner.multitask".loc)
         .navigationBarTitleDisplayMode(.inline)
+    }
+}
+
+struct LCQuickSwitcherTaskToggle: View {
+    @AppStorage("LCGuestFloatingSwitcherEnabled", store: LCUtils.appGroupUserDefault) private var switcher = true
+    @AppStorage("LCQuickSwitcherMultitask", store: LCUtils.appGroupUserDefault) private var preserve = false
+
+    var body: some View {
+        Toggle(isOn: Binding(get: { preserve && switcher }, set: { enabled in
+            if enabled { switcher = true }
+            preserve = enabled
+        })) {
+            VStack(alignment: .leading, spacing: 2) {
+                Text("lc.settings.switcherMultitask".loc)
+                Text("lc.settings.switcherMultitaskHelp".loc)
+                    .font(.caption)
+                    .foregroundColor(.secondary)
+            }
+        }
     }
 }

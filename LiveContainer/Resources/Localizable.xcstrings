@@ -33290,6 +33290,190 @@
         }
       }
     },
+    "lc.multitask.videoLandscape" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Full Screen in Landscape"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "横屏全屏播放"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "橫向全螢幕播放"
+          }
+        }
+      }
+    },
+    "lc.multitask.videoPortrait" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Return to Portrait"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "返回竖屏"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "返回直向"
+          }
+        }
+      }
+    },
+    "lc.multitask.singleOnly" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "This app uses single-task mode. Open it from the app list. Your other tasks are still open."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "此应用使用单任务模式，请从应用列表启动。其他任务仍保留。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "此 App 使用單任務模式，請從 App 列表啟動。其他任務仍保留。"
+          }
+        }
+      }
+    },
+    "lc.settings.followVideoRotation" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Follow App Rotation Requests"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "跟随应用旋转请求"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "跟隨 App 旋轉要求"
+          }
+        }
+      }
+    },
+    "lc.settings.immersiveMultitask" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Hide Sidebar and Window Bars"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "隐藏侧栏和窗口栏"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "隱藏側邊欄和視窗列"
+          }
+        }
+      }
+    },
+    "lc.settings.virtualWindowHelp" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "A landscape request expands the front window. For manual rotation, tap the window title. Swipe in from the left edge to restore hidden controls, then tap Collapse to hide them again."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "前台应用请求横屏时会自动最大化。点窗口标题可手动切换横竖屏。隐藏操作栏后，从屏幕左边缘向内滑动可唤回，点折叠按钮可再次隐藏。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "前景 App 要求橫向時會自動最大化。點視窗標題可手動切換方向。隱藏操作列後，從螢幕左側邊緣往內滑可叫回，點收合按鈕可再次隱藏。"
+          }
+        }
+      }
+    },
+    "lc.settings.switcherMultitask" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Keep Tasks Open with QuickSwitcher"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "悬浮球多任务切换"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "懸浮球多任務切換"
+          }
+        }
+      }
+    },
+    "lc.settings.switcherMultitaskHelp" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Enables the floating switcher and opens supported apps in multitask mode on their next launch. Individual app settings take priority. iOS may still suspend or close background apps."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "开启悬浮球，下次启动支持的应用时默认使用多任务模式。切换时保留其他任务，单个应用的启动设置优先。系统仍可能暂停或回收后台任务。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "啟用懸浮球，下次啟動支援的 App 時預設使用多任務模式。切換時保留其他任務，個別 App 的啟動設定優先。系統仍可能暫停或關閉背景任務。"
+          }
+        }
+      }
+    },
     "lc.multitask.copyPid" : {
       "extractionState" : "stale",
       "localizations" : {

@@ -1897,6 +1897,13 @@ final class LCAppListHostCoordinator {
 }
 
 enum LCSwitcherCatalogManager {
+    static var preservesTasks: Bool {
+        let settings = LCUtils.appGroupUserDefault
+        return settings.bool(forKey: "LCQuickSwitcherMultitask") &&
+            (settings.object(forKey: "LCGuestFloatingSwitcherEnabled") as? Bool ?? true) &&
+            LCBuiltInModulesManager.isQuickSwitcherBundled
+    }
+
     static let catalogKey = "LCSwitcherAppsCatalog"
     private static let syncQueue = DispatchQueue(label: "com.kdt.livecontainer.switcher.catalog", qos: .utility)
 
@@ -2117,17 +2124,6 @@ final class LCSwitcherMultitaskIPC {
 
         guard action == "launchApp", !bundleName.isEmpty else { return }
 
-        if #available(iOS 16.1, *), !containerFolder.isEmpty {
-            if MultitaskWindowManager.openExistingAppWindow(dataUUID: containerFolder) {
-                return
-            }
-        }
-        if #available(iOS 16.0, *), !containerFolder.isEmpty {
-            if MultitaskDockManager.shared.bringMultitaskViewToFront(uuid: containerFolder) {
-                return
-            }
-        }
-
         let host = LCAppListHostCoordinator.shared.hostView
 
         if bundleName == "builtinSideStore" {
@@ -2171,11 +2167,31 @@ final class LCSwitcherMultitaskIPC {
             }
         }
 
-        let canMultitask = (appModel.appInfo.defaultClassicMode == 0)
+        let preserve = LCSwitcherCatalogManager.preservesTasks
+        let canMultitask = appModel.appInfo.defaultClassicMode == 0
+        if preserve && (!canMultitask || appModel.uiIsMultitaskModeSpecificed == .no) {
+            if multitaskMode == .virtualWindow, #available(iOS 16.0, *) {
+                MultitaskDockManager.shared.minimizeAllWindows(except: nil)
+            }
+            host?.showError("lc.multitask.singleOnly".loc)
+            return
+        }
+
+        // Reuse the actual running container after the usual visibility and lock checks.
+        var target = containerFolder
+        if target.isEmpty && preserve && multitaskMode == .virtualWindow, #available(iOS 16.0, *) {
+            target = MultitaskDockManager.shared.soleRunningContainer(for: bundleName) ?? ""
+        }
+        if target.isEmpty { target = appModel.uiSelectedContainer?.folderName ?? appModel.uiDefaultDataFolder ?? "" }
+        if !target.isEmpty {
+            guard appModel.uiContainers.contains(where: { $0.folderName == target }) else { return }
+            if #available(iOS 16.1, *), MultitaskWindowManager.openExistingAppWindow(dataUUID: target) { return }
+            if #available(iOS 16.0, *), MultitaskDockManager.shared.bringMultitaskViewToFront(uuid: target) { return }
+        }
         do {
             try await appModel.runApp(
-                multitask: canMultitask ? true : false,
-                containerFolderName: containerFolder.isEmpty ? nil : containerFolder
+                multitask: canMultitask,
+                containerFolderName: target.isEmpty ? nil : target
             )
         } catch {
             NSLog("[LCUltimate] Switcher multitask launch failed: %@", error.localizedDescription)

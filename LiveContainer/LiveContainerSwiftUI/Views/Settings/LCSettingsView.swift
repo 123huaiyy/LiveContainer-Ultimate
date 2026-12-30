@@ -963,6 +963,9 @@ private struct LCQuickSwitcherModuleSettingsView: View {
         .tint(themeObserver.tintColor ?? .blue)
 
         if guestFloatingSwitcherEnabled {
+            if #available(iOS 16.1, *) {
+                LCQuickSwitcherTaskToggle()
+            }
             Picker(selection: $guestFloatingSwitcherTriggerMode) {
                 Text("lc.settings.floatingSwitcherTrigger.doubleTap".loc).tag(0)
                 Text("lc.settings.floatingSwitcherTrigger.twoFingerHold".loc).tag(3)
