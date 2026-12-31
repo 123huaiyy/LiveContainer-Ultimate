@@ -312,6 +312,9 @@ def verify_ipa(path: str, edition: str) -> None:
             # Reject the old startup-time reader, including accidental reuse of the previous dylib.
             assert b"readSystemAppearance\0" not in theme_bin, "ThemeMod still contains the early appearance reader"
             assert b"refreshSystemAppearanceFromScreen:\0" in theme_bin, "ThemeMod missing scene-based appearance refresh"
+            # Both the launcher and the secondary backdrop must track the pending asset.
+            for marker in (b"wallpaperPlaceholder\0", b"pendingMediaVersion\0", b"activeMediaVersion\0", b"loadingWallpaperPath\0"):
+                assert marker in theme_bin, f"Missing wallpaper transition fix {marker!r}"
             assert b"LCUltimateBuiltInHostManaged" in theme_bin, "LCAnimeTheme.dylib missing Frame-0 host-managed support!"
             assert b"LCUltimateBuiltInModHubEnabled" in modhub_bin, "LCModHub.dylib missing host-managed toggle support!"
             assert b"1.6.3" in modhub_bin, "LCModHub.dylib missing v1.6.3 version marker!"
