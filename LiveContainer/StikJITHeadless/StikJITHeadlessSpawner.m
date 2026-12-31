@@ -129,19 +129,46 @@ static BOOL LCDDIMatchesManifest(NSString *src, NSString *dst) {
                                                    andPath:[dst stringByAppendingPathComponent:@"BuildManifest.plist"]];
 }
 
-static void LCWriteStikDebugDDIMountMethod(NSString *homePath, NSString *ddiDir, NSString *mountMethod) {
-    if (ddiDir.length > 0 && mountMethod.length > 0) {
-        NSString *markerPath = [ddiDir stringByAppendingPathComponent:@"MountMethod"];
-        [mountMethod writeToFile:markerPath atomically:YES encoding:NSUTF8StringEncoding error:nil];
-    }
-    if (homePath.length == 0 || mountMethod.length == 0) return;
+static BOOL LCInstallDDISuite(NSString *bundledDir, NSString *dstDDI, BOOL usesCryptex,
+                              NSString *mountMethod, NSError **error) {
     NSFileManager *fm = NSFileManager.defaultManager;
-    NSString *prefsDir = [homePath stringByAppendingPathComponent:@"Library/Preferences"];
-    [fm createDirectoryAtPath:prefsDir withIntermediateDirectories:YES attributes:nil error:nil];
-    NSString *plistPath = [prefsDir stringByAppendingPathComponent:@"com.stik.stikdebug.plist"];
-    NSMutableDictionary *prefs = [NSMutableDictionary dictionaryWithContentsOfFile:plistPath] ?: [NSMutableDictionary dictionary];
-    prefs[@"DDIMountMethod"] = mountMethod;
-    [prefs writeToFile:plistPath atomically:YES];
+    NSString *dmgRoot = dstDDI.stringByDeletingLastPathComponent;
+    if (![fm createDirectoryAtPath:dstDDI withIntermediateDirectories:YES attributes:nil error:error]) return NO;
+    // Stage a complete replacement on the same volume before switching caches.
+    // Preserve unrelated content in the cache and leave the existing suite on failure.
+    NSArray<NSString *> *required = LCRequiredDDIFilenames(usesCryptex);
+    NSString *stage = [dmgRoot stringByAppendingPathComponent:NSUUID.UUID.UUIDString];
+    NSError *copyError = nil;
+    BOOL ready = [fm createDirectoryAtPath:stage withIntermediateDirectories:NO attributes:nil error:&copyError];
+    for (NSString *fname in required) {
+        if (!ready) break;
+        ready = [fm copyItemAtPath:[bundledDir stringByAppendingPathComponent:fname]
+                            toPath:[stage stringByAppendingPathComponent:fname] error:&copyError];
+    }
+    if (ready && mountMethod) {
+        ready = [mountMethod writeToFile:[stage stringByAppendingPathComponent:@"MountMethod"]
+                              atomically:YES encoding:NSUTF8StringEncoding error:&copyError];
+    }
+    NSArray *known = [LCRequiredDDIFilenames(YES) arrayByAddingObject:@"MountMethod"];
+    if (ready) {
+        NSArray *existing = [fm contentsOfDirectoryAtPath:dstDDI error:&copyError];
+        ready = existing != nil;
+        for (NSString *fname in existing) {
+            if ([known containsObject:fname]) continue;
+            ready = [fm copyItemAtPath:[dstDDI stringByAppendingPathComponent:fname]
+                                toPath:[stage stringByAppendingPathComponent:fname] error:&copyError];
+            if (!ready) break;
+        }
+    }
+    if (!ready || !LCDDIDirectoryIsComplete(stage, usesCryptex) ||
+        ![fm replaceItemAtURL:[NSURL fileURLWithPath:dstDDI isDirectory:YES]
+                withItemAtURL:[NSURL fileURLWithPath:stage isDirectory:YES]
+               backupItemName:nil options:0 resultingItemURL:nil error:&copyError]) {
+        [fm removeItemAtPath:stage error:nil];
+        if (error) *error = copyError;
+        return NO;
+    }
+    return YES;
 }
 
 static NSUserDefaults *LCSharedUserDefaults(void) {
@@ -1397,40 +1424,12 @@ static void LCStikJITDarwinAttachCallback(CFNotificationCenterRef center,
         };
     }
 
-    // Stage a complete replacement on the same volume before switching caches.
-    // Preserve unrelated content in the cache and leave the existing suite on failure.
-    NSArray<NSString *> *required = LCRequiredDDIFilenames(usesCryptex);
-    NSString *stage = [dmgRoot stringByAppendingPathComponent:NSUUID.UUID.UUIDString];
     NSError *copyError = nil;
-    BOOL ready = [fm createDirectoryAtPath:stage withIntermediateDirectories:NO attributes:nil error:&copyError];
-    for (NSString *fname in required) {
-        if (!ready) break;
-        ready = [fm copyItemAtPath:[bundledDir stringByAppendingPathComponent:fname]
-                            toPath:[stage stringByAppendingPathComponent:fname] error:&copyError];
-    }
-    if (ready) {
-        ready = [mountMethod writeToFile:[stage stringByAppendingPathComponent:@"MountMethod"]
-                              atomically:YES encoding:NSUTF8StringEncoding error:&copyError];
-    }
-    NSArray *known = [LCRequiredDDIFilenames(YES) arrayByAddingObject:@"MountMethod"];
-    if (ready) {
-        NSArray *existing = [fm contentsOfDirectoryAtPath:dstDDI error:&copyError];
-        ready = existing != nil;
-        for (NSString *fname in existing) {
-            if ([known containsObject:fname]) continue;
-            ready = [fm copyItemAtPath:[dstDDI stringByAppendingPathComponent:fname]
-                                toPath:[stage stringByAppendingPathComponent:fname] error:&copyError];
-            if (!ready) break;
-        }
-    }
-    if (!ready || !LCDDIDirectoryIsComplete(stage, usesCryptex) ||
-        ![fm replaceItemAtURL:[NSURL fileURLWithPath:dstDDI isDirectory:YES]
-                withItemAtURL:[NSURL fileURLWithPath:stage isDirectory:YES]
-               backupItemName:nil options:0 resultingItemURL:nil error:&copyError]) {
-        [fm removeItemAtPath:stage error:nil];
+    if (!LCInstallDDISuite(bundledDir, dstDDI, usesCryptex, mountMethod, &copyError)) {
         return @{@"success": @NO, @"bundledAvailable": @YES, @"suite": suite,
                  @"error": copyError.localizedDescription ?: @"更新内置 DDI 失败"};
     }
+    NSArray *known = [LCRequiredDDIFilenames(YES) arrayByAddingObject:@"MountMethod"];
     for (NSString *fname in known) {
         [fm removeItemAtPath:[dmgRoot stringByAppendingPathComponent:fname] error:nil];
     }
@@ -1444,7 +1443,7 @@ static void LCStikJITDarwinAttachCallback(CFNotificationCenterRef center,
         @"bundledAvailable": @YES,
         @"suite": suite,
         @"mountMethod": mountMethod,
-        @"fileCount": @(required.count),
+        @"fileCount": @(LCRequiredDDIFilenames(usesCryptex).count),
     };
 }
 
@@ -1472,73 +1471,35 @@ static void LCStikJITDarwinAttachCallback(CFNotificationCenterRef center,
 
     // Ensure bundled offline DDI is seeded when mode is default ("bundled")
     BOOL usesCryptex = LCDeviceUsesCryptexDDI();
-    NSString *mountMethod = LCCurrentDDIMountMethod(usesCryptex);
     NSString *mode = [LCSharedUserDefaults() stringForKey:kDDISourceModeKey];
     BOOL preferBundled = ![mode isEqualToString:@"online"];
+    NSString *dmg = [docPath stringByAppendingPathComponent:@"SideStore/Documents/DMG"];
+    NSString *srcDDI = [dmg stringByAppendingPathComponent:@"DDI"];
     if (preferBundled) {
-        [self seedBundledDDIIfNeededWithDocPath:docPath forceOverwrite:NO];
+        NSDictionary *result = [self seedBundledDDIIfNeededWithDocPath:docPath forceOverwrite:NO];
+        if (![result[@"success"] boolValue]) srcDDI = LCResolveBundledDDISuitePath(usesCryptex);
+    } else if (!LCDDIDirectoryIsComplete(srcDDI, usesCryptex)) {
+        srcDDI = dmg;
     }
+    if (!srcDDI.length || !LCDDIDirectoryIsComplete(srcDDI, usesCryptex)) return;
 
-    // Share cached DDI files from SideStore/Documents/DMG/DDI (or bundled fallback) into StikDebugApp/Documents/DDI
-    NSString *srcDDISub = [docPath stringByAppendingPathComponent:@"SideStore/Documents/DMG/DDI"];
-    NSString *srcDDILegacy = [docPath stringByAppendingPathComponent:@"SideStore/Documents/DMG"];
-    NSString *srcDDI = LCDDIDirectoryIsComplete(srcDDISub, usesCryptex)
-        ? srcDDISub
-        : (LCDDIDirectoryIsComplete(srcDDILegacy, usesCryptex)
-            ? srcDDILegacy
-            : (preferBundled ? LCResolveBundledDDISuitePath(usesCryptex) : nil));
-
-    NSString *dstDDI = [docsDir stringByAppendingPathComponent:@"DDI"];
-    if (srcDDI.length > 0) {
-        [fm createDirectoryAtPath:dstDDI withIntermediateDirectories:YES attributes:nil error:nil];
-        NSArray<NSString *> *required = LCRequiredDDIFilenames(usesCryptex);
-        NSString *dstMarker = [dstDDI stringByAppendingPathComponent:@"MountMethod"];
-        NSString *dstMethod = [[NSString stringWithContentsOfFile:dstMarker encoding:NSUTF8StringEncoding error:nil]
-                               stringByTrimmingCharactersInSet:[NSCharacterSet whitespaceAndNewlineCharacterSet]];
-        BOOL needReplace = !LCDDIDirectoryIsComplete(dstDDI, usesCryptex) || ![dstMethod isEqualToString:mountMethod]
-            || (preferBundled && !LCDDIMatchesManifest(srcDDI, dstDDI));
-
-        if (!usesCryptex) {
-            for (NSString *extra in @[@"Image.dmg.cryptex_info", @"Image.dmg.root_hash"]) {
-                NSString *extraPath = [dstDDI stringByAppendingPathComponent:extra];
-                if ([fm fileExistsAtPath:extraPath]) {
-                    [fm removeItemAtPath:extraPath error:nil];
-                }
-            }
+    // StikDebug 3.4 stores each platform separately. Its legacy migration
+    // skips existing files, so seeding Documents/DDI directly can keep stale images.
+    NSString *dstDDI = [[docsDir stringByAppendingPathComponent:@"DDI"]
+                        stringByAppendingPathComponent:LCCurrentDDISuiteName(usesCryptex)];
+    if (LCDDIDirectoryIsComplete(dstDDI, usesCryptex)) {
+        if (LCDDIMatchesManifest(srcDDI, dstDDI)) return;
+        if (!preferBundled) {
+            // Do not roll back a newer online image downloaded by StikDebug itself.
+            NSString *manifest = @"BuildManifest.plist";
+            NSDictionary *src = [fm attributesOfItemAtPath:[srcDDI stringByAppendingPathComponent:manifest] error:nil];
+            NSDictionary *dst = [fm attributesOfItemAtPath:[dstDDI stringByAppendingPathComponent:manifest] error:nil];
+            if ([src.fileModificationDate compare:dst.fileModificationDate] != NSOrderedDescending) return;
         }
-
-        BOOL allCopied = YES;
-        for (NSString *fname in required) {
-            NSString *srcFile = [srcDDI stringByAppendingPathComponent:fname];
-            NSString *dstFile = [dstDDI stringByAppendingPathComponent:fname];
-            if (![fm fileExistsAtPath:srcFile]) {
-                allCopied = NO;
-                continue;
-            }
-            BOOL fileChanged = NO;
-            if (!needReplace && [fm fileExistsAtPath:dstFile]) {
-                NSDictionary *srcAttrs = [fm attributesOfItemAtPath:srcFile error:nil];
-                NSDictionary *dstAttrs = [fm attributesOfItemAtPath:dstFile error:nil];
-                unsigned long long srcSize = [srcAttrs[NSFileSize] unsignedLongLongValue];
-                unsigned long long dstSize = [dstAttrs[NSFileSize] unsignedLongLongValue];
-                NSDate *srcDate = srcAttrs[NSFileModificationDate];
-                NSDate *dstDate = dstAttrs[NSFileModificationDate];
-                if (srcSize != dstSize || (srcDate && dstDate && [srcDate compare:dstDate] == NSOrderedDescending)) {
-                    fileChanged = YES;
-                }
-            }
-            if (needReplace || fileChanged || ![fm fileExistsAtPath:dstFile]) {
-                if ([fm fileExistsAtPath:dstFile]) {
-                    [fm removeItemAtPath:dstFile error:nil];
-                }
-                if (![fm copyItemAtPath:srcFile toPath:dstFile error:nil]) {
-                    allCopied = NO;
-                }
-            }
-        }
-        if (allCopied) {
-            LCWriteStikDebugDDIMountMethod(homePath, dstDDI, mountMethod);
-        }
+    }
+    NSError *error = nil;
+    if (!LCInstallDDISuite(srcDDI, dstDDI, usesCryptex, nil, &error)) {
+        NSLog(@"[StikDebug] DDI sync failed: %@", error.localizedDescription);
     }
 }
 
