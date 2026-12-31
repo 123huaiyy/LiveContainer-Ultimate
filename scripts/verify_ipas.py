@@ -2,6 +2,7 @@
 """Forensic automated verification of all LiveContainer 3.8.18 Ultimate IPA editions."""
 
 import hashlib
+from companions import DDI
 import os
 import plistlib
 import re
@@ -183,7 +184,15 @@ def verify_ipa(path: str, edition: str) -> None:
             assert "Payload/LiveContainer.app/Frameworks/StikDebugApp.framework/LCAppInfo.plist" in names, "Missing StikDebugApp LCAppInfo.plist"
             stik_info = plistlib.loads(z.read("Payload/LiveContainer.app/Frameworks/StikJIT.framework/Info.plist"))
             sd_info = plistlib.loads(z.read("Payload/LiveContainer.app/Frameworks/StikDebugApp.framework/Info.plist"))
-            assert sd_info.get("CFBundleShortVersionString") == "3.3.0", f"Unexpected Built-in StikDebug version: {sd_info.get('CFBundleShortVersionString')}"
+            assert sd_info.get("CFBundleShortVersionString") == "3.4.0", f"Unexpected Built-in StikDebug version: {sd_info.get('CFBundleShortVersionString')}"
+            sd = z.read("Payload/LiveContainer.app/Frameworks/StikDebugApp.framework/StikDebug")
+            assert sd[:8] == bytes.fromhex("cffaedfe0c000001") and int.from_bytes(sd[12:16], "little") == 6
+            assert sd_info["CFBundleIdentifier"] == "com.stik.stikdebug"
+            for name, expected in DDI["files"].items():
+                raw = z.read("Payload/LiveContainer.app/BundledDDI/" + name)
+                assert hashlib.sha256(raw).hexdigest() == expected, name
+                if name.endswith(".plist"):
+                    assert plistlib.loads(raw)["ProductBuildVersion"] == DDI["build"]
             languages = set("en zh-Hans zh-Hant ja ko es fr de it pt-BR ru ar hi id th tr vi pl nl uk sv".split())
             assert languages <= ss_locs, f"Missing SideStore languages: {languages - ss_locs}"
             app = "Payload/LiveContainer.app/"
@@ -202,7 +211,7 @@ def verify_ipa(path: str, edition: str) -> None:
                     assert table.get(key), (language, key)
             sd_zh_table = plistlib.loads(z.read(app + "Frameworks/StikDebugApp.framework/zh-Hans.lproj/Localizable.strings"))
             for key in ("Set Up Loopback VPN", "Start the Loopback VPN", "Open sing-box MT"):
-                assert sd_zh_table.get(key), f"Missing StikDebug 3.3.0 zh-Hans key: {key}"
+                assert sd_zh_table.get(key), f"Missing StikDebug 3.4.0 zh-Hans key: {key}"
             url_schemes = {s for item in info.get("CFBundleURLTypes", []) for s in item.get("CFBundleURLSchemes", [])}
             assert "stikdebug" in url_schemes and "stikjit" in url_schemes, f"Missing stikdebug/stikjit URL schemes in {edition}: {url_schemes}"
             print(f"  [OK] {edition} includes StikJIT.framework ({stik_info.get('CFBundleShortVersionString')}) + StikJITHeadless + Built-in StikDebug ({sd_info.get('CFBundleShortVersionString')}) + URL schemes")

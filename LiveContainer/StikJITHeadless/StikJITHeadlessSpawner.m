@@ -123,6 +123,12 @@ static BOOL LCDDIDirectoryIsComplete(NSString *dirPath, BOOL usesCryptex) {
     return YES;
 }
 
+// A complete older suite can have the same filenames, sizes and mount method.
+static BOOL LCDDIMatchesManifest(NSString *src, NSString *dst) {
+    return [NSFileManager.defaultManager contentsEqualAtPath:[src stringByAppendingPathComponent:@"BuildManifest.plist"]
+                                                   andPath:[dst stringByAppendingPathComponent:@"BuildManifest.plist"]];
+}
+
 static void LCWriteStikDebugDDIMountMethod(NSString *homePath, NSString *ddiDir, NSString *mountMethod) {
     if (ddiDir.length > 0 && mountMethod.length > 0) {
         NSString *markerPath = [ddiDir stringByAppendingPathComponent:@"MountMethod"];
@@ -1374,6 +1380,7 @@ static void LCStikJITDarwinAttachCallback(CFNotificationCenterRef center,
                                 stringByTrimmingCharactersInSet:[NSCharacterSet whitespaceAndNewlineCharacterSet]];
     BOOL alreadyReady = !forceOverwrite
         && LCDDIDirectoryIsComplete(dstDDI, usesCryptex)
+        && LCDDIMatchesManifest(bundledDir, dstDDI)
         && (existingMethod.length == 0 || [existingMethod isEqualToString:mountMethod]);
 
     if (alreadyReady) {
@@ -1390,49 +1397,43 @@ static void LCStikJITDarwinAttachCallback(CFNotificationCenterRef center,
         };
     }
 
-    // Remove legacy/stale files in DMG/DDI and any stray files in DMG root
-    NSArray<NSString *> *allKnown = @[
-        @"BuildManifest.plist",
-        @"Image.dmg",
-        @"Image.dmg.trustcache",
-        @"Image.dmg.cryptex_info",
-        @"Image.dmg.root_hash",
-        @"MountMethod",
-    ];
-    for (NSString *fname in allKnown) {
-        NSString *p = [dstDDI stringByAppendingPathComponent:fname];
-        if ([fm fileExistsAtPath:p]) {
-            [fm removeItemAtPath:p error:nil];
-        }
-        NSString *legacyRootFile = [dmgRoot stringByAppendingPathComponent:fname];
-        if ([fm fileExistsAtPath:legacyRootFile]) {
-            [fm removeItemAtPath:legacyRootFile error:nil];
-        }
-    }
-
+    // Stage a complete replacement on the same volume before switching caches.
+    // Preserve unrelated content in the cache and leave the existing suite on failure.
     NSArray<NSString *> *required = LCRequiredDDIFilenames(usesCryptex);
+    NSString *stage = [dmgRoot stringByAppendingPathComponent:NSUUID.UUID.UUIDString];
     NSError *copyError = nil;
+    BOOL ready = [fm createDirectoryAtPath:stage withIntermediateDirectories:NO attributes:nil error:&copyError];
     for (NSString *fname in required) {
-        NSString *srcFile = [bundledDir stringByAppendingPathComponent:fname];
-        NSString *dstFile = [dstDDI stringByAppendingPathComponent:fname];
-        if (![fm fileExistsAtPath:srcFile]) {
-            return @{
-                @"success": @NO,
-                @"bundledAvailable": @NO,
-                @"suite": suite,
-                @"error": [NSString stringWithFormat:@"内置 DDI 缺少文件：%@", fname],
-            };
-        }
-        if (![fm copyItemAtPath:srcFile toPath:dstFile error:&copyError]) {
-            return @{
-                @"success": @NO,
-                @"bundledAvailable": @YES,
-                @"suite": suite,
-                @"error": copyError.localizedDescription ?: @"复制内置 DDI 失败",
-            };
+        if (!ready) break;
+        ready = [fm copyItemAtPath:[bundledDir stringByAppendingPathComponent:fname]
+                            toPath:[stage stringByAppendingPathComponent:fname] error:&copyError];
+    }
+    if (ready) {
+        ready = [mountMethod writeToFile:[stage stringByAppendingPathComponent:@"MountMethod"]
+                              atomically:YES encoding:NSUTF8StringEncoding error:&copyError];
+    }
+    NSArray *known = [LCRequiredDDIFilenames(YES) arrayByAddingObject:@"MountMethod"];
+    if (ready) {
+        NSArray *existing = [fm contentsOfDirectoryAtPath:dstDDI error:&copyError];
+        ready = existing != nil;
+        for (NSString *fname in existing) {
+            if ([known containsObject:fname]) continue;
+            ready = [fm copyItemAtPath:[dstDDI stringByAppendingPathComponent:fname]
+                                toPath:[stage stringByAppendingPathComponent:fname] error:&copyError];
+            if (!ready) break;
         }
     }
-    [mountMethod writeToFile:markerPath atomically:YES encoding:NSUTF8StringEncoding error:nil];
+    if (!ready || !LCDDIDirectoryIsComplete(stage, usesCryptex) ||
+        ![fm replaceItemAtURL:[NSURL fileURLWithPath:dstDDI isDirectory:YES]
+                withItemAtURL:[NSURL fileURLWithPath:stage isDirectory:YES]
+               backupItemName:nil options:0 resultingItemURL:nil error:&copyError]) {
+        [fm removeItemAtPath:stage error:nil];
+        return @{@"success": @NO, @"bundledAvailable": @YES, @"suite": suite,
+                 @"error": copyError.localizedDescription ?: @"更新内置 DDI 失败"};
+    }
+    for (NSString *fname in known) {
+        [fm removeItemAtPath:[dmgRoot stringByAppendingPathComponent:fname] error:nil];
+    }
     if (forceOverwrite) {
         [LCSharedUserDefaults() setObject:@"bundled" forKey:kDDISourceModeKey];
     }
@@ -1494,7 +1495,8 @@ static void LCStikJITDarwinAttachCallback(CFNotificationCenterRef center,
         NSString *dstMarker = [dstDDI stringByAppendingPathComponent:@"MountMethod"];
         NSString *dstMethod = [[NSString stringWithContentsOfFile:dstMarker encoding:NSUTF8StringEncoding error:nil]
                                stringByTrimmingCharactersInSet:[NSCharacterSet whitespaceAndNewlineCharacterSet]];
-        BOOL needReplace = !LCDDIDirectoryIsComplete(dstDDI, usesCryptex) || ![dstMethod isEqualToString:mountMethod];
+        BOOL needReplace = !LCDDIDirectoryIsComplete(dstDDI, usesCryptex) || ![dstMethod isEqualToString:mountMethod]
+            || (preferBundled && !LCDDIMatchesManifest(srcDDI, dstDDI));
 
         if (!usesCryptex) {
             for (NSString *extra in @[@"Image.dmg.cryptex_info", @"Image.dmg.root_hash"]) {

@@ -1,4 +1,4 @@
-"""Build both channels with the compiled host and unchanged 3.8.18.3 companion apps."""
+"""Build both channels with the compiled host and pinned companion apps."""
 import hashlib
 from pathlib import Path
 import plistlib
@@ -6,6 +6,7 @@ import subprocess
 import tempfile
 from zipfile import ZipFile, ZIP_DEFLATED
 import shutil
+from companions import install_ddi, install_stikdebug
 
 DIST = Path("dist")
 BASE = DIST / "3.8.18.3-ThemeMod.ipa"
@@ -16,8 +17,8 @@ PREFIX = "Payload/LiveContainer.app/"
 # These components and the associated app-intent metadata are identical in
 # both published 3.8.18.3 channels. Do not rebuild or reconfigure them here.
 SHARED = (
-    "Frameworks/SideStoreApp.framework/", "Frameworks/StikDebugApp.framework/",
-    "PlugIns/LiveWidgetExtension.appex/", "Metadata.appintents/", "BundledDDI/",
+    "Frameworks/SideStoreApp.framework/",
+    "PlugIns/LiveWidgetExtension.appex/", "Metadata.appintents/",
 )
 RESOURCES = {"Intents.intentdefinition", "ViewApp.intentdefinition", "Settings.bundle/Root.plist",
              "iRAM-Plus-LICENSE.txt"}
@@ -53,6 +54,8 @@ def package():
                 dst.parent.mkdir(parents=True, exist_ok=True)
                 dst.write_bytes(source.read(entry))
                 dst.chmod((entry.external_attr >> 16) & 0o777)
+        install_ddi(target, source, PREFIX)
+        install_stikdebug(target, Path(folder))
         for edition in ("Ultimate", "Ultimate-ThemeMod"):
             if edition == "Ultimate-ThemeMod":
                 for name in MODS:

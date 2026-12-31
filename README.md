@@ -1,7 +1,7 @@
-# LiveContainer 3.8.18.7 Ultimate（三合一增强版）
+# LiveContainer 3.8.18.8 Ultimate（三合一增强版）
 
 <p align="center">
-  <strong>LiveContainer 3.8.18 + 完整中文汉化补丁版 SideStore 0.7.0 + 内置 StikDebug 3.3.0 / StikJIT 2.0.1 三合一单槽位增强版</strong>
+  <strong>LiveContainer 3.8.18 + 完整中文汉化补丁版 SideStore 0.7.0 + 内置 StikDebug 3.4.0 / StikJIT 2.0.1 三合一单槽位增强版</strong>
 </p>
 
 <p align="center">
@@ -17,9 +17,14 @@
   </a>
 </p>
 
-基于官方 **LiveContainer 3.8.18 (`527ea7e`)**（已切换原生 `Security.framework` 签名器，移除 `ZSign` 与 `OpenSSL`）、源码补丁版 **SideStore `0.7.0+6c257acf`**（含 `iloader` 配对文件修复与 URL Scheme 校验修复、`SideSign 登录补丁`）与 **StikDebug `3.3.0` / StikJIT `2.0.1`** 源码级深度整合，仅占用 **1 个免费开发者侧载 App 名额**，**零额外 App ID 消耗**。精简保留两大官方发行版：**Ultimate 主力版** 与 **Ultimate-ThemeMod 内置主题与 Mod 零闪烁版**。
+基于官方 **LiveContainer 3.8.18 (`527ea7e`)**（已切换原生 `Security.framework` 签名器，移除 `ZSign` 与 `OpenSSL`）、源码补丁版 **SideStore `0.7.0+6c257acf`**（含 `iloader` 配对文件修复与 URL Scheme 校验修复、`SideSign 登录补丁`）与 **StikDebug `3.4.0` / StikJIT `2.0.1`** 源码级深度整合，仅占用 **1 个免费开发者侧载 App 名额**，**零额外 App ID 消耗**。精简保留两大官方发行版：**Ultimate 主力版** 与 **Ultimate-ThemeMod 内置主题与 Mod 零闪烁版**。
 
 ---
+
+## 3.8.18.8 更新
+
+- 普通版和美化版内置 StikDebug 升级至 3.4.0，保留原有三合一入口和本地化。
+- 离线 DDI 与上游 27C47 对齐，两套共 8 个文件逐项校验。内置模式覆盖安装后自动检查旧缓存，在线模式保留原有选择。
 
 ## 3.8.18.7 更新
 
@@ -64,7 +69,7 @@
 
 | 版本 | 文件大小 | 定位与适用场景 | 直接下载 |
 | :--- | :---: | :--- | :---: |
-| **Ultimate 主力版（纯净三合一）** | `~87.0 MB` | **原版界面全功能主力版**：LiveContainer 3.8.18（原生 `Security.framework` 签名 + 设置页「后台保活」+ 21 种语言统一本地化）+ 完整原生 `ibtool` 编译 21 语种 SideStore 0.7.0 (`6c257acf`) + 完整内置 StikDebug 3.3.0（含 408 条补丁翻译 & `sing-box` 适配）& 无头 StikJIT 2.0.1（含内置离线 DDI） + 代理回环优先 / 一键无损覆写配置 / LocalDevVPN 兜底 + 一键刷新 SideStore + 本机无线自配对 + 游戏模式 + 三项内存权限保留 | [下载 Ultimate.ipa](https://github.com/123huaiyy/LiveContainer-Ultimate/releases/latest/download/LiveContainer-SideStore-3.8.18-Ultimate.ipa) |
+| **Ultimate 主力版（纯净三合一）** | `~87.0 MB` | **原版界面全功能主力版**：LiveContainer 3.8.18（原生 `Security.framework` 签名 + 设置页「后台保活」+ 21 种语言统一本地化）+ 完整原生 `ibtool` 编译 21 语种 SideStore 0.7.0 (`6c257acf`) + 完整内置 StikDebug 3.4.0（含 408 条补丁翻译 & `sing-box` 适配）& 无头 StikJIT 2.0.1（含内置离线 DDI） + 代理回环优先 / 一键无损覆写配置 / LocalDevVPN 兜底 + 一键刷新 SideStore + 本机无线自配对 + 游戏模式 + 三项内存权限保留 | [下载 Ultimate.ipa](https://github.com/123huaiyy/LiveContainer-Ultimate/releases/latest/download/LiveContainer-SideStore-3.8.18-Ultimate.ipa) |
 | **Ultimate-ThemeMod（内置主题 + Mod 零闪烁版）** | `~90.0 MB` | **在 Ultimate 主力版基础上原生内嵌独立模块**：内置 [`LCAnimeTheme v1.4.4`](https://github.com/123huaiyy/LCAnimeTheme/releases/tag/v1.4.4)（自带默认要乐奈主题包 `KanameRana_Default.lctheme`）、[`LCModHub v1.6.3`](https://github.com/123huaiyy/LCModHub/releases/tag/v1.6.3)（悬浮 Mod 工坊）与 [`LCQuickSwitcher v1.1.0`](https://github.com/123huaiyy/LCQuickSwitcher/releases/tag/v1.1.0)（应用内快速切换悬浮球）。启动第 1 帧直接进入二次元主题界面，在设置页与主题设置左上角可随时切回原版或分别开关各个模块 | [下载 Ultimate-ThemeMod.ipa](https://github.com/123huaiyy/LiveContainer-Ultimate/releases/latest/download/LiveContainer-SideStore-3.8.18-Ultimate-ThemeMod.ipa) |
 | **SHA-256 校验清单** | `~200 B` | 两个正式版 IPA 的 SHA-256 完整性校验文件 | [下载 SHA256SUMS.txt](https://github.com/123huaiyy/LiveContainer-Ultimate/releases/latest/download/SHA256SUMS.txt) |
 
@@ -73,7 +78,7 @@
 ## 核心特性
 
 ### 1. 真正三合一，零额外 App ID 消耗
-- **单 App 槽位**：将 **LiveContainer 3.8.18** + **SideStore 0.7.0** + **StikDebug 3.3.0 / StikJIT 2.0.1** 整合为单个 IPA，免费个人 Apple ID 仅占 1 个应用槽位。
+- **单 App 槽位**：将 **LiveContainer 3.8.18** + **SideStore 0.7.0** + **StikDebug 3.4.0 / StikJIT 2.0.1** 整合为单个 IPA，免费个人 Apple ID 仅占 1 个应用槽位。
 - **原生 `Security.framework` 签名器**：同步上游 LiveContainer 3.8.18，以苹果原生 `Security.framework` + `SwiftASN1` 替代旧版 `ZSign` 与 `OpenSSL`，包体更精简、签名与证书校验更原生；内置 SideStore 底部信息栏同步支持显示设备型号，并合并最新 `iloader` 配对文件修复（`6c257acf`）。
 - **零新增扩展**：复用原版既有的 `LiveProcess.appex` 承载辅助进程，严格保持原版 4 个 `.appex`（共 5 个 App ID），完整保留原始 Bundle ID `com.kdt.livecontainer`，支持从原版或其他版本无损覆盖升级。
 
@@ -101,7 +106,7 @@
 - **纯蜂窝流量使用指引**：内置纯流量下开启「蜂窝网络刷新」/ 飞行模式 / 个人热点的完整说明。
 
 ### 5. 双引擎内置 JIT + 模拟器内置检测兼容 + 本机无线自配对 + 三项内存权限保留 + 游戏模式
-- **双引擎内置 JIT 与模拟器全场景兼容**：完整内置 **StikDebug 3.3.0**（`StikDebugApp.framework`）与无头 **StikJIT 2.0.1**（`StikJITHeadless.framework`，支持 iOS 17.4 ~ iOS 26/27 及 5 文件 Cryptex DDI）。
+- **双引擎内置 JIT 与模拟器全场景兼容**：完整内置 **StikDebug 3.4.0**（`StikDebugApp.framework`）与无头 **StikJIT 2.0.1**（`StikJITHeadless.framework`，支持 iOS 17.4 ~ iOS 26/27 及 5 文件 Cryptex DDI）。
   - 修复客体模拟器内调用 `stikdebug://` / `stikjit://` 时因 `NSBundle.mainBundle` 被覆盖导致付费证书/自定义 Bundle ID 找不到 `LiveProcess.appex` 的问题；
   - 完善单任务与多任务（`LiveProcess` 自动转发宿主）双模式拦截，兼容 `enable-jit` / `enableJIT` / 裸 `stikdebug://` / 旧版 `openURL:`，未装外置 StikDebug 时自动无缝兜底到内置引擎；
   - 交互式脚本包装前先探测真实 TXM/SPTM 状态（杜绝 iOS 26/27 设备误注入 `hasTXM() == false`），内置防重复 `vAttach` 保护，并扩展支持 MeloNX、DolphiniOS、Manic EMU、Folium、Cytrus、Azahar、Provenance、RetroArch、PPSSPP、Flycast、UTM、ARMSX2、Amethyst/PojavLauncher 等主流模拟器的名称与 Bundle ID 自动匹配。

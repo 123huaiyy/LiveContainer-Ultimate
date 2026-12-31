@@ -148,7 +148,7 @@ jobs:
           header.write_text("".join(lines))
           PY
 
-      - name: Archive Ultimate Edition (Built-in StikJIT 2.0.1 + StikDebug 3.3.0)
+      - name: Archive Ultimate Edition (Built-in StikJIT 2.0.1 + StikDebug 3.4.0)
         run: |
           set -o pipefail
           grep -q "lc_compat_os_unfair_recursive_lock_unlock" LiveContainer/LiveContainer/utils.h

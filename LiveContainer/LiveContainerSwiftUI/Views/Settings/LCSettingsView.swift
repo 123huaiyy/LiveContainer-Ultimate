@@ -43,7 +43,7 @@ enum JITEnablerType : Int, CaseIterable, Identifiable {
 
     var displayName: String {
         switch self {
-        case .StikDebugBuiltIn: "StikDebug (内置 3.3.0 · 自动脚本/协议拦截)".loc
+        case .StikDebugBuiltIn: "StikDebug (内置 3.4.0 · 自动脚本/协议拦截)".loc
         case .StikJITHeadless: "StikJIT (内置 · 纯净快速)".loc
         case .StikJIT: "StikDebug (外置备用)".loc
         case .StikJITLC: "StikDebug (Another LiveContainer/Multitask)"
@@ -331,7 +331,7 @@ struct LCSettingsView: View {
                             Button {
                                 LCUtils.openStikDebug(multitask: true)
                             } label: {
-                                Label("打开内置 StikDebug 3.3.0（多任务浮窗）".loc, systemImage: "ladybug.fill")
+                                Label("打开内置 StikDebug 3.4.0（多任务浮窗）".loc, systemImage: "ladybug.fill")
                             }
                         }
                         NavigationLink {
