@@ -1,4 +1,4 @@
-# LiveContainer 3.8.19.1 Ultimate（三合一增强版）
+# LiveContainer 3.8.19.9 Ultimate（三合一增强版）
 
 <p align="center">
   <strong>LiveContainer 3.8.19 + 完整中文汉化补丁版 SideStore 0.7.0 + 内置 StikDebug 3.4.0 / StikJIT 2.0.1 三合一单槽位增强版</strong>
@@ -17,9 +17,18 @@
   </a>
 </p>
 
-基于官方 **LiveContainer 3.8.19 (`9e6197d`)**（已切换原生 `Security.framework` 签名器，移除 `ZSign` 与 `OpenSSL`）、源码补丁版 **SideStore `0.7.0+6c257acf`**（含 `iloader` 配对文件修复与 URL Scheme 校验修复、`SideSign 登录补丁`）与 **StikDebug `3.4.0` / StikJIT `2.0.1`** 源码级深度整合，仅占用 **1 个免费开发者侧载 App 名额**，**零额外 App ID 消耗**。精简保留两大官方发行版：**Ultimate 主力版** 与 **Ultimate-ThemeMod 内置主题与 Mod 零闪烁版**。
+基于官方 **LiveContainer 3.8.19 (`9e6197d`)**（已切换原生 `Security.framework` 签名器，移除 `ZSign` 与 `OpenSSL`）、源码补丁版 **SideStore `0.7.0+6c257acf`**（含 `iloader` 配对文件修复与 URL Scheme 校验修复、`iLoader 登录与会话恢复`）与 **StikDebug `3.4.0` / StikJIT `2.0.1`** 源码级深度整合，仅占用 **1 个免费开发者侧载 App 名额**，**零额外 App ID 消耗**。精简保留两大官方发行版：**Ultimate 主力版** 与 **Ultimate-ThemeMod 内置主题与 Mod 零闪烁版**。
 
 ---
+
+## 3.8.19.9 更新内容
+
+- SideStore 接入 iLoader 登录方式。首次登录后，会话保存在设备钥匙串中，重新打开时自动验证并尝试恢复。
+- 修复登录后再次进入 SideStore 可能闪退的问题。手动和后台续签会等待登录恢复完成，减少启动时刷新失败的情况。
+- 日常续签优先只更新描述文件，兼容时无需重新安装整个应用。签名不兼容时自动回退到整包重签。
+- 改进开发证书复用。遇到证书数量上限（7460）时会再次检查可用证书，仍需释放名额时可在前台选择并确认。后台不会自动撤销证书。
+
+**升级提示**　请选用原来的版本覆盖安装。首次切换到 iLoader 可能需要重新登录。撤销证书会影响使用它的其他应用和设备，不确定用途时请取消。
 
 ## 立即下载（Downloads）
 
@@ -31,8 +40,8 @@
 
 | 版本 | 文件大小 | 定位与适用场景 | 直接下载 |
 | :--- | :---: | :--- | :---: |
-| **Ultimate 主力版（纯净三合一）** | `~87.0 MB` | **原版界面全功能主力版**：LiveContainer 3.8.19（原生 `Security.framework` 签名 + 设置页「后台保活」+ 21 种语言统一本地化）+ 完整原生 `ibtool` 编译 21 语种 SideStore 0.7.0 (`6c257acf`) + 完整内置 StikDebug 3.4.0（含 408 条补丁翻译 & `sing-box` 适配）& 无头 StikJIT 2.0.1（含内置离线 DDI） + 代理回环优先 / 一键无损覆写配置 / LocalDevVPN 兜底 + 一键刷新 SideStore + 本机无线自配对 + 游戏模式 + 三项内存权限保留 | [下载 Ultimate.ipa](https://github.com/123huaiyy/LiveContainer-Ultimate/releases/latest/download/LiveContainer-SideStore-3.8.19-Ultimate.ipa) |
-| **Ultimate-ThemeMod（内置主题 + Mod 零闪烁版）** | `~90.0 MB` | **在 Ultimate 主力版基础上原生内嵌独立模块**：内置 [`LCAnimeTheme v1.4.4`](https://github.com/123huaiyy/LCAnimeTheme/releases/tag/v1.4.4)（自带默认要乐奈主题包 `KanameRana_Default.lctheme`）、[`LCModHub v1.6.3`](https://github.com/123huaiyy/LCModHub/releases/tag/v1.6.3)（悬浮 Mod 工坊）与 [`LCQuickSwitcher v1.1.0`](https://github.com/123huaiyy/LCQuickSwitcher/releases/tag/v1.1.0)（应用内快速切换悬浮球）。启动第 1 帧直接进入二次元主题界面，在设置页与主题设置左上角可随时切回原版或分别开关各个模块 | [下载 Ultimate-ThemeMod.ipa](https://github.com/123huaiyy/LiveContainer-Ultimate/releases/latest/download/LiveContainer-SideStore-3.8.19-Ultimate-ThemeMod.ipa) |
+| **Ultimate 主力版（纯净三合一）** | `~86.8 MiB` | **原版界面全功能主力版**：LiveContainer 3.8.19（原生 `Security.framework` 签名 + 设置页「后台保活」+ 21 种语言统一本地化）+ 完整原生 `ibtool` 编译 21 语种 SideStore 0.7.0 (`6c257acf`) + 完整内置 StikDebug 3.4.0（含 408 条补丁翻译 & `sing-box` 适配）& 无头 StikJIT 2.0.1（含内置离线 DDI） + 代理回环优先 / 一键无损覆写配置 / LocalDevVPN 兜底 + 一键刷新 SideStore + 本机无线自配对 + 游戏模式 + 三项内存权限保留 | [下载 Ultimate.ipa](https://github.com/123huaiyy/LiveContainer-Ultimate/releases/latest/download/LiveContainer-SideStore-3.8.19-Ultimate.ipa) |
+| **Ultimate-ThemeMod（内置主题 + Mod 零闪烁版）** | `~89.7 MiB` | **在 Ultimate 主力版基础上原生内嵌独立模块**：内置 [`LCAnimeTheme v1.4.4`](https://github.com/123huaiyy/LCAnimeTheme/releases/tag/v1.4.4)（自带默认要乐奈主题包 `KanameRana_Default.lctheme`）、[`LCModHub v1.6.3`](https://github.com/123huaiyy/LCModHub/releases/tag/v1.6.3)（悬浮 Mod 工坊）与 [`LCQuickSwitcher v1.1.0`](https://github.com/123huaiyy/LCQuickSwitcher/releases/tag/v1.1.0)（应用内快速切换悬浮球）。启动第 1 帧直接进入二次元主题界面，在设置页与主题设置左上角可随时切回原版或分别开关各个模块 | [下载 Ultimate-ThemeMod.ipa](https://github.com/123huaiyy/LiveContainer-Ultimate/releases/latest/download/LiveContainer-SideStore-3.8.19-Ultimate-ThemeMod.ipa) |
 | **SHA-256 校验清单** | `~200 B` | 两个正式版 IPA 的 SHA-256 完整性校验文件 | [下载 SHA256SUMS.txt](https://github.com/123huaiyy/LiveContainer-Ultimate/releases/latest/download/SHA256SUMS.txt) |
 
 ---
@@ -103,7 +112,7 @@
 
 在 GitHub 的 **Actions → Build LiveContainer 3.8.19 Ultimate → Run workflow** 手动运行[构建流程](.github/workflows/build-ultimate.yml)。
 
-流程使用 Xcode 编译宿主和美化模块，校验并复用 3.8.18.3 的基础资源与 3.8.19.1 的内置 SideStore，单独下载 StikDebug 3.4.0。产物包含两个版本的 IPA、更新源和校验清单。
+流程使用 Xcode 编译宿主和美化模块，校验并复用 3.8.18.3 的基础资源与 3.8.19.9 的内置 SideStore，单独下载 StikDebug 3.4.0。产物包含两个版本的 IPA、更新源和校验清单。
 
 ---
 

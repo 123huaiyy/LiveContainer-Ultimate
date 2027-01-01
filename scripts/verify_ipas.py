@@ -49,7 +49,7 @@ def check_sidestore_upgrade(z, info, ss):
 def renewal_default(ss):
     """Read the pinned arm64 initializer, tracking only the two stored words."""
     import struct
-    start = 0x687C14 if hashlib.sha256(ss).hexdigest() == "ee63b31245d6edefdabb0c2fed4f881ebb8a54908f3308efaa9ac1a2ed988f4c" else 0x682AEC
+    start = 0x69B3C8 if hashlib.sha256(ss).hexdigest() == "528aa585d0fbebbe5e0fd9241f9101962e1ebaeb166909ceea397c5f876c3fc8" else 0x682AEC
     code = ss[start:start+136]
     if len(code) != 136:
         raise ValueError("Incomplete SideStore renewal initializer")
@@ -102,15 +102,17 @@ def verify_ipa(path: str, edition: str) -> None:
         assert b"NexSideloading" in z.read("Payload/LiveContainer.app/iRAM-Plus-LICENSE.txt")
         ss = z.read("Payload/LiveContainer.app/Frameworks/SideStoreApp.framework/SideStore")
         check_sidestore_upgrade(z, info, ss)
+        for text in ("profiles_ready", "session_restored", "nativeSessionMaterial", "开发证书已满（7460）", "确认撤销这张证书？"):
+            assert text.encode("utf-8") in ss, f"Missing iLoader integration: {text}"
         # Short Swift strings can be inline immediates rather than contiguous
         # bytes in __TEXT (for example the 15-byte X-Xcode-Version key).
         # Assert stable login markers here and the restored transport below.
-        for text in ("LCLoginQuickApply", "一键应用登录配置", "LCLoginGeneration",
+        for text in ("ILoaderAuthenticationStateDidChange", "iLoader.resumeDisabledAfterClear.v1", "LCLoginGeneration",
                      "X-Apple-I-Client-Bundle-Id", "X-Apple-Client-App-Name",
                      "X-Apple-App-Info", "X-Apple-I-SRL-NO", "com.apple.dt.Xcode",
-                     "已保护登录配置", "已有账号、登录数据或登录正在进行时，保留原配置。"):
+                     "Native session validation failed", "app token request failed with status code 401"):
             assert text.encode("utf-8") in ss, f"Missing login integration: {text}"
-        assert hashlib.sha256(ss).hexdigest() == "ee63b31245d6edefdabb0c2fed4f881ebb8a54908f3308efaa9ac1a2ed988f4c"
+        assert hashlib.sha256(ss).hexdigest() == "528aa585d0fbebbe5e0fd9241f9101962e1ebaeb166909ceea397c5f876c3fc8"
         for text in ("CoreDeviceProxy and RSD handshake ready",
                      "reusing healthy direct RSD connection",
                      "direct RSD connection is no longer healthy; replacing it",
