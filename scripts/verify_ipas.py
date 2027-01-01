@@ -10,6 +10,7 @@ import sys
 import zipfile
 
 EXPECTED_PLUGINS = {
+    "TunnelProv.appex",
     "LaunchAppExtension.appex",
     "LiveProcess.appex",
     "LiveWidgetExtension.appex",
@@ -94,7 +95,7 @@ def verify_ipa(path: str, edition: str) -> None:
 
         # 1. Verify main Info.plist (version 3.8.19, Bundle ID, Game Mode, ProMotion, URL schemes)
         info = plistlib.loads(z.read("Payload/LiveContainer.app/Info.plist"))
-        assert info["CFBundleIdentifier"] == "com.kdt.livecontainer", f"Unexpected Bundle ID: {info['CFBundleIdentifier']}"
+        assert info["CFBundleIdentifier"] == "com.kdt.livecontainermax", f"Unexpected Bundle ID: {info['CFBundleIdentifier']}"
         assert info["CFBundleShortVersionString"] == "3.8.19", f"Unexpected version: {info['CFBundleShortVersionString']}"
         sdk_name = info.get("DTSDKName", "")
         assert re.fullmatch(r"iphoneos27(?:\.\d+)?", sdk_name), f"iPhone Duo build requires iPhoneOS 27.x SDK, got {sdk_name!r}"
@@ -157,7 +158,7 @@ def verify_ipa(path: str, edition: str) -> None:
                 if rest.endswith(".appex"):
                     plugins.add(rest)
         assert plugins == EXPECTED_PLUGINS, f"PlugIns mismatch! Expected {EXPECTED_PLUGINS}, got {plugins}"
-        print(f"  [OK] PlugIns exact match (0 extra App IDs): {sorted(plugins)}")
+        print(f"  [OK] Max PlugIns including the extra VPN App ID: {sorted(plugins)}")
 
         # 4. Verify embedded patched SideStore 0.7.0 + SideSign memory retention patch compiled in
         ss_info = plistlib.loads(z.read("Payload/LiveContainer.app/Frameworks/SideStoreApp.framework/Info.plist"))

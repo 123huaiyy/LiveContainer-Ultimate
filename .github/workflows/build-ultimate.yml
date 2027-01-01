@@ -1,4 +1,4 @@
-name: Build LiveContainer 3.8.19 Ultimate (Ultimate & Ultimate-ThemeMod)
+name: Max LocalDevVPN experiment (unsigned)
 
 on:
   workflow_dispatch:
@@ -12,7 +12,7 @@ concurrency:
 
 jobs:
   build-ultimate:
-    name: Build StikPairFFI + LiveContainer 3.8.19 (Ultimate + ThemeMod)
+    name: Max Lab with TunnelProv
     # Xcode 27.2 is the first stable toolchain used by the iPhone Duo build.
     # Keep the runner explicit so this cannot silently fall back to an iOS 26 SDK.
     runs-on: xcode-27
@@ -24,6 +24,9 @@ jobs:
         uses: maxim-lobanov/setup-xcode@v1.6.0
         with:
           xcode-version: '27.2'
+
+      - name: Compile LocalDevVPN packet tunnel from source
+        run: python3 Max/build.py
 
       - name: Verify iPhone Duo SDK
         shell: bash
@@ -119,20 +122,6 @@ jobs:
           ls -la LiveContainer/Dependencies
           ls -la LiveContainer/Dependencies/StikPairFFI.xcframework
 
-      - name: Check out LCAnimeTheme v1.4.4 sources
-        uses: actions/checkout@v4
-        with:
-          repository: 123huaiyy/LCAnimeTheme
-          ref: 4e97764290a2bed54e6e41e8ed838daf9d0a50bc
-          path: dist/theme-src
-          persist-credentials: false
-
-      - name: Build LCAnimeTheme with light and dark presets
-        run: |
-          set -euo pipefail
-          git -C dist/theme-src apply "$GITHUB_WORKSPACE/scripts/LCAnimeTheme-system.patch"
-          DEVELOPER_DIR="$(xcode-select -p)" bash dist/theme-src/scripts/build.sh
-
       - name: Fetch pinned public 3.8.18.3 companion components
         run: |
           curl --fail --location --silent --show-error --retry 4 --retry-all-errors \
@@ -174,20 +163,15 @@ jobs:
             -xcconfig "$PWD/scripts/xcconfig/ultimate.xcconfig" \
             2>&1 | tee build/logs/ultimate.log | tail -n 100 || { grep -m 40 "error:" build/logs/ultimate.log; exit 1; }
 
-      - name: Assemble and verify Ultimate and ThemeMod
+      - name: Assemble Max lab only
         run: |
           set -euo pipefail
           python3 scripts/package_host.py
-          python3 scripts/verify_ipas.py dist/releases/LiveContainer-SideStore-3.8.19-Ultimate.ipa \
-            dist/releases/LiveContainer-SideStore-3.8.19-Ultimate-ThemeMod.ipa
-          (cd dist/releases && shasum -a 256 *.ipa > SHA256SUMS.txt && shasum -a 256 -c SHA256SUMS.txt)
-
-      - name: Upload test host packages only
-        uses: actions/upload-artifact@v4
+          PYTHONPATH=scripts python3 Max/check.py dist/releases/*.ipa
+      - uses: actions/upload-artifact@v4
         with:
-          name: LiveContainer-3.8.19-Ultimate-Editions
+          name: Max-Lab-Unsigned
+          path: dist/releases/*.ipa
+          retention-days: 3
           if-no-files-found: error
           compression-level: 0
-          path: |
-            dist/releases/*.ipa
-            dist/releases/SHA256SUMS.txt

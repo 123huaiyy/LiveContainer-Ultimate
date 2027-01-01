@@ -1,3 +1,7 @@
+# Max · LocalDevVPN experiment
+
+Uses code from [LocalDevVPN](https://github.com/jkcoxson/LocalDevVPN), by SideStore Team, Stossy11, Magesh K and contributors. [Changes, licensing and signing limits](Max/README.md). Unsigned lab build only.
+
 # LiveContainer 3.8.18.8 Ultimate（三合一增强版）
 
 <p align="center">

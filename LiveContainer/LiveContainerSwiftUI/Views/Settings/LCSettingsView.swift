@@ -8,6 +8,7 @@
 import Foundation
 import SwiftUI
 import UserNotifications
+import NetworkExtension
 
 enum JITEnablerType : Int, CaseIterable, Identifiable {
     var id: Int { rawValue }
@@ -115,6 +116,9 @@ struct LCSettingsView: View {
         NavigationView {
             Form {
                 languageSection
+                Section {
+                    NavigationLink("Max · LocalDevVPN") { LCMaxTunnelView() }
+                }
 
                 Section {
                     NavigationLink {
@@ -997,6 +1001,103 @@ private struct LCQuickSwitcherModuleSettingsView: View {
                     .foregroundColor(.secondary)
                     .textSelection(.enabled)
             }
+        }
+    }
+}
+
+// Max uses the system configuration belonging to its own embedded appex only.
+@MainActor
+private struct LCMaxTunnelView: View {
+    @Environment(\.scenePhase) private var phase
+    @State private var manager: NETunnelProviderManager?
+    @State private var status: NEVPNStatus = .invalid
+    @State private var busy = false
+    @State private var errorText: String?
+    @State private var checked = false
+    @State private var confirm = false
+    private var providerID: String? {
+        guard let dir = Bundle.main.builtInPlugInsURL,
+              let ext = Bundle(url: dir.appendingPathComponent("TunnelProv.appex")),
+              let id = ext.bundleIdentifier, let parent = Bundle.main.bundleIdentifier,
+              id.hasPrefix(parent + ".") else { return nil }
+        return id
+    }
+    private var description: String {
+        if !checked { return "尚未读取系统状态" }
+        switch status {
+        case .connected: return "已连接"
+        case .connecting: return "正在连接"
+        case .reasserting: return "正在恢复连接"
+        case .disconnecting: return "正在断开"
+        case .disconnected: return "已断开"
+        default: return "未配置或不可用"
+        }
+    }
+    var body: some View {
+        Form {
+            Section("系统隧道") {
+                Text(description)
+                Text(providerID ?? "未找到 TunnelProv，签名时可能已移除扩展。").font(.caption)
+                if let message = errorText { Text(message).foregroundColor(.red) }
+                Button("重新检查") { Task { await perform(start: false) } }.disabled(busy)
+                if status == .connected || status == .connecting || status == .reasserting {
+                    Button("断开本隧道") { manager?.connection.stopVPNTunnel() }.disabled(busy)
+                } else {
+                    Button("授权并连接") { confirm = true }
+                        .disabled(busy || !checked || status == .disconnecting || providerID == nil)
+                }
+            }
+            Section("实验说明") {
+                Text("需要具备网络扩展权限的签名。免费账号不支持。首次启用需通过系统 VPN 授权。连接状态来自 iOS，续签结果需另行验证。")
+                Text("使用 LocalDevVPN 源码 · SideStore Team、Stossy11、Magesh K。Max 集成了独立扩展和控制页。")
+                Link("LocalDevVPN 源码和许可", destination: URL(string: "https://github.com/jkcoxson/LocalDevVPN")!)
+            }
+        }
+        .navigationTitle("Max · LocalDevVPN")
+        .task { await perform(start: false) }
+        .onChange(of: phase) { value in
+            if value == .active { Task { await perform(start: false) } }
+        }
+        .onReceive(NotificationCenter.default.publisher(for: .NEVPNStatusDidChange)) { _ in
+            if let current = manager { status = current.connection.status }
+        }
+        .alert("请先断开其他 VPN，继续连接 Max？", isPresented: $confirm) {
+            Button("取消", role: .cancel) {}
+            Button("继续") { Task { await perform(start: true) } }
+        }
+    }
+    private func perform(start: Bool) async {
+        guard !busy, let id = providerID else { return }
+        busy = true
+        errorText = nil
+        defer { busy = false }
+        do {
+            let configs = try await NETunnelProviderManager.loadAllFromPreferences()
+            let current = configs.first {
+                ($0.protocolConfiguration as? NETunnelProviderProtocol)?.providerBundleIdentifier == id
+            }
+            manager = current
+            checked = true
+            status = current?.connection.status ?? .invalid
+            guard start, status == .invalid || status == .disconnected else { return }
+            let selected = current ?? NETunnelProviderManager()
+            if current == nil || !selected.isEnabled || status == .invalid {
+                let config = NETunnelProviderProtocol()
+                config.providerBundleIdentifier = id
+                config.serverAddress = "LocalDevVPN"
+                selected.protocolConfiguration = config
+                selected.localizedDescription = "LiveContainer Max · LocalDevVPN"
+                selected.isEnabled = true
+                try await selected.saveToPreferences()
+                try await selected.loadFromPreferences()
+            }
+            manager = selected
+            try selected.connection.startVPNTunnel()
+            status = selected.connection.status
+        } catch {
+            let e = error as NSError
+            errorText = "\(e.domain) (\(e.code)) · \(e.localizedDescription)"
+            if !start { manager = nil; checked = false; status = .invalid }
         }
     }
 }

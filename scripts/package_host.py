@@ -31,7 +31,7 @@ def package():
     revision = Path(__file__).with_name("revision.txt").read_text().strip()
     commit = subprocess.check_output(["git", "rev-parse", "--short", "HEAD"], text=True).strip()
     info = plistlib.loads((HOST / "Info.plist").read_bytes())
-    if info["CFBundleIdentifier"] != "com.kdt.livecontainer" or info["CFBundleShortVersionString"] != "3.8.19":
+    if info["CFBundleIdentifier"] != "com.kdt.livecontainermax" or info["CFBundleShortVersionString"] != "3.8.19":
         raise ValueError("Unexpected archive")
     OUTPUT.mkdir(exist_ok=True, parents=True)
     with ZipFile(BASE) as source, tempfile.TemporaryDirectory() as folder:
@@ -56,7 +56,17 @@ def package():
                 dst.chmod((entry.external_attr >> 16) & 0o777)
         install_ddi(target, source, PREFIX)
         install_stikdebug(target, Path(folder))
-        for edition in ("Ultimate", "Ultimate-ThemeMod"):
+        shutil.copytree("build/TunnelProv.appex", target/"PlugIns/TunnelProv.appex")
+        for filename in ("LICENSE", "LICENSE-old"):
+            shutil.copy2(Path("Max/LocalDevVPN")/filename, target/("LocalDevVPN-"+filename+".txt"))
+        shutil.copy2("Max/README.md", target/"Max-Notices.txt")
+        widget=target/"PlugIns/LiveWidgetExtension.appex/Info.plist"
+        data=plistlib.loads(widget.read_bytes())
+        data["CFBundleIdentifier"]="com.kdt.livecontainermax.LiveWidget"
+        widget.write_bytes(plistlib.dumps(data))
+        info["CFBundleDisplayName"]="LC Max Lab"
+        info["CFBundleName"]="LC Max Lab"
+        for edition in ("Ultimate",):
             if edition == "Ultimate-ThemeMod":
                 for name in MODS:
                     (target / name).write_bytes(source.read(PREFIX + name))
@@ -65,9 +75,9 @@ def package():
                 shutil.copy2(theme / "LCAnimeTheme.dylib", target / "Frameworks")
                 shutil.copy2(theme / "KanameRana_Default.lctheme", target)
             info["LCUpdateEdition"] = edition.lower()
-            info["LCVersionInfo"] = f"3.8.19.{revision} Test ({edition}/9e6197d+{commit})"
+            info["LCVersionInfo"] = f"Max 3.8.19.{revision} Lab ({edition}/9e6197d+{commit})"
             (target / "Info.plist").write_bytes(plistlib.dumps(info, fmt=plistlib.FMT_BINARY))
-            destination = OUTPUT / f"LiveContainer-SideStore-3.8.19-{edition}.ipa"
+            destination = OUTPUT / f"LiveContainer-Max-3.8.19-Lab-Unsigned.ipa"
             with ZipFile(destination, "w", ZIP_DEFLATED, compresslevel=6) as result:
                 for path in sorted(target.rglob("*")):
                     if path.is_file() and not path.name.startswith("._") and path.name != ".DS_Store":
