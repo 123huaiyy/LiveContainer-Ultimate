@@ -31,7 +31,7 @@ def package():
     revision = Path(__file__).with_name("revision.txt").read_text().strip()
     commit = subprocess.check_output(["git", "rev-parse", "--short", "HEAD"], text=True).strip()
     info = plistlib.loads((HOST / "Info.plist").read_bytes())
-    if info["CFBundleIdentifier"] != "com.kdt.livecontainer" or info["CFBundleShortVersionString"] != "3.8.18":
+    if info["CFBundleIdentifier"] != "com.kdt.livecontainer" or info["CFBundleShortVersionString"] != "3.8.19":
         raise ValueError("Unexpected archive")
     OUTPUT.mkdir(exist_ok=True, parents=True)
     with ZipFile(BASE) as source, tempfile.TemporaryDirectory() as folder:
@@ -40,7 +40,7 @@ def package():
             raise ValueError("Unexpected companion version")
         for key in ("ALTAppGroups", "CFBundleURLTypes", "INIntentsSupported", "NSUserActivityTypes"):
             info[key] = base_info[key]
-        info["CFBundleVersion"] = "3818." + revision
+        info["CFBundleVersion"] = "3819." + revision
         target = Path(folder) / PREFIX
         shutil.copytree(HOST, target)
         for entry in source.infolist():
@@ -65,9 +65,9 @@ def package():
                 shutil.copy2(theme / "LCAnimeTheme.dylib", target / "Frameworks")
                 shutil.copy2(theme / "KanameRana_Default.lctheme", target)
             info["LCUpdateEdition"] = edition.lower()
-            info["LCVersionInfo"] = f"3.8.18.{revision} ({edition}/527ea7e+{commit})"
+            info["LCVersionInfo"] = f"3.8.19.{revision} Test ({edition}/9e6197d+{commit})"
             (target / "Info.plist").write_bytes(plistlib.dumps(info, fmt=plistlib.FMT_BINARY))
-            destination = OUTPUT / f"LiveContainer-SideStore-3.8.18-{edition}.ipa"
+            destination = OUTPUT / f"LiveContainer-SideStore-3.8.19-{edition}.ipa"
             with ZipFile(destination, "w", ZIP_DEFLATED, compresslevel=6) as result:
                 for path in sorted(target.rglob("*")):
                     if path.is_file() and not path.name.startswith("._") and path.name != ".DS_Store":

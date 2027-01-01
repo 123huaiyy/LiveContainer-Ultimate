@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Forensic automated verification of all LiveContainer 3.8.18 Ultimate IPA editions."""
+"""Forensic automated verification of all LiveContainer 3.8.19 Ultimate IPA editions."""
 
 import hashlib
 from companions import DDI
@@ -25,6 +25,63 @@ def sha256_file(path: str) -> str:
     return h.hexdigest()
 
 
+def check_sidestore_upgrade(z, info, ss):
+    """Verify the data container and the renewal defaults in the pinned companion."""
+    app = "Payload/LiveContainer.app/"
+    framework = app + "Frameworks/SideStoreApp.framework/"
+    if info.get("ALTAppGroups") != ["group.com.SideStore.SideStore"]:
+        raise ValueError("Unexpected SideStore app group")
+    if plistlib.loads(z.read(framework + "Info.plist")).get("CFBundleIdentifier") != "com.SideStore.SideStore":
+        raise ValueError("Unexpected SideStore preferences domain")
+    mapping = z.read(framework + "LCAppInfo.plist")
+    if hashlib.sha256(mapping).hexdigest() != "0480fd6539fa200afff2e5e0b1dab69935bff04eca17acda9c60350595a824a7":
+        raise ValueError("SideStore container mapping differs from the published 3.8.18.7 editions")
+    if any(k.lower().endswith("/sidesign-config.json") for k in z.namelist()):
+        raise ValueError("Unexpected bundled SideSign configuration")
+    # The 3.8.18.3 companion initializes a Swift small string using two registers.
+    # A global byte search misses an invalid store even when the string exists elsewhere.
+    # Validate the value, not the entire function. Reject unknown instruction
+    # sequences for review when the embedded SideStore is rebuilt.
+    if renewal_default(ss) != b"Xcode":
+        raise ValueError("Invalid DeveloperServices.userAgent default")
+
+
+def renewal_default(ss):
+    """Read the pinned arm64 initializer, tracking only the two stored words."""
+    import struct
+    code = ss[0x682AEC:0x682B74]
+    if len(code) != 136:
+        raise ValueError("Incomplete SideStore renewal initializer")
+    regs = {}
+    for (word,) in struct.iter_unpack("<I", code):
+        dest = word & 31
+        if word == 0xA90CAA68:  # stp x8, x10, [x19, #0xc8]
+            if 8 not in regs or 10 not in regs:
+                raise ValueError("Unknown renewal string value")
+            value = struct.pack("<QQ", regs[8], regs[10])
+            if value[-1] != 0xE5:
+                raise ValueError("Unexpected renewal string type or length")
+            return value[:5]
+        if word & 0xFFC00000 == 0xA9000000:  # stp, no writeback
+            continue
+        if dest not in (8, 10, 11):
+            continue
+        kind = word & 0xFF800000
+        shift = ((word >> 21) & 3) * 16
+        imm = ((word >> 5) & 0xffff) << shift
+        if kind in (0x52800000, 0xD2800000):  # movz
+            regs[dest] = imm
+        elif kind == 0xF2800000 and dest in regs:  # movk
+            regs[dest] = (regs[dest] & ~(0xffff << shift)) | imm
+        elif word == 0xAA080168 and 8 in regs and 11 in regs:
+            regs[8] |= regs[11]
+        elif word & 0xFFC003FF == 0x9100016B and 11 in regs:
+            regs[11] += (word >> 10) & 4095
+        else:
+            raise ValueError("Unrecognized renewal initializer, review required")
+    raise ValueError("Missing renewal default assignment")
+
+
 def verify_ipa(path: str, edition: str) -> None:
     print(f"\n=== Verifying {edition}: {os.path.basename(path)} ===")
     if not os.path.isfile(path):
@@ -35,14 +92,15 @@ def verify_ipa(path: str, edition: str) -> None:
         assert bad is None, f"Corrupt zip member: {bad}"
         names = set(z.namelist())
 
-        # 1. Verify main Info.plist (version 3.8.18, Bundle ID, Game Mode, ProMotion, URL schemes)
+        # 1. Verify main Info.plist (version 3.8.19, Bundle ID, Game Mode, ProMotion, URL schemes)
         info = plistlib.loads(z.read("Payload/LiveContainer.app/Info.plist"))
         assert info["CFBundleIdentifier"] == "com.kdt.livecontainer", f"Unexpected Bundle ID: {info['CFBundleIdentifier']}"
-        assert info["CFBundleShortVersionString"] == "3.8.18", f"Unexpected version: {info['CFBundleShortVersionString']}"
+        assert info["CFBundleShortVersionString"] == "3.8.19", f"Unexpected version: {info['CFBundleShortVersionString']}"
         sdk_name = info.get("DTSDKName", "")
         assert re.fullmatch(r"iphoneos27(?:\.\d+)?", sdk_name), f"iPhone Duo build requires iPhoneOS 27.x SDK, got {sdk_name!r}"
         assert b"NexSideloading" in z.read("Payload/LiveContainer.app/iRAM-Plus-LICENSE.txt")
         ss = z.read("Payload/LiveContainer.app/Frameworks/SideStoreApp.framework/SideStore")
+        check_sidestore_upgrade(z, info, ss)
         # Short Swift strings can be inline immediates rather than contiguous
         # bytes in __TEXT (for example the 15-byte X-Xcode-Version key).
         # Assert stable login markers here and the restored transport below.
@@ -73,7 +131,7 @@ def verify_ipa(path: str, edition: str) -> None:
             assert marker in ss, marker
         assert info.get("LCUpdateEdition") == edition
         revision = open(os.path.join(os.path.dirname(__file__), "revision.txt")).read().strip()
-        assert info["CFBundleVersion"] == "3818." + revision
+        assert info["CFBundleVersion"] == "3819." + revision
         assert b"ultimate-thememod.json" in z.read("Payload/LiveContainer.app/Frameworks/SideStoreSupport.framework/SideStoreSupport")
         assert b"123huaiyy/LiveContainer-Ultimate/releases/download/" in z.read("Payload/LiveContainer.app/Frameworks/SideStoreApp.framework/SideStore")
         assert info.get("LSSupportsGameMode") is True, "Missing LSSupportsGameMode=true"
@@ -106,9 +164,9 @@ def verify_ipa(path: str, edition: str) -> None:
         ss_ver = ss_info.get("CFBundleShortVersionString", "")
         assert ss_ver.startswith("0.7.0") and "6c257acf" in ss_ver, f"Unexpected embedded SideStore version: {ss_ver}"
 
-        # 4b. Verify 3.8.18 Security.framework signer migration (no legacy ZSign.dylib or OpenSSL.framework)
-        assert "Payload/LiveContainer.app/Frameworks/ZSign.dylib" not in names, "Legacy ZSign.dylib should be removed in 3.8.18!"
-        assert not any(n.startswith("Payload/LiveContainer.app/Frameworks/OpenSSL.framework/") for n in names), "Legacy OpenSSL.framework should be removed in 3.8.18!"
+        # 4b. Verify 3.8.19 Security.framework signer migration (no legacy ZSign.dylib or OpenSSL.framework)
+        assert "Payload/LiveContainer.app/Frameworks/ZSign.dylib" not in names, "Legacy ZSign.dylib should be removed in 3.8.19!"
+        assert not any(n.startswith("Payload/LiveContainer.app/Frameworks/OpenSSL.framework/") for n in names), "Legacy OpenSSL.framework should be removed in 3.8.19!"
 
         # Search SideStore Mach-O binaries/frameworks for our SideSign retention, fallback & refreshall markers
         marker_found = False

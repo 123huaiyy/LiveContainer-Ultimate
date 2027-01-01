@@ -4,6 +4,7 @@ import Combine
 @MainActor
 @objc(LCAppModelDelegate)
 protocol LCAppModelDelegate: AnyObject {
+    func appDidLaunch()
     func closeNavigationView()
     func jitLaunch(appName: String, classicMode: UInt) async
     func jitLaunch(withScript script: String, appName: String, classicMode: UInt) async
@@ -413,6 +414,7 @@ public class LCAppModel: NSObject, ObservableObject, Identifiable {
 
         await MainActor.run {
             isAppRunning = false
+            delegate?.appDidLaunch()
         }
     }
     

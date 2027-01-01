@@ -1,4 +1,4 @@
-name: Build LiveContainer 3.8.18 Ultimate (Ultimate & Ultimate-ThemeMod)
+name: Build LiveContainer 3.8.19 Ultimate (Ultimate & Ultimate-ThemeMod)
 
 on:
   workflow_dispatch:
@@ -12,7 +12,7 @@ concurrency:
 
 jobs:
   build-ultimate:
-    name: Build StikPairFFI + LiveContainer 3.8.18 (Ultimate + ThemeMod)
+    name: Build StikPairFFI + LiveContainer 3.8.19 (Ultimate + ThemeMod)
     # Xcode 27.2 is the first stable toolchain used by the iPhone Duo build.
     # Keep the runner explicit so this cannot silently fall back to an iOS 26 SDK.
     runs-on: xcode-27
@@ -173,19 +173,16 @@ jobs:
         run: |
           set -euo pipefail
           python3 scripts/package_host.py
-          python3 scripts/verify_ipas.py dist/releases/LiveContainer-SideStore-3.8.18-Ultimate.ipa \
-            dist/releases/LiveContainer-SideStore-3.8.18-Ultimate-ThemeMod.ipa
-          cp docs/release_notes.md dist/releases/
-          python3 scripts/generate_sources.py dist/releases "v3.8.18.$(cat scripts/revision.txt)-ultimate"
+          python3 scripts/verify_ipas.py dist/releases/LiveContainer-SideStore-3.8.19-Ultimate.ipa \
+            dist/releases/LiveContainer-SideStore-3.8.19-Ultimate-ThemeMod.ipa
           (cd dist/releases && shasum -a 256 *.ipa > SHA256SUMS.txt && shasum -a 256 -c SHA256SUMS.txt)
 
-      - name: Upload verified packages and update feeds
+      - name: Upload test host packages only
         uses: actions/upload-artifact@v4
         with:
-          name: LiveContainer-3.8.18-Ultimate-Editions
+          name: LiveContainer-3.8.19-Ultimate-Editions
           if-no-files-found: error
           compression-level: 0
           path: |
             dist/releases/*.ipa
-            dist/releases/*.json
             dist/releases/SHA256SUMS.txt

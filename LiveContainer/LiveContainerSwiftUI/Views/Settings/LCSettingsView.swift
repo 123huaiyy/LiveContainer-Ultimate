@@ -77,7 +77,7 @@ struct LCSettingsView: View {
     @AppStorage("LCOpenWebPageWithoutAsking") var silentOpenWebPage = false
     @AppStorage("LCDontSignApp", store: LCUtils.appGroupUserDefault) var dontSignApp = false
     @AppStorage("LCStrictHiding", store: LCUtils.appGroupUserDefault) var strictHiding = false
-    @AppStorage("LCClassicAppRows", store: LCUtils.appGroupUserDefault) private var classicRows = false
+    @AppStorage("LCAppListLayout", store: LCUtils.appGroupUserDefault) private var appListLayout = LCAppListLayout.initial
     @AppStorage("LCIconColumns", store: LCUtils.appGroupUserDefault) private var iconColumns = LCAppGridLayout.defaultColumns
     @AppStorage("darkModeIcon", store: LCUtils.appGroupUserDefault) var darkModeIcon = false
     
@@ -377,8 +377,12 @@ struct LCSettingsView: View {
                     NavigationLink("lc.addOns.tabs".loc) {
                         LCTabManagementView()
                     }
-                    Toggle("lc.settings.classicAppRows".loc, isOn: $classicRows)
-                    if !classicRows {
+                    Picker("lc.appList.layout".loc, selection: $appListLayout) {
+                        ForEach(LCAppListLayout.allCases, id: \.self) { mode in
+                            Text(mode.title).tag(mode)
+                        }
+                    }
+                    if appListLayout == .grid {
                         Stepper("lc.settings.iconColumns %lld".localizeWithFormat(iconColumns), value: $iconColumns, in: 3...(SharedModel.isPhone ? 6 : 10))
                     }
 
