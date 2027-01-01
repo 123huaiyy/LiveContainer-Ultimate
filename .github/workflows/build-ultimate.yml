@@ -36,6 +36,11 @@ jobs:
             *) echo "Expected iPhoneOS 27.x SDK, got $sdk_version" >&2; exit 1 ;;
           esac
 
+      - name: Test embedded SideStore pairing recovery with synthetic records
+        run: |
+          xcrun --sdk macosx clang -fobjc-arc -framework Foundation scripts/test_embedded_pairing.m -o "$RUNNER_TEMP/test_pairing"
+          "$RUNNER_TEMP/test_pairing"
+
       - name: Verify grid order migration and hidden app separation
         run: |
           set -eu
