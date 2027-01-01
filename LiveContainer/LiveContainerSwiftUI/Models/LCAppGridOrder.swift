@@ -21,7 +21,7 @@ struct LCAppGridOrder {
         let result = (legacy ?? saved).map { arrange(apps, id: id, order: $0) } ?? apps
         if canWrite {
             let identifiers = result.map(id)
-            if identifiers != saved { save(identifiers) }
+            if identifiers != saved { defaults.set(identifiers, forKey: key) }
         }
         return result
     }
@@ -30,6 +30,10 @@ struct LCAppGridOrder {
     func save(_ identifiers: [String]) {
         guard canWrite else { return }
         defaults.set(identifiers, forKey: key)
+        // Keep an older Ultimate installation from restoring stale order after a drag.
+        if !hidden && defaults.string(forKey: "LCAppSortType") == "custom" {
+            defaults.set(identifiers, forKey: "LCCustomSortOrder")
+        }
     }
 
     private func arrange<T>(_ apps: [T], id: (T) -> String, order: [String]) -> [T] {

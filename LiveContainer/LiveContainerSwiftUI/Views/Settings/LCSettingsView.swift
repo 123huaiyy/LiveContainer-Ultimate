@@ -43,7 +43,7 @@ enum JITEnablerType : Int, CaseIterable, Identifiable {
 
     var displayName: String {
         switch self {
-        case .StikDebugBuiltIn: "StikDebug (内置 3.3.0 · 自动脚本/协议拦截)".loc
+        case .StikDebugBuiltIn: "StikDebug (内置 3.4.0 · 自动脚本/协议拦截)".loc
         case .StikJITHeadless: "StikJIT (内置 · 纯净快速)".loc
         case .StikJIT: "StikDebug (外置备用)".loc
         case .StikJITLC: "StikDebug (Another LiveContainer/Multitask)"
@@ -77,7 +77,7 @@ struct LCSettingsView: View {
     @AppStorage("LCOpenWebPageWithoutAsking") var silentOpenWebPage = false
     @AppStorage("LCDontSignApp", store: LCUtils.appGroupUserDefault) var dontSignApp = false
     @AppStorage("LCStrictHiding", store: LCUtils.appGroupUserDefault) var strictHiding = false
-    @AppStorage("LCClassicAppRows", store: LCUtils.appGroupUserDefault) private var classicRows = false
+    @AppStorage("LCAppListLayout", store: LCUtils.appGroupUserDefault) private var appListLayout = LCAppListLayout.initial
     @AppStorage("LCIconColumns", store: LCUtils.appGroupUserDefault) private var iconColumns = LCAppGridLayout.defaultColumns
     @AppStorage("darkModeIcon", store: LCUtils.appGroupUserDefault) var darkModeIcon = false
     
@@ -331,7 +331,7 @@ struct LCSettingsView: View {
                             Button {
                                 LCUtils.openStikDebug(multitask: true)
                             } label: {
-                                Label("打开内置 StikDebug 3.3.0（多任务浮窗）".loc, systemImage: "ladybug.fill")
+                                Label("打开内置 StikDebug 3.4.0（多任务浮窗）".loc, systemImage: "ladybug.fill")
                             }
                         }
                         NavigationLink {
@@ -377,8 +377,12 @@ struct LCSettingsView: View {
                     NavigationLink("lc.addOns.tabs".loc) {
                         LCTabManagementView()
                     }
-                    Toggle("lc.settings.classicAppRows".loc, isOn: $classicRows)
-                    if !classicRows {
+                    Picker("lc.appList.layout".loc, selection: $appListLayout) {
+                        ForEach(LCAppListLayout.allCases, id: \.self) { mode in
+                            Text(mode.title).tag(mode)
+                        }
+                    }
+                    if appListLayout == .grid {
                         Stepper("lc.settings.iconColumns %lld".localizeWithFormat(iconColumns), value: $iconColumns, in: 3...(SharedModel.isPhone ? 6 : 10))
                     }
 

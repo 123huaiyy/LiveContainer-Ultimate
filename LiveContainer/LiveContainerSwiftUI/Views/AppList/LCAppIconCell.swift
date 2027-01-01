@@ -1,11 +1,7 @@
 import Combine
 import UIKit
 
-private func iconFrame(in bounds: CGRect, classicRows: Bool, rtl: Bool) -> CGRect {
-    if classicRows {
-        let side = max(1, min(60, bounds.height - 12, bounds.width * 0.25))
-        return CGRect(x: rtl ? bounds.width - side - 4 : 4, y: floor((bounds.height - side) / 2), width: side, height: side)
-    }
+private func iconFrame(in bounds: CGRect) -> CGRect {
     let side = max(1, bounds.height - LCAppGridLayout.captionAndSpacing)
     return CGRect(x: floor((bounds.width - side) / 2), y: 8, width: side, height: side)
 }
@@ -20,9 +16,11 @@ private func iconCornerRadius(_ side: CGFloat) -> CGFloat {
 
 // A locked item never receives an app model, icon or accessibility label containing its name.
 final class LCAppSkeletonCell: UICollectionViewCell {
+    var layout = LCAppListLayout.grid {
+        didSet { setNeedsLayout() }
+    }
     private let icon = UIView()
     private let caption = UIView()
-    var classicRows = false { didSet { setNeedsLayout() } }
 
     override init(frame: CGRect) {
         super.init(frame: frame)
@@ -42,153 +40,62 @@ final class LCAppSkeletonCell: UICollectionViewCell {
 
     override func layoutSubviews() {
         super.layoutSubviews()
-        let rtl = effectiveUserInterfaceLayoutDirection == .rightToLeft
-        icon.frame = iconFrame(in: bounds, classicRows: classicRows, rtl: rtl)
-        icon.layer.cornerRadius = iconCornerRadius(icon.bounds.width)
-        if classicRows {
-            let width = min(150, bounds.width * 0.5)
-            caption.frame = CGRect(x: rtl ? icon.frame.minX - width - 12 : icon.frame.maxX + 12,
-                                   y: bounds.midY - 6, width: width, height: 12)
-            return
+        if layout == .list {
+            let side = LCAppListCell.iconSide
+            let rtl = effectiveUserInterfaceLayoutDirection == .rightToLeft
+            icon.frame = CGRect(x: rtl ? bounds.width - side : 0, y: bounds.midY - side / 2, width: side, height: side)
+            let width = min(140, bounds.width * 0.45)
+            let x = rtl ? icon.frame.minX - LCAppListCell.spacing - width : icon.frame.maxX + LCAppListCell.spacing
+            caption.frame = CGRect(x: x, y: bounds.midY - 5, width: width, height: 10)
+        } else {
+            icon.frame = iconFrame(in: bounds)
+            let width = floor(icon.bounds.width * 0.8)
+            caption.frame = CGRect(x: floor((bounds.width - width) / 2), y: icon.frame.maxY + 9, width: width, height: 10)
         }
-        let width = floor(icon.bounds.width * 0.8)
-        caption.frame = CGRect(x: floor((bounds.width - width) / 2), y: icon.frame.maxY + 9, width: width, height: 10)
+        icon.layer.cornerRadius = iconCornerRadius(icon.bounds.width)
     }
 }
 
-final class LCAppIconCell: UICollectionViewCell {
-    private let icon = UIImageView()
-    private let name = UILabel()
+final class LCAppIconView: UIView {
+    let imageView = UIImageView()
     private let badges = UIStackView()
-    private var classicRows = false
-    private let version = UILabel()
-    private let detail = UILabel()
-    private let run = UILabel()
-    private let signing = UIView()
-    private let ring = CAShapeLayer()
-    private let sector = CAShapeLayer()
-    private var observation: AnyCancellable?
-    private var status = ""
-    private var editingLayout = false
-    private var lifted = false
 
     override init(frame: CGRect) {
         super.init(frame: frame)
-        isAccessibilityElement = true
-        accessibilityTraits = .button
-        icon.contentMode = .scaleAspectFit
-        icon.clipsToBounds = true
-        icon.layer.cornerCurve = .continuous
-        icon.backgroundColor = .secondarySystemBackground
-        contentView.addSubview(icon)
-        name.textAlignment = .center
-        name.adjustsFontSizeToFitWidth = true
-        name.minimumScaleFactor = 0.85
-        name.lineBreakMode = .byTruncatingTail
-        contentView.addSubview(name)
-        for label in [version, detail] {
-            label.font = .systemFont(ofSize: 12)
-            label.textColor = .secondaryLabel
-            label.lineBreakMode = .byTruncatingTail
-            contentView.addSubview(label)
-        }
-        run.text = "lc.appBanner.run".loc
-        run.textAlignment = .center
-        run.font = .systemFont(ofSize: 14, weight: .semibold)
-        run.adjustsFontSizeToFitWidth = true
-        run.minimumScaleFactor = 0.75
-        run.backgroundColor = .tertiarySystemFill
-        run.layer.cornerRadius = 15
-        run.clipsToBounds = true
-        contentView.addSubview(run)
-        contentView.addSubview(badges)
-
-        signing.backgroundColor = UIColor.black.withAlphaComponent(0.55)
-        signing.isUserInteractionEnabled = false
-        icon.addSubview(signing)
-        for layer in [ring, sector] {
-            layer.fillColor = nil
-            layer.strokeColor = UIColor.white.cgColor
-            signing.layer.addSublayer(layer)
-        }
-        ring.lineWidth = 1.5
+        imageView.contentMode = .scaleAspectFit
+        imageView.clipsToBounds = true
+        imageView.layer.cornerCurve = .continuous
+        imageView.backgroundColor = .secondarySystemBackground
+        addSubview(imageView)
+        addSubview(badges)
+        badges.distribution = .fillEqually
+        isUserInteractionEnabled = false
+        accessibilityElementsHidden = true
     }
 
     required init?(coder: NSCoder) { fatalError("init(coder:) has not been implemented") }
 
-    override func prepareForReuse() {
-        super.prepareForReuse()
-        observation = nil
-        lifted = false
-        setEditingLayout(false)
-        icon.image = nil
-    }
-
     override func layoutSubviews() {
         super.layoutSubviews()
-        let width = bounds.width
-        let rtl = effectiveUserInterfaceLayoutDirection == .rightToLeft
-        icon.frame = iconFrame(in: bounds, classicRows: classicRows, rtl: rtl)
-        let side = icon.bounds.width
-        icon.layer.cornerRadius = iconCornerRadius(side)
-        if classicRows {
-            let showRun = width >= 245 && !editingLayout
-            let pill = showRun ? min(max(62, ceil(run.intrinsicContentSize.width) + 24), width * 0.29) : 0
-            run.isHidden = !showRun
-            run.textColor = tintColor
-            run.frame = CGRect(x: rtl ? 4 : width - pill - 4, y: bounds.midY - 15, width: pill, height: 30)
-            let trailing = showRun ? pill + 14 : 4
-            let x = rtl ? trailing : icon.frame.maxX + 12
-            let space = max(0, width - side - 16 - trailing)
-            let top = bounds.midY - (detail.text?.isEmpty == false ? 30 : 21)
-            name.font = .systemFont(ofSize: 17, weight: .semibold)
-            name.frame = CGRect(x: x, y: top, width: space, height: 22)
-            version.frame = CGRect(x: x, y: top + 24, width: space, height: 17)
-            detail.frame = CGRect(x: x, y: top + 42, width: space, height: 17)
-        } else {
-            run.isHidden = true
-            name.font = .systemFont(ofSize: width < 68 ? 11 : 13, weight: .regular)
-            name.frame = CGRect(x: 1, y: icon.frame.maxY + 5, width: width - 2, height: 18)
-        }
-
+        let side = bounds.width
+        imageView.frame = bounds
+        imageView.layer.cornerRadius = iconCornerRadius(side)
         let badgeSize = min(21, max(15, round(side * 0.33)))
         let count = CGFloat(badges.arrangedSubviews.count)
         badges.spacing = count > 2 ? -round(badgeSize * 0.31) : 1
         let badgeWidth = badgeSize * count + badges.spacing * max(0, count - 1)
-        badges.frame = CGRect(x: icon.frame.maxX + 4 - badgeWidth, y: icon.frame.maxY + 3 - badgeSize,
+        badges.frame = CGRect(x: bounds.maxX + 4 - badgeWidth, y: bounds.maxY + 3 - badgeSize,
                               width: badgeWidth, height: badgeSize)
         for badge in badges.arrangedSubviews {
             badge.layer.cornerRadius = badgeSize / 2
             badge.layer.borderColor = UIColor.systemBackground.resolvedColor(with: traitCollection).cgColor
         }
-
-        signing.frame = icon.bounds
-        let radius = side * 0.32
-        let center = CGPoint(x: side / 2, y: side / 2)
-        let fillRadius = max(0, radius - 3)
-        ring.path = circle(center, radius: radius)
-        sector.lineWidth = fillRadius
-        sector.path = circle(center, radius: fillRadius / 2)
     }
 
-    private func circle(_ center: CGPoint, radius: CGFloat) -> CGPath {
-        UIBezierPath(arcCenter: center, radius: radius, startAngle: -.pi / 2,
-                     endAngle: 1.5 * .pi, clockwise: true).cgPath
-    }
-
-    func configure(_ model: LCAppModel, darkIcon: Bool, classicRows: Bool) {
-        self.classicRows = classicRows
-        name.textAlignment = classicRows ? .natural : .center
-        version.isHidden = !classicRows
-        detail.isHidden = !classicRows
-        version.text = classicRows ? [model.version, model.bundleIdentifier].filter { !$0.isEmpty }.joined(separator: " · ") : nil
-        detail.text = classicRows ? [model.uiRemark, model.uiSelectedContainer?.name ?? ""].filter { !$0.isEmpty }.joined(separator: " · ") : nil
-        icon.image = model.appInfo.iconIsDarkIcon(darkIcon) ?? UIImage(systemName: "app")
-        name.text = model.displayName
-        accessibilityLabel = model.displayName
+    func configure(_ model: LCAppModel, darkIcon: Bool) -> String {
+        imageView.image = model.appInfo.iconIsDarkIcon(darkIcon) ?? UIImage(systemName: "app")
         badges.arrangedSubviews.forEach { $0.removeFromSuperview() }
-        badges.distribution = .fillEqually
-        var labels = [version.text, detail.text].compactMap { $0 }.filter { !$0.isEmpty }
+        var labels = [String]()
         if model.uiIsShared {
             addBadge("arrowshape.turn.up.left.fill", color: UIColor(named: "BadgeColor") ?? .systemOrange)
             labels.append("lc.appList.shared".loc)
@@ -205,14 +112,8 @@ final class LCAppIconCell: UICollectionViewCell {
             addBadge("lock.fill", color: .systemIndigo)
             labels.append("lc.appList.locked".loc)
         }
-        status = labels.joined(separator: ", ")
-        updateSigning(model.isSigningInProgress, model.signProgress)
-        observation = model.$isSigningInProgress.combineLatest(model.$signProgress)
-            .receive(on: DispatchQueue.main)
-            .sink { [weak self] active, progress in
-                self?.updateSigning(active, progress)
-            }
         setNeedsLayout()
+        return labels.joined(separator: ", ")
     }
 
     private func addBadge(_ symbol: String?, color: UIColor) {
@@ -234,6 +135,85 @@ final class LCAppIconCell: UICollectionViewCell {
         }
         badges.addArrangedSubview(badge)
     }
+}
+
+final class LCAppIconCell: UICollectionViewCell {
+    private let icon = LCAppIconView()
+    private let name = UILabel()
+    private let signing = UIView()
+    private let ring = CAShapeLayer()
+    private let sector = CAShapeLayer()
+    private var observation: AnyCancellable?
+    private var status = ""
+    private var editingLayout = false
+    private var lifted = false
+
+    override init(frame: CGRect) {
+        super.init(frame: frame)
+        isAccessibilityElement = true
+        accessibilityTraits = .button
+        contentView.addSubview(icon)
+        name.textAlignment = .center
+        name.adjustsFontSizeToFitWidth = true
+        name.minimumScaleFactor = 0.85
+        name.lineBreakMode = .byTruncatingTail
+        contentView.addSubview(name)
+
+        signing.backgroundColor = UIColor.black.withAlphaComponent(0.55)
+        signing.isUserInteractionEnabled = false
+        icon.imageView.addSubview(signing)
+        for layer in [ring, sector] {
+            layer.fillColor = nil
+            layer.strokeColor = UIColor.white.cgColor
+            signing.layer.addSublayer(layer)
+        }
+        ring.lineWidth = 1.5
+    }
+
+    required init?(coder: NSCoder) { fatalError("init(coder:) has not been implemented") }
+
+    override func prepareForReuse() {
+        super.prepareForReuse()
+        observation = nil
+        lifted = false
+        setEditingLayout(false)
+        icon.imageView.image = nil
+    }
+
+    override func layoutSubviews() {
+        super.layoutSubviews()
+        let width = bounds.width
+        icon.frame = iconFrame(in: bounds)
+        let side = icon.bounds.width
+        name.font = .systemFont(ofSize: width < 68 ? 11 : 13, weight: .regular)
+        name.frame = CGRect(x: 1, y: icon.frame.maxY + 5, width: width - 2, height: 18)
+
+        signing.frame = icon.bounds
+        let radius = side * 0.32
+        let center = CGPoint(x: side / 2, y: side / 2)
+        let fillRadius = max(0, radius - 3)
+        ring.path = circle(center, radius: radius)
+        sector.lineWidth = fillRadius
+        sector.path = circle(center, radius: fillRadius / 2)
+    }
+
+    private func circle(_ center: CGPoint, radius: CGFloat) -> CGPath {
+        UIBezierPath(arcCenter: center, radius: radius, startAngle: -.pi / 2,
+                     endAngle: 1.5 * .pi, clockwise: true).cgPath
+    }
+
+    func configure(_ model: LCAppModel, darkIcon: Bool) {
+        status = icon.configure(model, darkIcon: darkIcon)
+        name.text = model.displayName
+        accessibilityLabel = model.displayName
+        updateSigning(model.isSigningInProgress, model.signProgress)
+        observation = model.$isSigningInProgress.combineLatest(model.$signProgress)
+            .receive(on: DispatchQueue.main)
+            .sink { [weak self] active, progress in
+                self?.updateSigning(active, progress)
+            }
+        setNeedsLayout()
+    }
 
     private func updateSigning(_ active: Bool, _ progress: Double) {
         signing.isHidden = !active
@@ -250,7 +230,6 @@ final class LCAppIconCell: UICollectionViewCell {
     }
 
     func setEditingLayout(_ editing: Bool) {
-        if editingLayout != editing { setNeedsLayout() }
         editingLayout = editing
         let key = "LCEditLayout"
         guard editing, !UIAccessibility.isReduceMotionEnabled, !lifted else {
@@ -259,8 +238,7 @@ final class LCAppIconCell: UICollectionViewCell {
         }
         guard contentView.layer.animation(forKey: key) == nil else { return }
         let rotation = CAKeyframeAnimation(keyPath: "transform.rotation.z")
-        let angle = classicRows ? 0.006 : 0.032
-        rotation.values = [-angle, angle, -angle]
+        rotation.values = [-0.032, 0.032, -0.032]
         rotation.duration = 0.32
         rotation.beginTime = CACurrentMediaTime() - .random(in: 0...rotation.duration)
         rotation.repeatCount = .infinity
@@ -274,6 +252,6 @@ final class LCAppIconCell: UICollectionViewCell {
     }
 
     var previewPath: UIBezierPath {
-        UIBezierPath(roundedRect: icon.frame, cornerRadius: icon.layer.cornerRadius)
+        UIBezierPath(roundedRect: icon.frame, cornerRadius: iconCornerRadius(icon.bounds.width))
     }
 }

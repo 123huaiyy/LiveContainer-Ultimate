@@ -104,6 +104,8 @@ extension LCAppListViewController: UIDocumentPickerDelegate, UIAdaptivePresentat
     }
 
     func openSettings(_ model: LCAppModel) {
+        guard !isEditing, !model.isAppRunning, !model.isSigningInProgress,
+              navigationController?.topViewController === self else { return }
         let settings = LCAppSettingsView(model: model)
             .environmentObject(sharedModel)
             .environmentObject(sceneDelegate)

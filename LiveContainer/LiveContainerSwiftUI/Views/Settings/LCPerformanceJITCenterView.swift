@@ -194,10 +194,10 @@ struct LCPerformanceJITCenterView: View {
                 }
 
                 if UserDefaults.stikDebugExist() {
-                    Button("打开内置 StikDebug 3.3.0（多任务浮窗）".loc) {
+                    Button("打开内置 StikDebug 3.4.0（多任务浮窗）".loc) {
                         LCUtils.openStikDebug(multitask: true)
                     }
-                    Button("打开内置 StikDebug 3.3.0（单任务独占）".loc) {
+                    Button("打开内置 StikDebug 3.4.0（单任务独占）".loc) {
                         LCUtils.openStikDebug(multitask: false)
                     }
                 }

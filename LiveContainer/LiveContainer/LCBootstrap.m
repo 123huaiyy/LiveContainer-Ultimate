@@ -1,6 +1,7 @@
 #import "FoundationPrivate.h"
 #import "LCMachOUtils.h"
 #import "LCSharedUtils.h"
+#import "LCEmbeddedPairing.h"
 #import "UIKitPrivate.h"
 #import "utils.h"
 
@@ -680,6 +681,9 @@ static NSString* invokeAppMain(NSString *selectedApp, NSString *selectedContaine
     
     // hook NSUserDefault before running libraries' initializers
     NUDGuestHooksInit();
+    if (isSideStore) {
+        LCRecoverEmbeddedRemotePairing(newHomePath, NSUserDefaults.standardUserDefaults);
+    }
     if ([guestAppInfo[@"helperProcessesSupport"] boolValue]) {
         NSExtensionGuestHooksInit(appBundle.bundleURL, [NSURL fileURLWithPath:newHomePath isDirectory:YES]);
     }

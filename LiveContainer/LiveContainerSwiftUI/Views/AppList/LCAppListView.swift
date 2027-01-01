@@ -1,24 +1,46 @@
 import SwiftUI
 import UIKit
 
+enum LCAppListLayout: String, CaseIterable {
+    case grid
+    case list
+
+    // Seed the new preference once from Ultimate's original row switch.
+    static let initial: LCAppListLayout = {
+        let defaults = LCUtils.appGroupUserDefault
+        if let raw = defaults.string(forKey: "LCAppListLayout"), let saved = LCAppListLayout(rawValue: raw) {
+            return saved
+        }
+        let mode: LCAppListLayout = defaults.bool(forKey: "LCClassicAppRows") ? .list : .grid
+        defaults.set(mode.rawValue, forKey: "LCAppListLayout")
+        return mode
+    }()
+
+    var title: String { "lc.appList.layout.\(rawValue)".loc }
+    var image: UIImage? { UIImage(systemName: self == .grid ? "square.grid.2x2" : "list.bullet") }
+}
+
 // The tab bar and the optional Apps sheet both host the same UIKit navigation stack.
 struct LCAppListView: UIViewControllerRepresentable {
     @EnvironmentObject private var sharedModel: SharedModel
     @EnvironmentObject private var sceneDelegate: SceneDelegate
     @EnvironmentObject private var downloadHelper: DownloadHelper
-    @AppStorage("LCClassicAppRows", store: LCUtils.appGroupUserDefault) private var classicRows = false
     @AppStorage("LCIconColumns", store: LCUtils.appGroupUserDefault) private var columns = LCAppGridLayout.defaultColumns
     @AppStorage("darkModeIcon", store: LCUtils.appGroupUserDefault) private var darkIcon = false
     @AppStorage("LCStrictHiding", store: LCUtils.appGroupUserDefault) private var strictHiding = false
+    @AppStorage("LCAppListLayout", store: LCUtils.appGroupUserDefault) private var layout = LCAppListLayout.initial
+    @AppStorage("LCAppListSortOrder", store: LCUtils.appGroupUserDefault) private var listSort: LCAppSortOrder?
 
     func makeUIViewController(context: Context) -> UINavigationController {
         let home = LCAppListViewController(sharedModel: sharedModel, sceneDelegate: sceneDelegate, downloadHelper: downloadHelper)
+        home.selectLayout = { layout = $0 }
+        home.selectListSort = { listSort = $0 }
         return UINavigationController(rootViewController: home)
     }
 
     func updateUIViewController(_ navigation: UINavigationController, context: Context) {
         guard let home = navigation.viewControllers.first as? LCAppListViewController else { return }
-        home.update(columns: columns, classicRows: classicRows, darkIcon: darkIcon, strictHiding: strictHiding)
+        home.update(columns: columns, darkIcon: darkIcon, strictHiding: strictHiding, layout: layout, listSort: listSort)
     }
 }
 
@@ -33,6 +55,7 @@ final class LCAppListViewController: UIViewController, LCAppModelDelegate, UISea
     private var launcher: UIViewController?
     private let grid = LCAppGrid()
     private let search = UISearchController(searchResultsController: nil)
+    private let sortButton = UIButton(type: .system)
     let installProgress = UIProgressView(progressViewStyle: .bar)
     var installObserver: NSKeyValueObservation?
     var installing = false {
@@ -48,7 +71,12 @@ final class LCAppListViewController: UIViewController, LCAppModelDelegate, UISea
     var exportTemporaryDirectory: URL?
     weak var webController: UIViewController?
 
-    private var classicRows = false
+    var selectLayout: ((LCAppListLayout) -> Void)?
+    var selectListSort: ((LCAppSortOrder?) -> Void)?
+    private var layout = LCAppListLayout.initial
+    private var listSort: LCAppSortOrder?
+    // Both the grid and an unsorted list use the saved per-section order.
+    private var activeSort: LCAppSortOrder? { layout == .list ? listSort : nil }
     private var columns = LCAppGridLayout.defaultColumns
     private var darkIcon = false
     private var strictHiding = false
@@ -56,7 +84,7 @@ final class LCAppListViewController: UIViewController, LCAppModelDelegate, UISea
     private var lastHiddenApps: [LCAppModel] = []
     private var unlocked = false
     private var query = ""
-    var canEditLayout: Bool { sharedModel.canEditAppGrid && query.isEmpty }
+    var canEditLayout: Bool { sharedModel.canEditAppGrid && query.isEmpty && activeSort == nil }
 
     init(sharedModel: SharedModel, sceneDelegate: SceneDelegate, downloadHelper: DownloadHelper) {
         self.sharedModel = sharedModel
@@ -86,6 +114,18 @@ final class LCAppListViewController: UIViewController, LCAppModelDelegate, UISea
         }
         navigationItem.hidesSearchBarWhenScrolling = true
 
+        var sortStyle = UIButton.Configuration.plain()
+        sortStyle.contentInsets = .zero
+        sortStyle.imagePlacement = .trailing
+        sortStyle.imagePadding = 4
+        sortStyle.titleLineBreakMode = .byTruncatingTail
+        sortStyle.image = UIImage(systemName: "chevron.up.chevron.down",
+                                  withConfiguration: UIImage.SymbolConfiguration(textStyle: .caption1))
+        sortButton.configuration = sortStyle
+        sortButton.showsMenuAsPrimaryAction = true
+        sortButton.accessibilityLabel = "lc.storage.sortBy".loc
+        sortButton.translatesAutoresizingMaskIntoConstraints = false
+
         if !sharedModel.canEditAppGrid {
             NotificationCenter.default.addObserver(self, selector: #selector(refreshSharedLayout),
                                                    name: UIScene.didActivateNotification, object: nil)
@@ -111,7 +151,7 @@ final class LCAppListViewController: UIViewController, LCAppModelDelegate, UISea
 
     private func updateTheme() {
         let cls = NSClassFromString("LCATLauncherViewController") as? UIViewController.Type
-        let enabled = LCBuiltInModulesManager.isAnimeThemeBundled &&
+        let enabled = layout == .grid && LCBuiltInModulesManager.isAnimeThemeBundled &&
             LCBuiltInModulesManager.isAnimeThemeEnabled && cls != nil
         if enabled, launcher == nil, let cls {
             if isEditing { setEditing(false, animated: false) }
@@ -186,32 +226,48 @@ final class LCAppListViewController: UIViewController, LCAppModelDelegate, UISea
                 }
             }
         }
+        attachSortButton()
         handleAppRequest()
+    }
+
+    override func viewDidLayoutSubviews() {
+        super.viewDidLayoutSubviews()
+        attachSortButton()
     }
 
     override func viewWillDisappear(_ animated: Bool) {
         super.viewWillDisappear(animated)
+        sortButton.removeFromSuperview()
         installProgress.removeFromSuperview()
         if isEditing { setEditing(false, animated: false) }
     }
 
-    func update(columns: Int, classicRows: Bool, darkIcon: Bool, strictHiding: Bool) {
-        let changed = self.classicRows != classicRows || self.columns != columns || self.darkIcon != darkIcon
+    func update(columns: Int, darkIcon: Bool, strictHiding: Bool, layout: LCAppListLayout, listSort: LCAppSortOrder?) {
+        let modeChanged = self.layout != layout
+        let layoutChanged = modeChanged || self.listSort != listSort
+        let changed = layoutChanged || self.columns != columns || self.darkIcon != darkIcon
             || self.strictHiding != strictHiding || sharedModel.apps != lastApps
             || sharedModel.hiddenApps != lastHiddenApps || sharedModel.isHiddenAppUnlocked != unlocked
-        self.classicRows = classicRows
+        self.layout = layout
+        self.listSort = listSort
         self.columns = columns
         self.darkIcon = darkIcon
         self.strictHiding = strictHiding
         guard isViewLoaded else { return }
+        if modeChanged { updateTheme() }
         if changed {
+            if isEditing && (layoutChanged || !canEditLayout) { setEditing(false, animated: false) }
             let countChanged = sharedModel.apps.count != lastApps.count || sharedModel.hiddenApps.count != lastHiddenApps.count
             LCSwitcherCatalogManager.syncCatalogAsync(apps: sharedModel.apps, hiddenApps: sharedModel.hiddenApps)
-            refresh(animateChanges: countChanged && unlocked == sharedModel.isHiddenAppUnlocked)
+            refresh(animateChanges: !layoutChanged && countChanged && unlocked == sharedModel.isHiddenAppUnlocked)
         }
         if sharedModel.appRequest != nil {
             DispatchQueue.main.async { [weak self] in self?.handleAppRequest() }
         }
+    }
+
+    func appDidLaunch() {
+        if activeSort == .lastLaunched { refresh(animateChanges: true) }
     }
 
     private func refresh(animateChanges: Bool = false) {
@@ -223,21 +279,8 @@ final class LCAppListViewController: UIViewController, LCAppModelDelegate, UISea
         }
 
         func results(_ apps: [LCAppModel], hidden: Bool) -> [LCAppModel] {
-            let order = sharedModel.gridOrder(hidden: hidden)
-            let manual = order.restore(apps, id: \.gridIdentifier)
-            let ordered: [LCAppModel]
-            switch appSortType {
-            case .alphabetical:
-                ordered = manual.sorted { $0.displayName.localizedStandardCompare($1.displayName) == .orderedAscending }
-            case .reverseAlphabetical:
-                ordered = manual.sorted { $0.displayName.localizedStandardCompare($1.displayName) == .orderedDescending }
-            case .lastLaunched:
-                ordered = manual.sorted { ($0.appInfo.lastLaunched ?? Date.distantPast) > ($1.appInfo.lastLaunched ?? Date.distantPast) }
-            case .installationDate:
-                ordered = manual.sorted { ($0.appInfo.installationDate ?? Date.distantPast) > ($1.appInfo.installationDate ?? Date.distantPast) }
-            case .defaultOrder, .custom:
-                ordered = manual
-            }
+            let custom = sharedModel.gridOrder(hidden: hidden).restore(apps, id: \.gridIdentifier)
+            let ordered = activeSort.map { custom.sorted(by: $0.precedes) } ?? custom
             guard !query.isEmpty else { return ordered }
             return ordered.filter {
                 $0.displayName.localizedCaseInsensitiveContains(query) || $0.bundleIdentifier.localizedCaseInsensitiveContains(query)
@@ -264,28 +307,18 @@ final class LCAppListViewController: UIViewController, LCAppModelDelegate, UISea
         grid.display(visible, hidden: showHidden ? hidden : nil,
                      skeletonCount: showHidden && !unlocked ? lastHiddenApps.count : 0,
                      footer: footer.joined(separator: "\n\n"),
-                     darkIcon: darkIcon, columns: columns, classicRows: classicRows, animateChanges: animateChanges)
+                     darkIcon: darkIcon, columns: columns, layout: layout, animateChanges: animateChanges)
         updateToolbar()
     }
 
-    private var appSortType: AppSortType {
-        AppSortType(rawValue: LCUtils.appGroupUserDefault.string(forKey: "LCAppSortType") ?? "default") ?? .defaultOrder
-    }
-
-    private func layoutMenu() -> UIMenu {
-        let actions = AppSortType.allCases.map { option in
-            UIAction(title: option.displayName, image: UIImage(systemName: option.systemImage),
-                     state: option == self.appSortType ? .on : .off) { [weak self] _ in
-                LCUtils.appGroupUserDefault.set(option.rawValue, forKey: "LCAppSortType")
-                self?.refresh()
-            }
-        }
-        let edit = editLayoutAction()
-        if !canEditLayout { edit.attributes = .disabled }
-        return UIMenu(children: [edit, UIMenu(title: "Sort by".loc, options: .displayInline, children: actions)])
-    }
-
     private func updateToolbar() {
+        sortButton.isHidden = launcher != nil || layout != .list || isEditing
+        if !sortButton.isHidden {
+            let title = listSort?.title ?? "lc.appList.sort.custom".loc
+            sortButton.configuration?.title = title
+            sortButton.accessibilityValue = title
+            sortButton.menu = makeSortMenu()
+        }
         if isEditing {
             navigationItem.leftBarButtonItems = nil
             navigationItem.rightBarButtonItems = [UIBarButtonItem(systemItem: .done, primaryAction: UIAction { [weak self] _ in
@@ -324,14 +357,61 @@ final class LCAppListViewController: UIViewController, LCAppModelDelegate, UISea
             Task { await self?.promptForLink() }
         })
         link.accessibilityLabel = "lc.appList.openLink".loc
-        var right = [link]
-        if launcher == nil && sharedModel.canEditAppGrid {
-            let edit = UIBarButtonItem(image: UIImage(systemName: "square.grid.2x2"), menu: layoutMenu())
-            edit.accessibilityLabel = "lc.appList.editLayout".loc
-            edit.isEnabled = canEditLayout && (!lastApps.isEmpty || (unlocked && !lastHiddenApps.isEmpty))
-            right.insert(edit, at: 0)
+        navigationItem.rightBarButtonItems = launcher == nil ? [makeLayoutItem(), link] : [link]
+    }
+
+    private func makeLayoutItem() -> UIBarButtonItem {
+        let choices = LCAppListLayout.allCases.map { mode in
+            UIAction(title: mode.title, image: mode.image, state: layout == mode ? .on : .off) { [weak self] _ in
+                self?.selectLayout?(mode)
+            }
         }
-        navigationItem.rightBarButtonItems = right
+        var sections = [UIMenu(options: [.displayInline, .singleSelection], children: choices)]
+        if sharedModel.canEditAppGrid {
+            let enabled = canEditLayout && (!lastApps.isEmpty || (unlocked && !lastHiddenApps.isEmpty))
+            let edit = UIAction(title: "lc.appList.editLayout".loc, image: UIImage(systemName: "pencil"),
+                                attributes: enabled ? [] : .disabled) { [weak self] _ in
+                self?.setEditing(true, animated: true)
+            }
+            sections.append(UIMenu(options: .displayInline, children: [edit]))
+        }
+        let item = UIBarButtonItem(image: layout.image, menu: UIMenu(children: sections))
+        item.accessibilityLabel = "lc.appList.layout".loc
+        item.accessibilityValue = layout.title
+        return item
+    }
+
+    private func attachSortButton() {
+        // Search temporarily detaches the large title row. Keep all constraints inside it.
+        guard let bar = navigationController?.navigationBar, bar.topItem === navigationItem,
+              let row = bar.subviews.first(where: {
+                  String(describing: type(of: $0)).hasSuffix("NavigationBarLargeTitleView")
+              }),
+              sortButton.superview !== row else { return }
+        let inset = LCAppGridLayout.horizontalInset
+        let font = UIFont.systemFont(ofSize: UIFont.preferredFont(forTextStyle: .largeTitle).pointSize, weight: .bold)
+        let titleWidth = (title ?? "").size(withAttributes: [.font: font]).width
+        row.addSubview(sortButton)
+        let availableWidth = sortButton.widthAnchor.constraint(lessThanOrEqualTo: row.safeAreaLayoutGuide.widthAnchor,
+                                                               constant: -(titleWidth + 2 * inset + 12))
+        availableWidth.priority = UILayoutPriority(999)
+        NSLayoutConstraint.activate([
+            sortButton.trailingAnchor.constraint(equalTo: row.safeAreaLayoutGuide.trailingAnchor, constant: -inset),
+            sortButton.bottomAnchor.constraint(equalTo: row.bottomAnchor, constant: -5),
+            sortButton.heightAnchor.constraint(equalToConstant: 44),
+            sortButton.widthAnchor.constraint(greaterThanOrEqualToConstant: 44),
+            availableWidth
+        ])
+    }
+
+    private func makeSortMenu() -> UIMenu {
+        let orders: [LCAppSortOrder?] = [nil] + LCAppSortOrder.allCases
+        let choices = orders.map { order in
+            UIAction(title: order?.title ?? "lc.appList.sort.custom".loc, state: listSort == order ? .on : .off) { [weak self] _ in
+                self?.selectListSort?(order)
+            }
+        }
+        return UIMenu(options: .singleSelection, children: choices)
     }
 
     private func makeSideStoreItem(stik: Bool = false) -> UIBarButtonItem {
@@ -386,12 +466,6 @@ final class LCAppListViewController: UIViewController, LCAppModelDelegate, UISea
             imageView.heightAnchor.constraint(equalToConstant: side)
         ])
         return UIBarButtonItem(customView: button)
-    }
-
-    func editLayoutAction() -> UIAction {
-        UIAction(title: "lc.appList.editLayout".loc, image: UIImage(systemName: "square.grid.2x2")) { [weak self] _ in
-            self?.setEditing(true, animated: true)
-        }
     }
 
     override func setEditing(_ editing: Bool, animated: Bool) {
@@ -720,54 +794,6 @@ final class LCBuiltInThemeHostBridge: NSObject {
             } catch {
                 completion(false, error.localizedDescription)
             }
-        }
-    }
-}
-
-
-private enum AppSortType: String, CaseIterable {
-    case defaultOrder = "default"
-    case alphabetical = "alphabetical"
-    case reverseAlphabetical = "reverse_alphabetical"
-    case lastLaunched = "last_launched"
-    case installationDate = "installationDate"
-    case custom = "custom"
-
-    var displayName: String {
-        switch self {
-        case .defaultOrder:
-            return "lc.common.default".loc
-        case .alphabetical:
-            return "lc.appList.sort.alphabetical".loc
-        case .reverseAlphabetical:
-            return "lc.appList.sort.reverseAlphabetical".loc
-        case .lastLaunched:
-            return "lc.appList.sort.lastLaunched".loc
-        case .installationDate:
-            return "lc.appList.sort.installationDate".loc
-        case .custom:
-            return "lc.appList.sort.custom".loc
-        }
-    }
-
-    var systemImage: String {
-        switch self {
-        case .defaultOrder:
-            return "ellipsis"
-        case .alphabetical:
-            return "chevron.down"
-        case .reverseAlphabetical:
-            return "chevron.up"
-        case .lastLaunched:
-            return "clock"
-        case .installationDate:
-            if #available(iOS 18.0, *) {
-                return "square.and.arrow.down.badge.clock"
-            } else {
-                return "square.and.arrow.down"
-            }
-        case .custom:
-            return "list.bullet"
         }
     }
 }

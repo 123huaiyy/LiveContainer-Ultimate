@@ -4979,97 +4979,97 @@
         }
       }
     },
-    "StikDebug (内置 3.3.0 · 自动脚本/协议拦截)" : {
+    "StikDebug (内置 3.4.0 · 自动脚本/协议拦截)" : {
       "extractionState" : "manual",
       "localizations" : {
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "StikDebug (built-in 3.3.0, automatic scripts and URL handling)"
+            "value" : "StikDebug (built-in 3.4.0, automatic scripts and URL handling)"
           }
         },
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "StikDebug (内置 3.3.0 · 自动脚本/协议拦截)"
+            "value" : "StikDebug (内置 3.4.0 · 自动脚本/协议拦截)"
           }
         },
         "zh-Hant" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "StikDebug (內建 3.3.0 · 自動指令碼/協議攔截)"
+            "value" : "StikDebug (內建 3.4.0 · 自動指令碼/協議攔截)"
           }
         },
         "ja" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "StikDebug (内蔵 3.3.0 ·自動脚本/プロトコル遮断)"
+            "value" : "StikDebug (内蔵 3.4.0 ·自動脚本/プロトコル遮断)"
           }
         },
         "ko" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "StikDebug (베드 3.3.0 · 자동 스크립트/프로콜 차단)"
+            "value" : "StikDebug (베드 3.4.0 · 자동 스크립트/프로콜 차단)"
           }
         },
         "es" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "StikDebug (Integrado 3.3.0 · Intercisión automática de guiones/protocolo)"
+            "value" : "StikDebug (Integrado 3.4.0 · Intercisión automática de guiones/protocolo)"
           }
         },
         "fr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "StikDebug (Blog 3.3.0 • Interruption automatique du script/protocol)"
+            "value" : "StikDebug (Blog 3.4.0 • Interruption automatique du script/protocol)"
           }
         },
         "de" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "StikDebug (Eingebettet 3.3.0 · Automatisierte Skript-/Protokoll-Interferenzen)"
+            "value" : "StikDebug (Eingebettet 3.4.0 · Automatisierte Skript-/Protokoll-Interferenzen)"
           }
         },
         "it" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "StikDebug (Inbuilt 3.3.0 • Interferimento automatico di script/protocol)"
+            "value" : "StikDebug (Inbuilt 3.4.0 • Interferimento automatico di script/protocol)"
           }
         },
         "pt-BR" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "StikDebug (Inbuilt 3.3.0 · Interrupção automática de script/protocolo)"
+            "value" : "StikDebug (Inbuilt 3.4.0 · Interrupção automática de script/protocolo)"
           }
         },
         "ru" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "StikDebug (Встроенная 3.3.0; Автоматическая запись / блокировка протокола)"
+            "value" : "StikDebug (Встроенная 3.4.0; Автоматическая запись / блокировка протокола)"
           }
         },
         "ar" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "StikDebug (بناء 3.3.0 • إيقاف النص / الاتفاق الآلي)"
+            "value" : "StikDebug (بناء 3.4.0 • إيقاف النص / الاتفاق الآلي)"
           }
         },
         "hi" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "StikDebug (बनाया 3.3.0 · स्वचालित स्क्रिप्ट/प्रोटोकॉल अवरुद्ध)"
+            "value" : "StikDebug (बनाया 3.4.0 · स्वचालित स्क्रिप्ट/प्रोटोकॉल अवरुद्ध)"
           }
         },
         "id" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "StikDebug (Built-in 3.3.0 • Autopilot / Protocol Interception)"
+            "value" : "StikDebug (Built-in 3.4.0 • Autopilot / Protocol Interception)"
           }
         },
         "th" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "StikDebug (ติดตั้ง 3.3.0 · การกักขวางสกripts / โปรแกรมอัตโนมัติ)"
+            "value" : "StikDebug (ติดตั้ง 3.4.0 · การกักขวางสกripts / โปรแกรมอัตโนมัติ)"
           }
         },
         "tr" : {
@@ -5081,31 +5081,31 @@
         "vi" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "StikDebug (Built-in 3.3.0 · Auto script/protocol intercept)"
+            "value" : "StikDebug (Built-in 3.4.0 · Auto script/protocol intercept)"
           }
         },
         "pl" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "StikDebug (wbudowany 3.3.0 • Automatyczna interferencja skryptów/protocolów)"
+            "value" : "StikDebug (wbudowany 3.4.0 • Automatyczna interferencja skryptów/protocolów)"
           }
         },
         "nl" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "StikDebug (Inbuilt 3.3.0 · Automatische script/protocol onderbreking)"
+            "value" : "StikDebug (Inbuilt 3.4.0 · Automatische script/protocol onderbreking)"
           }
         },
         "uk" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "StikDebug (Убудована 3.3.0 · Автоматична переписка/протокол)"
+            "value" : "StikDebug (Убудована 3.4.0 · Автоматична переписка/протокол)"
           }
         },
         "sv" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "StikDebug (Inbuilt 3.3.0 · Automatiskt skript/protokoll avbrytning)"
+            "value" : "StikDebug (Inbuilt 3.4.0 · Automatiskt skript/protokoll avbrytning)"
           }
         }
       }
@@ -13106,6 +13106,57 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Не вдалося отримати доступ до IPA"
+          }
+        }
+      }
+    },
+    "lc.appList.layout" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Layout"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "布局"
+          }
+        }
+      }
+    },
+    "lc.appList.layout.grid" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Grid"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "网格"
+          }
+        }
+      }
+    },
+    "lc.appList.layout.list" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "List"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "列表"
           }
         }
       }
@@ -21623,6 +21674,23 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Портрет"
+          }
+        }
+      }
+    },
+    "lc.appSettings.version" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Version"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "版本"
           }
         }
       }
@@ -52491,6 +52559,23 @@
         }
       }
     },
+    "lc.storage.sortBy" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Sort By"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "排序方式"
+          }
+        }
+      }
+    },
     "lc.storage.temporaryFiles" : {
       "extractionState" : "stale",
       "localizations" : {
@@ -73999,156 +74084,156 @@
         }
       }
     },
-    "打开内置 StikDebug 3.3.0（单任务独占）" : {
+    "打开内置 StikDebug 3.4.0（单任务独占）" : {
       "extractionState" : "manual",
       "localizations" : {
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Open StikDebug 3.3.0 in single-task mode"
+            "value" : "Open StikDebug 3.4.0 in single-task mode"
           }
         },
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "打开内置 StikDebug 3.3.0（单任务独占）"
+            "value" : "打开内置 StikDebug 3.4.0（单任务独占）"
           }
         },
         "zh-Hant" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "開啟內建 StikDebug 3.3.0（單任務獨佔）"
+            "value" : "開啟內建 StikDebug 3.4.0（單任務獨佔）"
           }
         },
         "ja" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "オン・イン・アット StikDebug 3.3.0 単発任務独占"
+            "value" : "オン・イン・アット StikDebug 3.4.0 単発任務独占"
           }
         },
         "ko" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "내장된 것을 열 StikDebug 3.3.0 (일작 임무 독점)"
+            "value" : "내장된 것을 열 StikDebug 3.4.0 (일작 임무 독점)"
           }
         },
         "es" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Desbloquear el interior StikDebug 3.3.0 (Trabajo exclusivo)"
+            "value" : "Desbloquear el interior StikDebug 3.4.0 (Trabajo exclusivo)"
           }
         },
         "fr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Ouvrir le boîtier StikDebug 3.3.0 (Téléchargement exclusif de la mission)"
+            "value" : "Ouvrir le boîtier StikDebug 3.4.0 (Téléchargement exclusif de la mission)"
           }
         },
         "de" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Einfach eingebunden StikDebug 3.3.0 (Sonderverantwortung)"
+            "value" : "Einfach eingebunden StikDebug 3.4.0 (Sonderverantwortung)"
           }
         },
         "it" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Sviluppa il sistema StikDebug 3.3.0 (solo attività esclusiva)"
+            "value" : "Sviluppa il sistema StikDebug 3.4.0 (solo attività esclusiva)"
           }
         },
         "pt-BR" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Desbloqueio de instalação StikDebug 3.3.0 (Solo-tarefa exclusiva)"
+            "value" : "Desbloqueio de instalação StikDebug 3.4.0 (Solo-tarefa exclusiva)"
           }
         },
         "ru" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Открыть встроенное StikDebug 3.3.0 (Одно-задачи)"
+            "value" : "Открыть встроенное StikDebug 3.4.0 (Одно-задачи)"
           }
         },
         "ar" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "إفتح الإطار StikDebug 3.3.0 ((مهمة واحدة حصرية)"
+            "value" : "إفتح الإطار StikDebug 3.4.0 ((مهمة واحدة حصرية)"
           }
         },
         "hi" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "अंतर्निहित खोलें StikDebug 3.3.0 एकल मिशन एक्स्पोसिव)"
+            "value" : "अंतर्निहित खोलें StikDebug 3.4.0 एकल मिशन एक्स्पोसिव)"
           }
         },
         "id" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Buka internal StikDebug 3.3.0 (Singular task exclusive)"
+            "value" : "Buka internal StikDebug 3.4.0 (Singular task exclusive)"
           }
         },
         "th" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "เปิดอินเทอร์เน็ต StikDebug 3.3.0 ธุรกิจเฉพาะกิจ"
+            "value" : "เปิดอินเทอร์เน็ต StikDebug 3.4.0 ธุรกิจเฉพาะกิจ"
           }
         },
         "tr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "İçeriği aç StikDebug 3.3.0 (Tek görev tek başına)"
+            "value" : "İçeriği aç StikDebug 3.4.0 (Tek görev tek başına)"
           }
         },
         "vi" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Khởi mở nội dung StikDebug 3.3.0 (Tạm dịch độc quyền)"
+            "value" : "Khởi mở nội dung StikDebug 3.4.0 (Tạm dịch độc quyền)"
           }
         },
         "pl" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Otwórz wbudowaną StikDebug 3.3.0  ⁇   ⁇  ̋Dzięki wyłączności"
+            "value" : "Otwórz wbudowaną StikDebug 3.4.0  ⁇   ⁇  ̋Dzięki wyłączności"
           }
         },
         "nl" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Open de ingebouwde StikDebug 3.3.0 (Solo-opdracht exclusief)"
+            "value" : "Open de ingebouwde StikDebug 3.4.0 (Solo-opdracht exclusief)"
           }
         },
         "uk" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Відкрити вбудовану StikDebug 3.3.0 (Адвознакова задача)"
+            "value" : "Відкрити вбудовану StikDebug 3.4.0 (Адвознакова задача)"
           }
         },
         "sv" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Öppna inbyggd StikDebug 3.3.0 (Sel-uppdrags-exklusivitet)"
+            "value" : "Öppna inbyggd StikDebug 3.4.0 (Sel-uppdrags-exklusivitet)"
           }
         }
       }
     },
-    "打开内置 StikDebug 3.3.0（多任务浮窗）" : {
+    "打开内置 StikDebug 3.4.0（多任务浮窗）" : {
       "extractionState" : "manual",
       "localizations" : {
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Open StikDebug 3.3.0 in a floating window"
+            "value" : "Open StikDebug 3.4.0 in a floating window"
           }
         },
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "打开内置 StikDebug 3.3.0（多任务浮窗）"
+            "value" : "打开内置 StikDebug 3.4.0（多任务浮窗）"
           }
         },
         "zh-Hant" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "開啟內建 StikDebug 3.3.0（多工浮窗）"
+            "value" : "開啟內建 StikDebug 3.4.0（多工浮窗）"
           }
         },
         "ja" : {
@@ -74160,103 +74245,103 @@
         "ko" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "내장된 것을 열 StikDebug 3.3.0 (다중 작업 창)"
+            "value" : "내장된 것을 열 StikDebug 3.4.0 (다중 작업 창)"
           }
         },
         "es" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Desbloquear el interior StikDebug 3.3.0 (Multi-tareas en el ventana)"
+            "value" : "Desbloquear el interior StikDebug 3.4.0 (Multi-tareas en el ventana)"
           }
         },
         "fr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Ouvrir le boîtier StikDebug 3.3.0 La fenêtre de multiplication de tâches"
+            "value" : "Ouvrir le boîtier StikDebug 3.4.0 La fenêtre de multiplication de tâches"
           }
         },
         "de" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Einfach eingebunden StikDebug 3.3.0 (Multi-Tasks-Fenster)"
+            "value" : "Einfach eingebunden StikDebug 3.4.0 (Multi-Tasks-Fenster)"
           }
         },
         "it" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Sviluppa il sistema StikDebug 3.3.0 (Multi-tasking)"
+            "value" : "Sviluppa il sistema StikDebug 3.4.0 (Multi-tasking)"
           }
         },
         "pt-BR" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Desbloqueio de instalação StikDebug 3.3.0 (Multi-tarefa de lançamento)"
+            "value" : "Desbloqueio de instalação StikDebug 3.4.0 (Multi-tarefa de lançamento)"
           }
         },
         "ru" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Открыть встроенное StikDebug 3.3.0 (Многозадачные окна)"
+            "value" : "Открыть встроенное StikDebug 3.4.0 (Многозадачные окна)"
           }
         },
         "ar" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "إفتح الإطار StikDebug 3.3.0 ((تظاهر المهام المتعددة)"
+            "value" : "إفتح الإطار StikDebug 3.4.0 ((تظاهر المهام المتعددة)"
           }
         },
         "hi" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "अंतर्निहित खोलें StikDebug 3.3.0 (बहु-कार्य विंडो)"
+            "value" : "अंतर्निहित खोलें StikDebug 3.4.0 (बहु-कार्य विंडो)"
           }
         },
         "id" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Buka internal StikDebug 3.3.0 (Multi-task window)"
+            "value" : "Buka internal StikDebug 3.4.0 (Multi-task window)"
           }
         },
         "th" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "เปิดอินเทอร์เน็ต StikDebug 3.3.0 มากกว่าการทํางาน"
+            "value" : "เปิดอินเทอร์เน็ต StikDebug 3.4.0 มากกว่าการทํางาน"
           }
         },
         "tr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "İçeriği aç StikDebug 3.3.0 Çoklu görev penceresi)"
+            "value" : "İçeriği aç StikDebug 3.4.0 Çoklu görev penceresi)"
           }
         },
         "vi" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Khởi mở nội dung StikDebug 3.3.0 (Tạm dịch: Multi-task window)"
+            "value" : "Khởi mở nội dung StikDebug 3.4.0 (Tạm dịch: Multi-task window)"
           }
         },
         "pl" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Otwórz wbudowaną StikDebug 3.3.0  ⁇   ⁇    ⁇  ̋  ⁇  ‬  ⁇  ♂  ⁇  ♀  ⁇  ‡  ⁇  ̨  ⁇  ↓"
+            "value" : "Otwórz wbudowaną StikDebug 3.4.0  ⁇   ⁇    ⁇  ̋  ⁇  ‬  ⁇  ♂  ⁇  ♀  ⁇  ‡  ⁇  ̨  ⁇  ↓"
           }
         },
         "nl" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Open de ingebouwde StikDebug 3.3.0 Mogelijkheden (multi-task)"
+            "value" : "Open de ingebouwde StikDebug 3.4.0 Mogelijkheden (multi-task)"
           }
         },
         "uk" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Відкрити вбудовану StikDebug 3.3.0 (Мільтизаданкові вікна)"
+            "value" : "Відкрити вбудовану StikDebug 3.4.0 (Мільтизаданкові вікна)"
           }
         },
         "sv" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Öppna inbyggd StikDebug 3.3.0 Mängduppgifterna flyttar"
+            "value" : "Öppna inbyggd StikDebug 3.4.0 Mängduppgifterna flyttar"
           }
         }
       }

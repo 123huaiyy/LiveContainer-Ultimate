@@ -1,4 +1,4 @@
-"""Build both channels with the compiled host and unchanged 3.8.18.3 companion apps."""
+"""Build both channels with the compiled host and pinned companion apps."""
 import hashlib
 from pathlib import Path
 import plistlib
@@ -6,6 +6,7 @@ import subprocess
 import tempfile
 from zipfile import ZipFile, ZIP_DEFLATED
 import shutil
+from companions import install_ddi, install_stikdebug
 
 DIST = Path("dist")
 BASE = DIST / "3.8.18.3-ThemeMod.ipa"
@@ -16,8 +17,8 @@ PREFIX = "Payload/LiveContainer.app/"
 # These components and the associated app-intent metadata are identical in
 # both published 3.8.18.3 channels. Do not rebuild or reconfigure them here.
 SHARED = (
-    "Frameworks/SideStoreApp.framework/", "Frameworks/StikDebugApp.framework/",
-    "PlugIns/LiveWidgetExtension.appex/", "Metadata.appintents/", "BundledDDI/",
+    "Frameworks/SideStoreApp.framework/",
+    "PlugIns/LiveWidgetExtension.appex/", "Metadata.appintents/",
 )
 RESOURCES = {"Intents.intentdefinition", "ViewApp.intentdefinition", "Settings.bundle/Root.plist",
              "iRAM-Plus-LICENSE.txt"}
@@ -30,7 +31,7 @@ def package():
     revision = Path(__file__).with_name("revision.txt").read_text().strip()
     commit = subprocess.check_output(["git", "rev-parse", "--short", "HEAD"], text=True).strip()
     info = plistlib.loads((HOST / "Info.plist").read_bytes())
-    if info["CFBundleIdentifier"] != "com.kdt.livecontainer" or info["CFBundleShortVersionString"] != "3.8.18":
+    if info["CFBundleIdentifier"] != "com.kdt.livecontainer" or info["CFBundleShortVersionString"] != "3.8.19":
         raise ValueError("Unexpected archive")
     OUTPUT.mkdir(exist_ok=True, parents=True)
     with ZipFile(BASE) as source, tempfile.TemporaryDirectory() as folder:
@@ -39,7 +40,7 @@ def package():
             raise ValueError("Unexpected companion version")
         for key in ("ALTAppGroups", "CFBundleURLTypes", "INIntentsSupported", "NSUserActivityTypes"):
             info[key] = base_info[key]
-        info["CFBundleVersion"] = "3818." + revision
+        info["CFBundleVersion"] = "3819." + revision
         target = Path(folder) / PREFIX
         shutil.copytree(HOST, target)
         for entry in source.infolist():
@@ -53,6 +54,15 @@ def package():
                 dst.parent.mkdir(parents=True, exist_ok=True)
                 dst.write_bytes(source.read(entry))
                 dst.chmod((entry.external_attr >> 16) & 0o777)
+        # Pin the same session-protected component as the 3.8.19.1 release.
+        with ZipFile(DIST / "session-base.ipa") as session:
+            binary = "Frameworks/SideStoreApp.framework/SideStore"
+            component = session.read(PREFIX + binary)
+            if hashlib.sha256(component).hexdigest() != "ee63b31245d6edefdabb0c2fed4f881ebb8a54908f3308efaa9ac1a2ed988f4c":
+                raise ValueError("Unexpected SideStore component")
+            (target / binary).write_bytes(component)
+        install_ddi(target, source, PREFIX)
+        install_stikdebug(target, Path(folder))
         for edition in ("Ultimate", "Ultimate-ThemeMod"):
             if edition == "Ultimate-ThemeMod":
                 for name in MODS:
@@ -62,9 +72,9 @@ def package():
                 shutil.copy2(theme / "LCAnimeTheme.dylib", target / "Frameworks")
                 shutil.copy2(theme / "KanameRana_Default.lctheme", target)
             info["LCUpdateEdition"] = edition.lower()
-            info["LCVersionInfo"] = f"3.8.18.{revision} ({edition}/527ea7e+{commit})"
+            info["LCVersionInfo"] = f"3.8.19.{revision} ({edition}/9e6197d+{commit})"
             (target / "Info.plist").write_bytes(plistlib.dumps(info, fmt=plistlib.FMT_BINARY))
-            destination = OUTPUT / f"LiveContainer-SideStore-3.8.18-{edition}.ipa"
+            destination = OUTPUT / f"LiveContainer-SideStore-3.8.19-{edition}.ipa"
             with ZipFile(destination, "w", ZIP_DEFLATED, compresslevel=6) as result:
                 for path in sorted(target.rglob("*")):
                     if path.is_file() and not path.name.startswith("._") and path.name != ".DS_Store":

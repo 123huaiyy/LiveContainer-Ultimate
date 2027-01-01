@@ -41,7 +41,7 @@ def generate(directory, tag, notes):
             info = plistlib.loads(ipa.read(BASE + "Info.plist"))
             version = info["CFBundleShortVersionString"]
             build = info["CFBundleVersion"]
-            if tag != f"v{version}.{revision}-ultimate" or build != f"3818.{revision}":
+            if tag != f"v{version}.{revision}-ultimate" or build != f"3819.{revision}":
                 raise ValueError(f"Tag or revision mismatch: {tag}, {version}, {build}")
             if (info["CFBundleIdentifier"] != BUNDLE or info["LCUpdateEdition"] != channel
                     or path.name != f"LiveContainer-SideStore-{version}-{edition}.ipa"

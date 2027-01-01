@@ -1,4 +1,4 @@
-name: Build LiveContainer 3.8.18 Ultimate (Ultimate & Ultimate-ThemeMod)
+name: Build LiveContainer 3.8.19 Ultimate (Ultimate & Ultimate-ThemeMod)
 
 on:
   workflow_dispatch:
@@ -12,7 +12,7 @@ concurrency:
 
 jobs:
   build-ultimate:
-    name: Build StikPairFFI + LiveContainer 3.8.18 (Ultimate + ThemeMod)
+    name: Build StikPairFFI + LiveContainer 3.8.19 (Ultimate + ThemeMod)
     # Xcode 27.2 is the first stable toolchain used by the iPhone Duo build.
     # Keep the runner explicit so this cannot silently fall back to an iOS 26 SDK.
     runs-on: xcode-27
@@ -36,6 +36,11 @@ jobs:
             *) echo "Expected iPhoneOS 27.x SDK, got $sdk_version" >&2; exit 1 ;;
           esac
 
+      - name: Test embedded SideStore pairing recovery with synthetic records
+        run: |
+          xcrun --sdk macosx clang -fobjc-arc -framework Foundation scripts/test_embedded_pairing.m -o "$RUNNER_TEMP/test_pairing"
+          "$RUNNER_TEMP/test_pairing"
+
       - name: Verify grid order migration and hidden app separation
         run: |
           set -eu
@@ -56,7 +61,12 @@ jobs:
           precondition(defaults.stringArray(forKey: "LCAppGridOrder") == ["b", "a", "c"])
           defaults.removeObject(forKey: "LCCustomSortOrder")
           precondition(grid.restore(["c", "a", "b"], id: { $0 }) == ["b", "a", "c"])
-          print("Grid migration and hidden order passed")
+          defaults.set(["b", "a", "c"], forKey: "LCCustomSortOrder")
+          grid.save(["c", "b", "a"])
+          hidden.save(["a", "b"])
+          secondary.save(["a"])
+          precondition(grid.restore(["a", "b", "c"], id: { $0 }) == ["c", "b", "a"])
+          print("Grid migration, drag persistence and hidden order passed")
           SWIFT
           xcrun swift "$RUNNER_TEMP/grid.swift"
 
@@ -148,7 +158,7 @@ jobs:
           header.write_text("".join(lines))
           PY
 
-      - name: Archive Ultimate Edition (Built-in StikJIT 2.0.1 + StikDebug 3.3.0)
+      - name: Archive Ultimate Edition (Built-in StikJIT 2.0.1 + StikDebug 3.4.0)
         run: |
           set -o pipefail
           grep -q "lc_compat_os_unfair_recursive_lock_unlock" LiveContainer/LiveContainer/utils.h
@@ -167,17 +177,18 @@ jobs:
       - name: Assemble and verify Ultimate and ThemeMod
         run: |
           set -euo pipefail
+          curl -fsSL --retry 4 --retry-all-errors --max-time 300 -o dist/session-base.ipa "https://github.com/123huaiyy/LiveContainer-Ultimate/releases/download/v3.8.19.1-ultimate/LiveContainer-SideStore-3.8.19-Ultimate.ipa"
           python3 scripts/package_host.py
-          python3 scripts/verify_ipas.py dist/releases/LiveContainer-SideStore-3.8.18-Ultimate.ipa \
-            dist/releases/LiveContainer-SideStore-3.8.18-Ultimate-ThemeMod.ipa
+          python3 scripts/verify_ipas.py dist/releases/LiveContainer-SideStore-3.8.19-Ultimate.ipa \
+            dist/releases/LiveContainer-SideStore-3.8.19-Ultimate-ThemeMod.ipa
           cp docs/release_notes.md dist/releases/
-          python3 scripts/generate_sources.py dist/releases "v3.8.18.$(cat scripts/revision.txt)-ultimate"
+          python3 scripts/generate_sources.py dist/releases "v3.8.19.$(cat scripts/revision.txt)-ultimate"
           (cd dist/releases && shasum -a 256 *.ipa > SHA256SUMS.txt && shasum -a 256 -c SHA256SUMS.txt)
 
-      - name: Upload verified packages and update feeds
+      - name: Upload verified packages and feeds
         uses: actions/upload-artifact@v4
         with:
-          name: LiveContainer-3.8.18-Ultimate-Editions
+          name: LiveContainer-3.8.19-Ultimate-Editions
           if-no-files-found: error
           compression-level: 0
           path: |
