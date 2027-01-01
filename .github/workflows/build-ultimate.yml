@@ -61,7 +61,12 @@ jobs:
           precondition(defaults.stringArray(forKey: "LCAppGridOrder") == ["b", "a", "c"])
           defaults.removeObject(forKey: "LCCustomSortOrder")
           precondition(grid.restore(["c", "a", "b"], id: { $0 }) == ["b", "a", "c"])
-          print("Grid migration and hidden order passed")
+          defaults.set(["b", "a", "c"], forKey: "LCCustomSortOrder")
+          grid.save(["c", "b", "a"])
+          hidden.save(["a", "b"])
+          secondary.save(["a"])
+          precondition(grid.restore(["a", "b", "c"], id: { $0 }) == ["c", "b", "a"])
+          print("Grid migration, drag persistence and hidden order passed")
           SWIFT
           xcrun swift "$RUNNER_TEMP/grid.swift"
 
