@@ -50,6 +50,15 @@ def verify_ipa(path: str, edition: str) -> None:
                      "X-Apple-App-Info", "X-Apple-I-SRL-NO", "com.apple.dt.Xcode",
                      "akd/1.0 CFNetwork/811.5.4 Darwin/16.7.0", "Mac OS X;10.12.6;16G29"):
             assert text.encode("utf-8") in ss, f"Missing login integration: {text}"
+        # iloader 2.4.9 (isideload 1.0.4) -20970 login fingerprint: the three
+        # client identity headers must carry the isideload values, while the
+        # grand slam user agent keeps its (com.apple.dt.Xcode/26.0) marker
+        # asserted above.
+        for text in ("isideload", "me.nabdev.isideload", "C02000010000"):
+            assert text.encode("utf-8") in ss, f"Missing iloader 2.4.9 -20970 login patch: {text}"
+        assert b"C02000000000" not in ss, "Legacy all-zero serial still present; -20970 login patch not applied"
+        assert b"me.nabdev.isideload\x00" in ss and b"com.apple.dt.Xcode\x00" not in ss, \
+            "Embedded SideStore bundle id was not switched to me.nabdev.isideload"
         for text in ("CoreDeviceProxy and RSD handshake ready",
                      "reusing healthy direct RSD connection",
                      "direct RSD connection is no longer healthy; replacing it",

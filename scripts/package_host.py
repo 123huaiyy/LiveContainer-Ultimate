@@ -7,6 +7,8 @@ import tempfile
 from zipfile import ZipFile, ZIP_DEFLATED
 import shutil
 
+from patch_isideload_20970 import apply_patches, verify_patched_binary
+
 DIST = Path("dist")
 BASE = DIST / "3.8.18.3-ThemeMod.ipa"
 BASE_SHA = "59fe075eb3f4a8a349620fd7fcde558060947de17d40d9bc101f1b930ba50732"
@@ -53,6 +55,12 @@ def package():
                 dst.parent.mkdir(parents=True, exist_ok=True)
                 dst.write_bytes(source.read(entry))
                 dst.chmod((entry.external_attr >> 16) & 0o777)
+        # Align the embedded SideStore client fingerprint with iloader 2.4.9
+        # (isideload 1.0.4) so Apple GSA login no longer fails with -20970.
+        side_store = target / "Frameworks/SideStoreApp.framework/SideStore"
+        patched = apply_patches(side_store.read_bytes())
+        verify_patched_binary(patched)
+        side_store.write_bytes(patched)
         for edition in ("Ultimate", "Ultimate-ThemeMod"):
             if edition == "Ultimate-ThemeMod":
                 for name in MODS:
