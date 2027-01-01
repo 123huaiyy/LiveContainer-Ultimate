@@ -292,7 +292,8 @@ def verify_ipa(path: str, edition: str) -> None:
         for hook in (b"LCUltimateSideStoreOptInVPNPreflightV2", b"LCHiddenAppGridOrder", b"LCCustomSortOrder", b"LCPendingSwitcherLaunch", b"LCATLauncherViewController",
                      b"openAppSettingsForBundlePath:folderName:isShared:", b"LCBuiltInThemeHostBridge"):
             assert hook in ui_bin, hook
-        assert b"lc.settings.classicAppRows" in ui_bin, "Missing optional classic rows"
+        for marker in (b"LCAppListCell", b"LCAppListSortOrder", b"LCClassicAppRows", b"lc.appList.layout"):
+            assert marker in ui_bin, f"Missing official list or migration: {marker!r}"
         assert b"LCATSettingsDidChangeNotification" in ui_bin, "Missing theme observer"
         assert b"LCPerformanceJITCenterView" in ui_bin, "Missing LCPerformanceJITCenterView in LiveContainerSwiftUI"
         assert b"LCLoopbackProxyGuideView" in ui_bin, "Missing LCLoopbackProxyGuideView in LiveContainerSwiftUI"
