@@ -49,7 +49,7 @@ def check_sidestore_upgrade(z, info, ss):
 def renewal_default(ss):
     """Read the pinned arm64 initializer, tracking only the two stored words."""
     import struct
-    start = 0x69B3C8 if hashlib.sha256(ss).hexdigest() == "528aa585d0fbebbe5e0fd9241f9101962e1ebaeb166909ceea397c5f876c3fc8" else 0x682AEC
+    start = 0x6A4530 if hashlib.sha256(ss).hexdigest() == "3109ddf0a867a200b84c93b79037a5e0294f73139e897e4dd175bf85b271af41" else 0x682AEC
     code = ss[start:start+136]
     if len(code) != 136:
         raise ValueError("Incomplete SideStore renewal initializer")
@@ -112,7 +112,7 @@ def verify_ipa(path: str, edition: str) -> None:
                      "X-Apple-App-Info", "X-Apple-I-SRL-NO", "com.apple.dt.Xcode",
                      "Native session validation failed", "app token request failed with status code 401"):
             assert text.encode("utf-8") in ss, f"Missing login integration: {text}"
-        assert hashlib.sha256(ss).hexdigest() == "528aa585d0fbebbe5e0fd9241f9101962e1ebaeb166909ceea397c5f876c3fc8"
+        assert hashlib.sha256(ss).hexdigest() == "3109ddf0a867a200b84c93b79037a5e0294f73139e897e4dd175bf85b271af41"
         for text in ("CoreDeviceProxy and RSD handshake ready",
                      "reusing healthy direct RSD connection",
                      "direct RSD connection is no longer healthy; replacing it",
@@ -303,6 +303,7 @@ def verify_ipa(path: str, edition: str) -> None:
         assert b"LCLoopbackProxyGuideView" in ui_bin, "Missing LCLoopbackProxyGuideView in LiveContainerSwiftUI"
         assert b"LCUltimateBuiltInAnimeThemeEnabled" in ui_bin, "Missing LCUltimateBuiltInAnimeThemeEnabled in LiveContainerSwiftUI"
         assert b"LCATLauncherViewController" in ui_bin, "Missing native LCATLauncherViewController bridge in LiveContainerSwiftUI"
+        assert b"lcSetHostListLayout:" in ui_bin and b"lcSelectThemeList:" in ui_bin
         assert b"LCBuiltInThemeHostBridge" in ui_bin, "Missing LCBuiltInThemeHostBridge in LiveContainerSwiftUI"
         assert b"LCBackgroundKeepAliveManager" in ui_bin, "Missing LCBackgroundKeepAliveManager in LiveContainerSwiftUI"
         assert b"sidestore://refreshall" in ui_bin, "Missing sidestore://refreshall trigger in LiveContainerSwiftUI"
@@ -379,6 +380,7 @@ def verify_ipa(path: str, edition: str) -> None:
             assert theme_bin[:4] in (b"\xcf\xfa\xed\xfe", b"\xca\xfe\xba\xbe"), "Invalid Mach-O header in LCAnimeTheme.dylib"
             assert modhub_bin[:4] in (b"\xcf\xfa\xed\xfe", b"\xca\xfe\xba\xbe"), "Invalid Mach-O header in LCModHub.dylib"
             assert switcher_bin[:4] in (b"\xcf\xfa\xed\xfe", b"\xca\xfe\xba\xbe"), "Invalid Mach-O header in LCQuickSwitcher.dylib"
+            assert b"lcSetHostListLayout:" in theme_bin and b"lcSelectThemeList:" in theme_bin
             assert b"1.4.4" in theme_bin, "LCAnimeTheme.dylib missing v1.4.4 version marker!"
             assert all(key in theme_bin for key in (b"followsSystemAppearance", b"lightPresetId", b"darkPresetId")), "LCAnimeTheme.dylib missing system appearance support!"
             # Reject the old startup-time reader, including accidental reuse of the previous dylib.

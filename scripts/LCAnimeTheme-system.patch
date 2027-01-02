@@ -728,3 +728,83 @@ diff --git a/Sources/LCATThemePackManager.m b/Sources/LCATThemePackManager.m
      manifest[@"layoutMode"] = @(store.layoutMode == LCATLayoutModeNativeList ? LCATLayoutModeAnimeCard : store.layoutMode);
 
      manifest[@"colors"] = @{
+diff --git a/Sources/LCATLauncherViewController.m b/Sources/LCATLauncherViewController.m
+--- a/Sources/LCATLauncherViewController.m
++++ b/Sources/LCATLauncherViewController.m
+@@ -134,6 +134,7 @@
+ @property (nonatomic) CGFloat lastNativeSearchMaxY;
+ @property (nonatomic) CGFloat lastTopInset;
+ @property (nonatomic) UIEdgeInsets lastSafeInsets;
++@property (nonatomic) BOOL lcHostList;
+ @property (nonatomic) LCATLayoutMode lastEffectiveLayout;
+ @property (nonatomic, copy, nullable) NSString *savedHostNavTitle;
+ @property (nonatomic, strong, nullable) NSNumber *savedHostPrefersLargeTitles;
+@@ -473,7 +474,18 @@
+     return size.width > size.height + 40.0;
+ }
+ 
++// The host owns list vs grid. Never save a temporary list as a theme preset.
++- (void)lcSetHostListLayout:(NSNumber *)value {
++    if (self.lcHostList == value.boolValue) return;
++    self.lcHostList = value.boolValue;
++    if (!self.isViewLoaded || !self.collectionView) return;
++    self.lastEffectiveLayout = -1;
++    [self.collectionView.collectionViewLayout invalidateLayout];
++    [self.view setNeedsLayout];
++}
++
+ - (LCATLayoutMode)effectiveLayoutModeForSize:(CGSize)size {
++    if (self.lcHostList) return LCATLayoutModeBannerTiles;
+     LCATSettingsStore *s = [LCATSettingsStore shared];
+     if (s.layoutMode == LCATLayoutModeNativeList) {
+         if (LCATIsBuiltInHostManagedMode()) {
+@@ -921,9 +933,6 @@
+     UIColor *border = [s resolvedCardBorderColor];
+ 
+     BOOL hostManaged = LCATIsBuiltInHostManagedMode();
+-    if (hostManaged && s.layoutMode == LCATLayoutModeNativeList) {
+-        s.layoutMode = LCATLayoutModeDesktopGrid;
+-    }
+     BOOL native = (!hostManaged && s.layoutMode == LCATLayoutModeNativeList);
+     self.launcherPanel.hidden = native;
+     self.returnPillGlass.hidden = !native;
+@@ -1658,6 +1667,11 @@
+             return CGSizeMake(m.columnWidth, m.itemHeight);
+         }
+         case LCATLayoutModeBannerTiles: {
++            if (self.lcHostList) {
++                CGFloat margin = isPad ? 20.0 : 14.0;
++                CGFloat width = collectionView.bounds.size.width - 2.0 * margin;
++                return CGSizeMake(MAX(1.0, floor(width)), isPad ? 104.0 : 94.0);
++            }
+             NSInteger cols = LCATBannerTileColumns(collectionView.bounds.size, isPad);
+             CGFloat gap = isPad ? 14.0 : 10.0;
+             CGFloat w = floor((availW - gap * (cols - 1)) / cols);
+@@ -2091,6 +2105,19 @@
+     ];
+     NSMutableArray<UIAction *> *actions = [NSMutableArray array];
+     __weak typeof(self) weakSelf = self;
++    SEL choose = NSSelectorFromString(@"lcSelectThemeList:");
++    if ([self.parentViewController respondsToSelector:choose]) {
++        UIAction *toggle = [UIAction actionWithTitle:self.lcHostList ? @"切换到网格" : @"切换到列表"
++                    image:[UIImage systemImageNamed:self.lcHostList ? @"square.grid.2x2" : @"list.bullet"]
++                    identifier:nil handler:^(__unused UIAction *action) {
++            UIViewController *host = weakSelf.parentViewController;
++            if ([host respondsToSelector:choose]) {
++                ((void (*)(id, SEL, NSNumber *))[host methodForSelector:choose])(host, choose, @(!weakSelf.lcHostList));
++            }
++        }];
++        [actions addObject:toggle];
++        if (self.lcHostList) return [UIMenu menuWithTitle:@"列表布局" children:actions];
++    }
+     NSInteger startIdx = LCATIsBuiltInHostManagedMode() ? 1 : 0;
+     for (NSInteger i = startIdx; i <= LCATLayoutModeFeaturedGrid; i++) {
+         NSString *title = [LCATSettingsStore nameForLayoutMode:(LCATLayoutMode)i];
+@@ -2412,6 +2439,7 @@
+     NSInteger count = (NSInteger)self.filtered.count;
+     NSInteger cols = ([self effectiveLayoutMode] == LCATLayoutModeHorizontalCover) ? 1 : MAX(1, s.columnsPerRow);
+     if ([self effectiveLayoutMode] == LCATLayoutModeAnimeCard || [self effectiveLayoutMode] == LCATLayoutModeLargePoster) cols = 2;
++    if (self.lcHostList) cols = 1;
+ 
+     if (action == LCATGamepadActionLeft) self.focusedIndex = MAX(0, self.focusedIndex - 1);
+     else if (action == LCATGamepadActionRight) self.focusedIndex = MIN(count - 1, self.focusedIndex + 1);

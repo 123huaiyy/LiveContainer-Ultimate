@@ -177,7 +177,7 @@ jobs:
       - name: Assemble and verify Ultimate and ThemeMod
         run: |
           set -euo pipefail
-          curl -fsSL --retry 4 --retry-all-errors --max-time 300 -o dist/session-base.ipa "https://github.com/123huaiyy/LiveContainer-Ultimate/releases/download/v3.8.19.9-ultimate/LiveContainer-SideStore-3.8.19-Ultimate.ipa"
+          curl -fsSL --retry 4 --retry-all-errors --max-time 300 -o dist/session-base.ipa "https://github.com/123huaiyy/LiveContainer-Ultimate/releases/download/v3.8.19.11-ultimate/LiveContainer-SideStore-3.8.19-Ultimate.ipa"
           python3 scripts/package_host.py
           python3 scripts/verify_ipas.py dist/releases/LiveContainer-SideStore-3.8.19-Ultimate.ipa \
             dist/releases/LiveContainer-SideStore-3.8.19-Ultimate-ThemeMod.ipa

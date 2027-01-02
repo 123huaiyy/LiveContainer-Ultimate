@@ -54,11 +54,11 @@ def package():
                 dst.parent.mkdir(parents=True, exist_ok=True)
                 dst.write_bytes(source.read(entry))
                 dst.chmod((entry.external_attr >> 16) & 0o777)
-        # Pin the same session-protected component as the 3.8.19.9 release.
+        # Pin the same session-protected component as the 3.8.19.11 release.
         with ZipFile(DIST / "session-base.ipa") as session:
             binary = "Frameworks/SideStoreApp.framework/SideStore"
             component = session.read(PREFIX + binary)
-            if hashlib.sha256(component).hexdigest() != "528aa585d0fbebbe5e0fd9241f9101962e1ebaeb166909ceea397c5f876c3fc8":
+            if hashlib.sha256(component).hexdigest() != "3109ddf0a867a200b84c93b79037a5e0294f73139e897e4dd175bf85b271af41":
                 raise ValueError("Unexpected SideStore component")
             (target / binary).write_bytes(component)
         install_ddi(target, source, PREFIX)
