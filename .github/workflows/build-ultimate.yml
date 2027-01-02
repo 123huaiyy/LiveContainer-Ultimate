@@ -133,12 +133,6 @@ jobs:
           git -C dist/theme-src apply "$GITHUB_WORKSPACE/scripts/LCAnimeTheme-system.patch"
           DEVELOPER_DIR="$(xcode-select -p)" bash dist/theme-src/scripts/build.sh
 
-      - name: Fetch pinned public 3.8.18.3 companion components
-        run: |
-          curl --fail --location --silent --show-error --retry 4 --retry-all-errors \
-            "https://github.com/123huaiyy/LiveContainer-Ultimate/releases/download/v3.8.18.3-ultimate/LiveContainer-SideStore-3.8.18-Ultimate-ThemeMod.ipa" \
-            -o dist/3.8.18.3-ThemeMod.ipa
-
       - name: Avoid duplicate SDK 27 recursive lock declarations
         shell: bash
         run: |
@@ -174,24 +168,20 @@ jobs:
             -xcconfig "$PWD/scripts/xcconfig/ultimate.xcconfig" \
             2>&1 | tee build/logs/ultimate.log | tail -n 100 || { grep -m 40 "error:" build/logs/ultimate.log; exit 1; }
 
-      - name: Assemble and verify Ultimate and ThemeMod
+      - name: Collect theme and host UI
         run: |
           set -euo pipefail
-          curl -fsSL --retry 4 --retry-all-errors --max-time 300 -o dist/session-base.ipa "https://github.com/123huaiyy/LiveContainer-Ultimate/releases/download/v3.8.19.11-ultimate/LiveContainer-SideStore-3.8.19-Ultimate.ipa"
-          python3 scripts/package_host.py
-          python3 scripts/verify_ipas.py dist/releases/LiveContainer-SideStore-3.8.19-Ultimate.ipa \
-            dist/releases/LiveContainer-SideStore-3.8.19-Ultimate-ThemeMod.ipa
-          cp docs/release_notes.md dist/releases/
-          python3 scripts/generate_sources.py dist/releases "v3.8.19.$(cat scripts/revision.txt)-ultimate"
-          (cd dist/releases && shasum -a 256 *.ipa > SHA256SUMS.txt && shasum -a 256 -c SHA256SUMS.txt)
-
-      - name: Upload verified packages and feeds
-        uses: actions/upload-artifact@v4
+          mkdir components
+          cp build/archive-ultimate.xcarchive/Products/Applications/LiveContainer.app/Frameworks/LiveContainerSwiftUI.framework/LiveContainerSwiftUI components/
+          cp dist/theme-src/dist/LCAnimeTheme.dylib components/
+          python3 - <<'PY'
+          from pathlib import Path
+          for f in Path("components").iterdir():
+              data=f.read_bytes()
+              assert b"lcSetHostList:" in data and b"lcSelectThemeList:" in data
+          PY
+      - uses: actions/upload-artifact@v4
         with:
-          name: LiveContainer-3.8.19-Ultimate-Editions
+          name: theme-layout
+          path: components/
           if-no-files-found: error
-          compression-level: 0
-          path: |
-            dist/releases/*.ipa
-            dist/releases/*.json
-            dist/releases/SHA256SUMS.txt
