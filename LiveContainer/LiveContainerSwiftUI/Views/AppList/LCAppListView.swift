@@ -149,9 +149,21 @@ final class LCAppListViewController: UIViewController, LCAppModelDelegate, UISea
         refresh()
     }
 
+    // Only explicit menu selections write to the existing AppStorage binding.
+    @objc(lcSelectThemeList:) private func lcSelectThemeList(_ value: NSNumber) {
+        selectLayout?(value.boolValue ? .list : .grid)
+    }
+
+    private func syncThemeLayout(_ child: UIViewController) {
+        let selector = NSSelectorFromString("lcSetHostList:")
+        if child.responds(to: selector) {
+            child.perform(selector, with: NSNumber(value: layout == .list))
+        }
+    }
+
     private func updateTheme() {
         let cls = NSClassFromString("LCATLauncherViewController") as? UIViewController.Type
-        let enabled = layout == .grid && LCBuiltInModulesManager.isAnimeThemeBundled &&
+        let enabled = LCBuiltInModulesManager.isAnimeThemeBundled &&
             LCBuiltInModulesManager.isAnimeThemeEnabled && cls != nil
         if enabled, launcher == nil, let cls {
             if isEditing { setEditing(false, animated: false) }
@@ -165,12 +177,15 @@ final class LCAppListViewController: UIViewController, LCAppModelDelegate, UISea
             grid.collection.isHidden = true
             LCBuiltInThemeHostBridge.registerHost(self)
             let child = cls.init()
+            syncThemeLayout(child)
             launcher = child
             addChild(child)
             child.view.frame = view.bounds
             child.view.autoresizingMask = [.flexibleWidth, .flexibleHeight]
             view.addSubview(child.view)
             child.didMove(toParent: self)
+        } else if enabled, let child = launcher {
+            syncThemeLayout(child)
         } else if !enabled {
             if let child = launcher {
                 let suspend = NSSelectorFromString("suspendForBackgroundOrMultitask:")
